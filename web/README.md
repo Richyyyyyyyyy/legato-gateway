@@ -2,6 +2,8 @@
 
 [Project overview](../README.md) · [Control API](../docs/control.openapi.json) · [Contributor checks](../CONTRIBUTING.md#local-checks)
 
+The [local Studio](../docs/studio.md) exercises both sites with synthetic history and a disposable database. In Linux CI, [the toolkit check](../engineering/studio-smoke.sh) passes a private launch banner to [a browser test](verify-studio.ts) and verifies a Key exception, a node preview, a group change and rollback on the extracted release. Keep the launch output private.
+
 The two Chinese-language Vue clients are independent static sites. Each uses a same-origin control endpoint. The Go binary has no dependency on a web build.
 
 | Source   | Build command      | Publish only  | Audience              |

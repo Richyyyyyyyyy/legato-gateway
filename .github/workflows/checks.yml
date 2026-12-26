@@ -44,6 +44,12 @@ jobs:
           bash engineering/lint.sh
       - name: Race and PostgreSQL tests
         run: go test -race -count=1 -shuffle=on ./...
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and exercise both sites with Chromium and a disposable database
+        run: bash engineering/web.sh check
       - name: Build non-root image
         run: docker build --build-arg REVISION="$GITHUB_SHA" -t legato:check .
       - name: Exercise the running image
