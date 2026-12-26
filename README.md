@@ -32,6 +32,6 @@ Run a single request through a simulated provider, then submit it again with the
 
 See the [first milestone and failure cases](docs/roadmap.md) for the proposed checks.
 
-## License status
+## License
 
-A project license has not been selected. Please see [Contributing](CONTRIBUTING.md) before submitting material.
+Legato Gateway is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).

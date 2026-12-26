@@ -32,6 +32,6 @@ Legato 希望运营者在发布前就能用相同的请求事实比较新旧策�
 
 具体要求见[开发路线与故障用例](docs/roadmap.md)。
 
-## 许可状态
+## 许可证
 
-项目许可证仍在评估中。提交内容前请先阅读[参与说明](CONTRIBUTING.md)。
+Legato Gateway 采用 [GNU Affero 通用公共许可证，仅限第 3 版](LICENSE)（`AGPL-3.0-only`）。

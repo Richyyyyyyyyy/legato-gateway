@@ -2,7 +2,9 @@
 
 [English overview](README.md) · [中文介绍](README.zh-CN.md)
 
-The project is in design review. Feedback on the [architecture](docs/architecture.md) and [acceptance plan](docs/roadmap.md) is welcome in GitHub Issues. Please hold off on submitting code or provider packages while the license and contribution terms are being evaluated.
+The project is in design review. Feedback on the [architecture](docs/architecture.md) and [acceptance plan](docs/roadmap.md) is welcome in GitHub Issues. Please hold off on submitting code or provider packages during this stage.
+
+Contributions to this repository are licensed under the same [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). Only submit material you have the right to license under these terms.
 
 ## Describe a routing problem
 
