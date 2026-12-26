@@ -33,13 +33,15 @@ type Procurement struct {
 	AttemptLimit int64  `json:"attempt_limit"`
 	Ceiling      int64  `json:"ceiling"`
 	Pending      int64  `json:"pending"`
-	Confirmed    int64  `json:"confirmed"`
+	Confirmed    string `json:"confirmed"`
+	Excess       string `json:"excess"`
+	Stopped      bool   `json:"purchases_stopped"`
 }
 
 func ReadProcurement(ctx context.Context, tx pgx.Tx) (Procurement, error) {
 	var p Procurement
-	err := tx.QueryRow(ctx, `SELECT pool,currency,unit_scale,permits,attempt_limit,ceiling,pending,confirmed
+	err := tx.QueryRow(ctx, `SELECT pool,currency,unit_scale,permits,attempt_limit,ceiling,pending,confirmed::text,excess::text,stopped_at IS NOT NULL
         FROM procurement WHERE singleton`).Scan(&p.Pool, &p.Currency, &p.Scale, &p.Permits, &p.AttemptLimit,
-		&p.Ceiling, &p.Pending, &p.Confirmed)
+		&p.Ceiling, &p.Pending, &p.Confirmed, &p.Excess, &p.Stopped)
 	return p, err
 }

@@ -53,6 +53,8 @@ func run(ctx context.Context, args []string) error {
 		return serve(ctx, args[1:])
 	case "control":
 		return serveControl(ctx, args[1:])
+	case "obligation", "record-statement":
+		return purchase(ctx, args)
 	case "balance", "export":
 		return wallet(ctx, args)
 	case "trace", "replay":
@@ -71,6 +73,8 @@ const usage = `Legato Gateway
                                               run the management API
   balance -key ID                            inspect a standalone wallet
   export -key ID                             stream its journal to stdout as CSV
+  obligation -attempt ATTEMPT_ID              inspect a purchasing commitment
+  record-statement -file FILE                 book one verified final supplier amount
   trace -id REQUEST_ID                      read an operator receipt
   replay -id REQUEST_ID -config FILE -policy ID
   preview -file SCENARIO                     simulate a policy without credentials

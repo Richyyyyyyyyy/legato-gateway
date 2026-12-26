@@ -486,6 +486,10 @@ export interface components {
                 scale: number;
                 permits: string;
                 attempt_limit: string;
+                /** @description Sum of final supplier amounts above their individual commitments, in pool units. */
+                excess: string;
+                /** @description Sticky stop after an excess charge or a correction above the pool ceiling. */
+                purchases_stopped: boolean;
             };
             pending: number;
             pending_limit: number;

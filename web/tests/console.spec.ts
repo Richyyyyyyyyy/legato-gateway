@@ -104,6 +104,27 @@ test('an approved purchasing pool displays exact decimal units and cumulative pe
   await page.setViewportSize({ width: 360, height: 780 })
   await expect(page.getByText('90,071,992.54740993')).toBeVisible()
 })
+test('late invoice alert preserves integer totals beyond 64 bits', async ({ page }) => {
+  const { api, login } = await site(page, 'admin')
+  Object.assign(api.resources.procurement, {
+    pool: 'isolated',
+    currency: 'USD',
+    scale: 8,
+    attempt_limit: '3',
+    purchases_stopped: true,
+    confirmed: '18446744073709551614',
+    excess: '18446744073709551582',
+  })
+  await login()
+  await click(page, '连接与模型')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('已暂停新增采购')
+  await expect(alert).toContainText('184,467,440,737.09551582 USD')
+  await expect(page.getByText(/已确认 184,467,440,737.09551614/)).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expect(alert).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
 test('diagnostic record, resources and historical comparison', async ({ page }) => {
   const { api, login } = await site(page, 'admin')
   await login()

@@ -95,6 +95,14 @@ watch(() => props.data, load, { immediate: true })
   </div>
   <div class="empty panel" role="status" v-else-if="!inventory">正在读取资源…</div>
   <template v-else>
+    <p v-if="inventory.procurement.purchases_stopped" class="notice warn wrap" role="alert">
+      已暂停新增采购。供应商账单超过单笔上限或采购总额上限。请核对采购池
+      {{ inventory.procurement.pool }} 的账单和未决费用。
+      <span v-if="inventory.procurement.excess !== '0'">
+        累计单笔超额 {{ purchaseAmount(inventory.procurement.excess, inventory.procurement.scale) }}
+        {{ inventory.procurement.currency === 'TEST' ? '测试点数' : inventory.procurement.currency }}。
+      </span>
+    </p>
     <div class="grid3">
       <section class="panel pad tight">
         <h3 class="row">
@@ -220,6 +228,9 @@ watch(() => props.data, load, { immediate: true })
 strong {
   font-size: 28px;
   line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+small {
   overflow-wrap: anywhere;
 }
 section.pad {

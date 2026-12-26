@@ -23,7 +23,8 @@ func ConfigureBudget(ctx context.Context, tx pgx.Tx, ceiling int64, terms Terms)
     ON CONFLICT (singleton) DO UPDATE SET ceiling=excluded.ceiling,attempt_limit=excluded.attempt_limit
     WHERE (procurement.pool,procurement.currency,procurement.unit_scale) =
           (excluded.pool,excluded.currency,excluded.unit_scale)
-      AND procurement.pending+procurement.confirmed<=excluded.ceiling
+      AND (procurement.pending+procurement.confirmed<=excluded.ceiling
+           OR procurement.stopped_at IS NOT NULL AND procurement.ceiling<=excluded.ceiling)
       AND (excluded.attempt_limit>=procurement.permits AND excluded.attempt_limit>0
            OR excluded.attempt_limit=0 AND procurement.attempt_limit=0)`,
 		ceiling, terms.Pool, terms.Currency, terms.Scale, terms.AttemptLimit)
@@ -41,7 +42,7 @@ func CommitCost(ctx context.Context, tx pgx.Tx, attempt string, maximum int64) e
 	}
 	tag, err := tx.Exec(ctx, `WITH funded AS (
       UPDATE procurement SET pending=pending+$1,permits=permits+1
-      WHERE singleton AND ceiling-confirmed-pending>=$1
+      WHERE singleton AND stopped_at IS NULL AND ceiling-confirmed-pending>=$1
         AND (attempt_limit=0 OR permits<attempt_limit)
       RETURNING pool,currency,unit_scale,ceiling,attempt_limit
     )

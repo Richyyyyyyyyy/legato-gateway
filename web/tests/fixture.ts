@@ -73,6 +73,8 @@ const resources: Resources = {
     ceiling: '9007199254740993',
     pending: '18931',
     confirmed: '91127',
+    purchases_stopped: false,
+    excess: '0',
     pool: 'default',
     currency: 'TEST',
     scale: 0,
