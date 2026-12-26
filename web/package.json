@@ -1,0 +1,44 @@
+{
+  "name": "legato-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.5.2",
+  "engines": {
+    "node": "^22.14.0 || >=24.0.0"
+  },
+  "scripts": {
+    "dev:admin": "vite admin --config vite.config.ts --port 5173",
+    "dev:user": "vite user --config vite.config.ts --port 5174",
+    "build:admin": "vue-tsc -p admin --noEmit && vite build admin --config vite.config.ts",
+    "build:user": "vue-tsc -p user --noEmit && vite build user --config vite.config.ts",
+    "build": "pnpm build:admin && pnpm build:user",
+    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check .",
+    "check": "pnpm generate --check && pnpm lint && vue-tsc --noEmit && pnpm build",
+    "test": "playwright test",
+    "smoke": "node --experimental-strip-types smoke.ts",
+    "generate": "openapi-typescript ../docs/control.openapi.json -o shared/sdk/control.d.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.2.0",
+    "@lucide/vue": "^1.96.0",
+    "jsonc-parser": "^3.3.1",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.14.0",
+    "@vitejs/plugin-vue": "6.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.5.0",
+    "globals": "^17.15.1",
+    "openapi-typescript": "7",
+    "prettier": "^3.7.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.54.0",
+    "vite": "8.4.6",
+    "vue-tsc": "3.4.5"
+  }
+}
