@@ -3,7 +3,7 @@
   "site": "example",
   "procurement_limit": 0,
   "archives": [
-    {"file": "packages/local-chat.legato", "sha256": "c92464edcaf20f2aa23cf2be7f99b47cc0df37dc61e0d12f2cf3d39287dc9bb7"},
+    {"file": "packages/local-chat.legato", "sha256": "8a04e1e93445a782add54ba2901ebf42305df972e487ac27df569cba10192c47"},
     {"file": "packages/local-responses.legato", "sha256": "b1b03d4eb465352a4e50752d8f46b5a272c9dda3ddf9186e362c3223e0511abb"}
   ],
   "models": [

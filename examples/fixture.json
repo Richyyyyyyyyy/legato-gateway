@@ -6,8 +6,8 @@
   "hold_seconds": 60,
   "pending_limit": 128,
   "archives": [
-    {"file": "packages/alpha.legato", "sha256": "e5ed5c2a449b1cdbcce562b69351fb6b0771c8719a88c3a397befc8e0d5a9143"},
-    {"file": "packages/beta.legato", "sha256": "f09cb2c962fcaa1c902ac9f3050c8a76e9d3f18ba26a0618cd304d60f59ce39b"}
+    {"file": "packages/alpha.legato", "sha256": "db450f4772c4d3a131a2f4498398290a0e81a550b1ccb8d7ef2c3c959046ec66"},
+    {"file": "packages/beta.legato", "sha256": "5b6a4372bd703b6d1dfe4b360a73d21021a36b8e1eae5c8a2525d1514be55126"}
   ],
   "models": [
     {

@@ -39,6 +39,7 @@ type RequestSpec struct {
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
+	Items        *TextItems        `json:"items,omitempty"`
 	Limit        string            `json:"limit"`
 	DefaultLimit int64             `json:"default_limit"`
 	Stream       string            `json:"stream,omitempty"`
@@ -168,8 +169,8 @@ func (p Protocol) Validate() error {
 }
 
 func (r RequestSpec) validate() error {
-	if r.ContentType != "array" && r.ContentType != "text" {
-		return errors.New("content_type must be array or text")
+	if err := r.validateContent(); err != nil {
+		return err
 	}
 	if r.DefaultLimit < 1 || r.DefaultLimit > meter.MaxCount {
 		return errors.New("invalid default_limit")

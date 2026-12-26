@@ -1,6 +1,6 @@
 {
   "name": "text.chat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -10,6 +10,7 @@
       "model": "model",
       "content": "messages",
       "content_type": "array",
+      "items": {"actor": "role", "text": "content", "roles": ["system", "developer", "user", "assistant"]},
       "limit": "max_tokens",
       "default_limit": 256,
       "stream": "stream",

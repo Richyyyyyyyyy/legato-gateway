@@ -35,17 +35,6 @@ func (s RequestSpec) Parse(raw []byte) (Input, error) {
 	return in, nil
 }
 
-func (s RequestSpec) validContent(v jsontext.Value) bool {
-	if s.ContentType == "text" {
-		return strings.TrimSpace(stringValue(v)) != ""
-	}
-	return v.Kind() == '[' && nonemptyArray(v)
-}
-
-func nonemptyArray(v jsontext.Value) bool {
-	return len(strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(string(v), "["), "]"))) > 0
-}
-
 func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	switch k {
 	case s.Model, s.Content:
@@ -55,7 +44,7 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	case s.Limit:
 		return v.Kind() == '0' && json.Unmarshal(v, &in.Limit) == nil && in.Limit > 0
 	case s.Tools:
-		in.Tools = v.Kind() == '[' && nonemptyArray(v)
+		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })
 		return in.Tools
 	}
 	if flag := s.StreamFlag; flag != nil && k == flag.Field {
