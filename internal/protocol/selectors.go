@@ -30,8 +30,15 @@ func disjoint(paths []string) bool {
 func (p Protocol) validateSelectors() error {
 	protected := []string{p.Response.Model, p.Response.Finish, p.Response.Result}
 	usage := []string{p.Usage.Path, p.Usage.Alternate}
-	if !disjoint(append(usage, protected...)) {
-		return errors.New("usage, model, result and finish selectors must not overlap")
+	if !disjoint(usage) {
+		return errors.New("usage selector locations must not overlap")
+	}
+	for _, path := range usage {
+		for _, field := range protected {
+			if overlaps(path, field) {
+				return errors.New("usage selectors cannot cover a model, result or finish signal")
+			}
+		}
 	}
 	if s := p.Stream; s != nil {
 		stream := []string{s.Chunk, s.EventField}

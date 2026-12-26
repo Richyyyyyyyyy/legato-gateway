@@ -66,16 +66,18 @@ type Target struct {
 }
 
 type Key struct {
-	ID          string   `json:"id"`
-	Secret      string   `json:"secret_env"`
-	Mode        string   `json:"mode"`
-	Ingress     string   `json:"ingress,omitempty"`
-	Models      []string `json:"models"`
-	Regions     []string `json:"regions"`
-	Policy      string   `json:"policy"`
-	Credits     int64    `json:"opening_credits,omitzero"`
-	MaxCharge   int64    `json:"max_charge,omitzero"`
-	Concurrency int      `json:"concurrency"`
+	StrictDelegation bool        `json:"strict_delegation,omitzero"`
+	Targets          TargetGrant `json:"targets,omitzero"`
+	ID               string      `json:"id"`
+	Secret           string      `json:"secret_env"`
+	Mode             string      `json:"mode"`
+	Ingress          string      `json:"ingress,omitempty"`
+	Models           []string    `json:"models"`
+	Regions          []string    `json:"regions"`
+	Policy           string      `json:"policy"`
+	Credits          int64       `json:"opening_credits,omitzero"`
+	MaxCharge        int64       `json:"max_charge,omitzero"`
+	Concurrency      int         `json:"concurrency"`
 }
 
 type Ingress struct {
@@ -352,6 +354,9 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 		if !contract.ID(region) {
 			return errors.New("invalid region")
 		}
+	}
+	if err := r.validateGrant(k); err != nil {
+		return err
 	}
 	if err := k.validateAuthority(); err != nil {
 		return err

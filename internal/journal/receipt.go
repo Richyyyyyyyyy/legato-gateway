@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
@@ -24,15 +25,16 @@ type Status struct {
 
 type Receipt struct {
 	Status
-	Key        string          `json:"key"`
-	Mode       string          `json:"mode"`
-	Revision   int64           `json:"revision"`
-	Generation int64           `json:"generation"`
-	Facts      policy.Facts    `json:"facts"`
-	Decision   policy.Decision `json:"decision"`
-	Attempts   []Attempt       `json:"attempts"`
-	RetailMax  int64           `json:"retail_max"`
-	Expires    time.Time       `json:"expires_at"`
+	IngressReceipt *ExternalReceipt `json:"ingress_receipt,omitempty"`
+	Key            string           `json:"key"`
+	Mode           string           `json:"mode"`
+	Revision       int64            `json:"revision"`
+	Generation     int64            `json:"generation"`
+	Facts          policy.Facts     `json:"facts"`
+	Decision       policy.Decision  `json:"decision"`
+	Attempts       []Attempt        `json:"attempts"`
+	RetailMax      int64            `json:"retail_max"`
+	Expires        time.Time        `json:"expires_at"`
 }
 
 type Attempt struct {
@@ -49,10 +51,15 @@ type Attempt struct {
 }
 
 func (s Store) Lookup(ctx context.Context, key, id string) (Status, error) {
+	return readStatus(s.DB.Admission.QueryRow(ctx, selectStatus+" WHERE r.id=$1 AND r.key_id=$2", id, key))
+}
+
+const selectStatus = `SELECT r.id,r.model,r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at
+   FROM requests r JOIN attempts a ON a.id=r.current_id`
+
+func readStatus(row pgx.Row) (Status, error) {
 	var v Status
-	err := s.DB.Admission.QueryRow(ctx, `SELECT r.id,r.model,r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at
-   FROM requests r JOIN attempts a ON a.id=r.current_id WHERE r.id=$1 AND r.key_id=$2`, id, key).
-		Scan(&v.Request, &v.Model, &v.State, &v.Delivery, &v.Settlement, &v.Posted, &v.Evidence, &v.Created)
+	err := row.Scan(&v.Request, &v.Model, &v.State, &v.Delivery, &v.Settlement, &v.Posted, &v.Evidence, &v.Created)
 	return v, err
 }
 
@@ -66,6 +73,15 @@ func (s Store) Trace(ctx context.Context, id string) (Receipt, error) {
 				&r.Revision, &r.Generation, &r.Facts, &r.Decision, &r.RetailMax, &r.Expires)
 		if err != nil {
 			return err
+		}
+		if r.Mode == "delegated" {
+			var ack ExternalReceipt
+			err = tx.QueryRow(ctx, "SELECT receipt_id,delivery,settlement FROM delegation_receipts WHERE request_id=$1", id).Scan(&ack.ReceiptID, &ack.Delivery, &ack.Settlement)
+			if err == nil {
+				r.IngressReceipt = &ack
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 		rows, err := tx.Query(ctx, `SELECT a.id,a.target,a.state,a.reason,a.status,a.sent_at,a.finished_at,a.evidence,a.max_cost,o.cost
     FROM attempts a LEFT JOIN procurement_receipts o ON o.attempt_id=a.id WHERE a.request_id=$1 ORDER BY a.number`, id)

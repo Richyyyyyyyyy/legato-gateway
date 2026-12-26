@@ -5,6 +5,7 @@ package egress
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -30,6 +31,7 @@ type Sender struct {
 	secret        string
 	headers       map[string]string
 	sessionHeader string
+	attemptHeader string
 }
 
 var errDenied = errors.New("unapproved destination")
@@ -140,12 +142,12 @@ func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
 	// HTTP/1 only. One non-replayable POST per durable permit.
 	tr.Protocols = new(http.Protocols)
 	tr.Protocols.SetHTTP1(true)
-	return &Sender{url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader}, nil
+	return &Sender{url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}, nil
 }
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
 
-func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session string) (*http.Response, error) {
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
 	if err != nil {
 		return nil, errDenied
@@ -165,6 +167,12 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session string
 			return nil, errDenied
 		}
 		req.Header.Set(s.sessionHeader, session)
+	}
+	if s.attemptHeader != "" {
+		if data, err := hex.DecodeString(attempt); err != nil || len(data) != 16 {
+			return nil, errDenied
+		}
+		req.Header.Set(s.attemptHeader, attempt)
 	}
 	if s.auth != nil {
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)

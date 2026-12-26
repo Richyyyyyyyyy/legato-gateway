@@ -152,9 +152,15 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if !s.Protocol.accepts(o) {
+		return false, ErrInvalid
+	}
 	observed := s.observe(o, s.counter)
 	var terminal bool
 	if s.spec.Marker != "" {
+		if !o.oneResult(s.spec.Chunk, s.Protocol.Response.Finish) {
+			return false, ErrInvalid
+		}
 		err = s.chunk(f.name, o, observed)
 	} else {
 		terminal, err = s.event(f, o)
@@ -212,6 +218,9 @@ func (s *streamState) event(f *frame, o object) (bool, error) {
 	if o[s.spec.Envelope] != nil || terminal {
 		nested, err := o.unwrap(s.spec.Envelope)
 		if err != nil {
+			return false, ErrInvalid
+		}
+		if !nested.oneResult(s.Protocol.Response.Result, s.Protocol.Response.Finish) {
 			return false, ErrInvalid
 		}
 		if terminal {

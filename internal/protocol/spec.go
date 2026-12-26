@@ -56,6 +56,7 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
+	Guards  []Guard  `json:"guards,omitempty"`
 	Model   string   `json:"model"`
 	Result  string   `json:"result"`
 	Finish  string   `json:"finish"`
@@ -99,6 +100,7 @@ type UsageSpec struct {
 }
 
 type Connector struct {
+	AttemptHeader string            `json:"attempt_header,omitempty"`
 	Headers       map[string]string `json:"headers,omitempty"`
 	SessionHeader string            `json:"session_header,omitempty"`
 	Rename        map[string]string `json:"rename,omitempty"`
@@ -163,6 +165,9 @@ func (p Protocol) Validate() error {
 		return err
 	}
 	r := p.Response
+	if err := validateGuards(r.Guards); err != nil {
+		return err
+	}
 	if !fieldPattern.MatchString(r.Model) || !unique([]string{r.Result, r.Finish, r.Model}, selector) ||
 		len(r.Success) < 1 || len(r.Success) > 8 || !unique(r.Success, contract.ID) {
 		return errors.New("invalid response model, result or completion condition")

@@ -34,6 +34,8 @@ type Store struct {
 }
 
 type Intent struct {
+	Deadline    time.Time
+	Subject     string
 	Key         site.Key
 	Route       site.Ingress
 	Input       protocol.Input
@@ -82,11 +84,14 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 		identity = newID()
 	}
 	if i.Key.Mode == site.Delegated {
-		scope = fingerprint("delegated", siteID, i.Key.Ingress, identity)
+		scope = (Delegation{Key: i.Key, ID: identity}).scope(siteID)
 	} else {
 		scope = fingerprint("standalone", siteID, i.Key.ID, i.Route.Path, identity)
 	}
 	meaning = fingerprint(i.Key.ID, i.Route.Path, i.Input.Model, i.Session, i.Digest)
+	if i.Subject != "" {
+		meaning = fingerprint(meaning, i.Subject, i.Deadline.UTC().Format(time.RFC3339))
+	}
 	return scope, meaning
 }
 
@@ -105,7 +110,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err != nil {
 			return err
 		}
-		existing, err := duplicate(ctx, tx, scope, meaning)
+		existing, err := duplicate(ctx, tx, scope, meaning, i.Key.Mode == site.Delegated)
 		if err != nil {
 			ticket.Request = existing
 			return err
@@ -124,9 +129,10 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
      current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
-     now()+$16::interval,now()+$17::interval,now()+$16::interval+interval '5 seconds')
+     least(now()+$16::interval,$18::timestamptz),now()+$17::interval,
+     least(now()+$16::interval,$18::timestamptz)+interval '5 seconds')
     RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
-			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold).Scan(&ticket.Deadline, &expires)
+			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).Scan(&ticket.Deadline, &expires)
 		if err != nil {
 			return err
 		}
@@ -176,9 +182,21 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	return selection{a, facts, d}, nil
 }
 
-func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", scope); err != nil {
+func (i Intent) authorizedUntil() *time.Time {
+	if i.Deadline.IsZero() {
+		return nil
+	}
+	return &i.Deadline
+}
+
+func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated bool) (string, error) {
+	if err := lockScope(ctx, tx, scope); err != nil {
 		return "", err
+	}
+	if delegated {
+		if err := checkCancellation(ctx, tx, scope); err != nil {
+			return "", err
+		}
 	}
 	var id, previous string
 	err := tx.QueryRow(ctx, "SELECT id,meaning FROM requests WHERE scope=$1", scope).Scan(&id, &previous)

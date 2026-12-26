@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	attemptHeader = regexp.MustCompile(`(?i)^x-[a-z][a-z0-9-]{0,40}-attempt-id$`)
 	versionHeader = regexp.MustCompile(`(?i)^[a-z][a-z0-9-]{0,45}-(?:version|revision)$`)
 	sessionHeader = regexp.MustCompile(`(?i)^[a-z][a-z0-9-]{0,45}-session(?:-id)?$`)
 	versionValue  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -44,6 +45,15 @@ func (c Connector) checkHeaders() error {
 		}
 		used[strings.ToLower(n)] = true
 	}
+	if n := c.AttemptHeader; n != "" {
+		if reserved(n) || !attemptHeader.MatchString(n) || used[strings.ToLower(n)] {
+			return errors.New("invalid or overlapping attempt_header")
+		}
+		used[strings.ToLower(n)] = true
+	}
+	return c.checkLabels(used)
+}
+func (c Connector) checkLabels(used map[string]bool) error {
 	if len(c.Headers) > 4 {
 		return errors.New("at most four fixed version headers")
 	}

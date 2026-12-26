@@ -51,7 +51,14 @@ func (c *call) attempt() *journal.Ticket {
 		respondError(c.w, err)
 		return nil
 	}
-	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession())
+	if c.delegated {
+		stopped, checkErr := c.store.Revoked(c.ctx, []string{c.ticket.Request})
+		if checkErr != nil || len(stopped) > 0 || c.ctx.Err() != nil {
+			c.unknown("send_interrupted", 0, false)
+			return nil
+		}
+	}
+	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(), c.ticket.Attempt)
 	if err != nil {
 		c.unknown("transport", 0, false)
 		return nil
@@ -152,6 +159,9 @@ func (c *call) complete(result protocol.Result) {
 }
 
 func (c *call) write(b []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
 	ctrl := http.NewResponseController(c.w)
 	deadline := time.Now().Add(10 * time.Second)
 	if c.ticket.Deadline.Before(deadline) {

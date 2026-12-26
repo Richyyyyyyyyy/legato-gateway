@@ -44,6 +44,8 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 		}
 		c := policy.Candidate{ID: t.ID, Priority: t.Priority, Domain: t.Domain, Cost: maximum}
 		switch {
+		case key.Targets != nil && !slices.Contains(key.Targets, t.ID):
+			c.Excluded = "pool"
 		case !slices.Contains(key.Regions, t.Region):
 			c.Excluded = "region"
 		case in.Tools && !t.Spec.Tools:

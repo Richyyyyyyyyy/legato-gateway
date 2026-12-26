@@ -28,7 +28,7 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	o, err = o.unwrap(x.Envelope)
-	if err != nil || !x.complete(o) {
+	if err != nil || !x.Protocol.accepts(o) || !x.complete(o) {
 		return Result{}, ErrInvalid
 	}
 	counter := x.source().counter()
@@ -39,6 +39,9 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
+	if !o.oneResult(r.Result, r.Finish) {
+		return false
+	}
 	result := o.get(r.Result)
 	if result == nil || result.Kind() == 'n' || !slices.Contains(r.Success, stringValue(o.get(r.Finish))) {
 		return false

@@ -39,9 +39,11 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 
 ### Connector-specific mappings
 
-A connector may declare up to four fixed `headers` whose names end in `-Version` or `-Revision`. Values are single ASCII labels without whitespace. A `session_header` ending in `-Session` or `-Session-Id` carries an opaque, target-specific identifier. Without an approved personal affinity hint it is scoped to one request. Names are ASCII and compared without regard to case. Header names with underscores or reserved proxy, forwarding, control and transport prefixes fail validation on either side. Recheck previously installed archives before upgrading. Replace any invalid header with a compatible peer contract or keep the original host isolated until the publisher supplies one. Outbound requests identify the gateway via User-Agent. Credential and metadata destinations cannot collide. The request carries the gateway's own User-Agent. No credentials or body fields may be inserted into a URL.
+A connector may declare up to four fixed `headers` whose names end in `-Version` or `-Revision`. Values are single ASCII labels without whitespace. A `session_header` ending in `-Session` or `-Session-Id` carries an opaque, target-specific identifier. Without an approved personal affinity hint it is scoped to one request. Names are ASCII and compared without regard to case. Header names with underscores or reserved proxy, forwarding, control and transport prefixes fail validation on either side. Recheck previously installed archives before upgrading. Replace any invalid header with a compatible peer contract or keep the original host isolated until the publisher supplies one. Outbound requests identify the gateway via User-Agent. Credential and metadata destinations cannot collide. No credentials or body fields may be inserted into a URL.
 
 For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` changes an existing outbound field. It cannot overwrite a declared field, use an undeclared source, duplicate destinations (including case-only variants) or introduce a new value. The final mapped bytes are validated using the corresponding destination field names. Usage projections cannot overlap content, finish, tool or event selectors. The original operation, effective output limit and quoted units stay fixed.
+
+A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attempt-Id`. The value is the host-generated 32-character lowercase hexadecimal physical attempt ID. It is distinct from a session hint, logical ID and caller identity. Do not bind this field to an ordinary peer that does not need it.
 
 ### Request
 
@@ -54,6 +56,10 @@ An omitted output limit uses `default_limit`, a positive integer. The final requ
 ### Completion and streaming
 
 `response.model` is a top-level field in the completed object. Its value must match `target.native` and is rewritten to the public model. `response.result` must resolve to a non-null value. `response.finish` must resolve to a string in `response.success`. The host accepts one HTTP 200 response with the declared media type. Non-streaming responses are limited to 8 MiB.
+
+All arrays traversed by a `0` result selector must be single-selection arrays. A later sibling cannot carry an unexamined answer or terminal. When upgrading, check that usage write paths are disjoint from business fields. Read-only result and completion fields may share a parent.
+
+`response.guards` can constrain optional branches before any output. For example `{"path":"items.*.kind","values":["text"]}` requires a text kind on every element of a present items array. `{"path":"action","absent":true}` rejects non-null actions. A guard with a missing intermediate branch does nothing. A present parent must supply its required leaf. A profile may have 24 guards, each up to eight components and 32 values, with 2,048 aggregate visits per frame. Use these constraints on intermediate items, content parts, nested results and completed data for a text-only service.
 
 Choose exactly one streaming contract, or omit streaming.
 

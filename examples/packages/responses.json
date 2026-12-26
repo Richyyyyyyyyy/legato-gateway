@@ -1,6 +1,6 @@
 {
   "name": "text.responses",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -19,7 +19,16 @@
       "model": "model",
       "result": "output",
       "finish": "status",
-      "success": ["completed"]
+      "success": ["completed"],
+      "guards": [
+        {"path":"item.type","values":["message"]},
+        {"path":"item.content.*.type","values":["output_text"]},
+        {"path":"part.type","values":["output_text"]},
+        {"path":"response.output.*.type","values":["message"]},
+        {"path":"response.output.*.content.*.type","values":["output_text"]},
+        {"path":"output.*.type","values":["message"]},
+        {"path":"output.*.content.*.type","values":["output_text"]}
+      ]
     },
     "stream": {
       "event_field": "type",
