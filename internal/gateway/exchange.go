@@ -155,7 +155,7 @@ func (c *call) complete(result protocol.Result) {
 	} else if c.ctx.Err() != nil {
 		c.interrupt("delivery_timeout")
 	} else {
-		written = c.write(result.Final) == nil
+		written = c.write(result.Final(e)) == nil
 		if !written && !c.started {
 			failure(c.w, http.StatusServiceUnavailable, "delivery_failed")
 		}

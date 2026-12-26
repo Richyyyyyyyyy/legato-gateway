@@ -135,7 +135,7 @@ func pathOK(s string) bool {
 
 func selector(s string) bool {
 	parts := strings.Split(s, ".")
-	if len(parts) > 8 {
+	if len(parts) > 8 || parts[0] == "0" {
 		return false
 	}
 	for _, p := range parts {

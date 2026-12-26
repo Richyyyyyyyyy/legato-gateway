@@ -72,7 +72,7 @@ func TestEnvelopeAndConflictingSources(t *testing.T) {
 		{`,"count":{"in":100,"out":3,"details":{"read":null}}`, meter.Conflict},
 	} {
 		r, err := x.Response([]byte(`{"box":{"answer":"yes","m":"native","status":"ok"` + tc.extra + `}}`))
-		if err != nil || r.Evidence.State != tc.want || !bytes.Contains(r.Final, []byte(`"m":"test"`)) {
+		if err != nil || r.Evidence.State != tc.want || !bytes.Contains(r.Final(r.Evidence), []byte(`"m":"test"`)) {
 			t.Fatal(tc, err, r)
 		}
 	}
@@ -100,8 +100,9 @@ func TestWithholdSuccessAndDeduplicate(t *testing.T) {
 	if !strings.Contains(sent.String(), "你好") || strings.Contains(sent.String(), "invoked") || strings.Contains(sent.String(), "[end]") {
 		t.Fatal(sent.String())
 	}
-	if !bytes.Contains(result.Final, []byte("invoked")) || bytes.Count(result.Final, []byte("[end]")) != 1 {
-		t.Fatal(string(result.Final))
+	wire := result.Final(result.Evidence)
+	if !bytes.Contains(wire, []byte("invoked")) || bytes.Count(wire, []byte("[end]")) != 1 {
+		t.Fatal(string(wire))
 	}
 	if result.Evidence != (meter.Evidence{State: meter.Verified, Units: meter.Units{Input: 20000, Cached: 80000, Output: 2000}}) {
 		t.Fatal(result.Evidence)
@@ -122,7 +123,7 @@ func TestIncompleteStream(t *testing.T) {
 			}
 			return nil
 		})
-		if err == nil || len(result.Final) != 0 {
+		if err == nil || len(result.Final(result.Evidence)) != 0 {
 			t.Fatalf("success on incomplete stream of length %d", len(data))
 		}
 	}
@@ -149,7 +150,7 @@ data: {"kind":"last","final":{"m":"native","answer":"word","status":"ok","count"
 		}
 		return nil
 	})
-	if err != nil || r.Evidence.State != meter.Verified || !bytes.Contains(r.Final, []byte(`"m":"test"`)) {
+	if err != nil || r.Evidence.State != meter.Verified || !bytes.Contains(r.Final(r.Evidence), []byte(`"m":"test"`)) {
 		t.Fatal(r, err)
 	}
 	for _, wrong := range []string{"event: wrong", "event: last"} {

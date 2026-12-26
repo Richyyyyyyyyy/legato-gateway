@@ -131,6 +131,8 @@ Publish a new protocol version and repack every dependent connector together. To
 
 A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, suspends the affected target for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
 
+Standalone clients still receive the completed content and end marker. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
+
 ### Verify a peer's counting convention
 
 Before projecting an override, the host checks every independently present ingress input, output, cache read, alias and cache write against the connector evidence. This includes both usage locations and the final counters of a phased stream. Equal totals cannot reconcile unequal components. Shared input and total selectors are read once under the declared source convention. A conflict removes the public invoice and prevents automatic settlement.

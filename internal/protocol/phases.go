@@ -148,7 +148,7 @@ func (s *streamState) advancePhase(kind string, o object) error {
 
 func (s *streamState) startPhase(o object) error {
 	root, err := o.unwrap(s.spec.Envelope)
-	if err != nil || !s.model(root, true) {
+	if err != nil || !s.validMeterFields(root) || !s.model(root, true) {
 		return ErrInvalid
 	}
 	r := s.Protocol.Response

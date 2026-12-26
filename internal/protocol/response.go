@@ -8,12 +8,6 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 )
 
-// Result holds the withheld terminal bytes, never an already delivered frame.
-type Result struct {
-	Final    []byte
-	Evidence meter.Evidence
-}
-
 type Exchange struct {
 	AllowTools bool
 	Source     *UsageSpec
@@ -38,13 +32,20 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	o, err = o.unwrap(x.Envelope)
-	if err != nil || !x.Protocol.accepts(o) || !x.complete(o) {
+	if err != nil || !x.Protocol.accepts(o) || !x.validMeterFields(o) || !x.complete(o) {
 		return Result{}, ErrInvalid
 	}
 	counter := x.source().counter()
-	x.observe(o, counter)
+	observed := x.observe(o, counter)
 	body, err := encode(o)
-	return Result{body, counter.Evidence()}, err
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{final: body, Evidence: counter.Evidence()}
+	if observed {
+		result.track(x.Protocol.Usage, 0, len(body))
+	}
+	return result, nil
 }
 
 func (x Exchange) complete(o object) bool {

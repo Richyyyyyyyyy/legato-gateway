@@ -55,7 +55,7 @@ func TestRepeatedCountersBeforeProjection(t *testing.T) {
 				t.Errorf("wrong package result for %s", tc.fields)
 			}
 			r, err := x.Response([]byte(`{"m":"native","status":"ok","answer":"ok","count":` + bill + "}"))
-			if err != nil || r.Evidence.State != tc.state || strings.Contains(string(r.Final), "invoice") {
+			if err != nil || r.Evidence.State != tc.state || strings.Contains(string(r.Final(r.Evidence)), "invoice") {
 				t.Fatalf("JSON %v %v", err, r.Evidence)
 			}
 			checkMixedStreams(t, x, bill, tc.state)
@@ -67,13 +67,13 @@ func checkMixedStreams(t *testing.T, x Exchange, bill, state string) {
 	t.Helper()
 	marker := content + finish + "data: " + `{"count":` + bill + "}\n\n" + end
 	r, err := x.Stream(strings.NewReader(marker), func([]byte) error { return nil })
-	if err != nil || r.Evidence.State != state || strings.Contains(string(r.Final), "invoice") {
+	if err != nil || r.Evidence.State != state || strings.Contains(string(r.Final(r.Evidence)), "invoice") {
 		t.Fatalf("marker %v %v", err, r.Evidence)
 	}
 	x.Protocol.Stream = &StreamSpec{EventField: "kind", Envelope: "final", Terminal: "end", Events: []string{"start"}}
 	named := "data: " + `{"kind":"end","final":{"m":"native","status":"ok","answer":"ok","count":` + bill + "}}\n\n"
 	r, err = x.Stream(strings.NewReader(named), func([]byte) error { return nil })
-	if err != nil || r.Evidence.State != state || strings.Contains(string(r.Final), "invoice") {
+	if err != nil || r.Evidence.State != state || strings.Contains(string(r.Final(r.Evidence)), "invoice") {
 		t.Fatalf("named %v %v", err, r.Evidence)
 	}
 }
@@ -123,8 +123,9 @@ func TestBothLocationsCheckedBeforeProjection(t *testing.T) {
 	for _, pairs := range [][2]string{{coherent, divergent}, {divergent, coherent}} {
 		body := `{"m":"native","answer":"ok","status":"ok","count":` + separateCounts + pairs[0] + `},"final":{"count":` + separateCounts + pairs[1] + "}}}"
 		got, err := x.Response([]byte(body))
-		if err != nil || got.Evidence.State != meter.Conflict || strings.Contains(string(got.Final), "invoice") || strings.Contains(string(got.Final), `"out"`) {
-			t.Fatal(err, got.Evidence, string(got.Final))
+		wire := string(got.Final(got.Evidence))
+		if err != nil || got.Evidence.State != meter.Conflict || strings.Contains(wire, "invoice") || strings.Contains(wire, `"out"`) {
+			t.Fatal(err, got.Evidence, wire)
 		}
 	}
 }
