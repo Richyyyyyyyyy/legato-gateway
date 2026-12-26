@@ -51,6 +51,8 @@ func run(ctx context.Context, args []string) error {
 		return pack(args[1:])
 	case "serve":
 		return serve(ctx, args[1:])
+	case "control":
+		return serveControl(ctx, args[1:])
 	case "balance", "export":
 		return wallet(ctx, args)
 	case "trace", "replay":
@@ -65,6 +67,8 @@ func run(ctx context.Context, args []string) error {
 const usage = `Legato Gateway
 
   serve [-config FILE] [-listen IP:PORT]     run the API and receipt worker
+  control -config FILE -access FILE [-listen IP:PORT]
+                                              run the management API
   balance -key ID                            inspect a standalone wallet
   export -key ID                             stream its journal to stdout as CSV
   trace -id REQUEST_ID                      read an operator receipt

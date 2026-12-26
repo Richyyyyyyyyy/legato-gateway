@@ -5,6 +5,7 @@ package egress
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -128,6 +129,22 @@ func dial(pin netip.Addr) func(context.Context, string, string) (net.Conn, error
 type Binding struct {
 	Credential string
 	Proxy      string
+}
+
+// SecretDigests lets the site reject management tokens that would be
+// transmitted as upstream or proxy authentication. Call after validation.
+func (b Binding) SecretDigests() [][32]byte {
+	var digests [][32]byte
+	if b.Credential != "" {
+		digests = append(digests, sha256.Sum256([]byte(b.Credential)))
+	}
+	if b.Proxy != "" {
+		if u, err := parseProxy(b.Proxy); err == nil && u.User != nil {
+			pw, _ := u.User.Password()
+			digests = append(digests, sha256.Sum256([]byte(u.User.Username())), sha256.Sum256([]byte(pw)))
+		}
+	}
+	return digests
 }
 
 func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {

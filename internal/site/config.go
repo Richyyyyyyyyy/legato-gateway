@@ -39,6 +39,7 @@ type Config struct {
 	Models     []Model           `json:"models"`
 	Targets    []Target          `json:"targets"`
 	Policies   []policy.Document `json:"policies"`
+	Groups     []Group           `json:"groups,omitempty"`
 	Keys       []Key             `json:"keys"`
 }
 
@@ -68,6 +69,7 @@ type Target struct {
 }
 
 type Key struct {
+	Group            string      `json:"group,omitempty"`
 	StrictDelegation bool        `json:"strict_delegation,omitzero"`
 	Targets          TargetGrant `json:"targets,omitzero"`
 	ID               string      `json:"id"`
@@ -108,13 +110,23 @@ type Runtime struct {
 	Models      map[string]Model
 	Targets     map[string]Deployment
 	Policies    map[string]policy.Plan
+	Groups      map[string]Group
+	online      *planCache
 	Keys        map[string]Key
 	auth        map[[32]byte]string
+	outbound    map[[32]byte]bool
 }
 
 func (r *Runtime) Authenticate(secret string) (Key, bool) {
 	id, ok := r.auth[sha256.Sum256([]byte(secret))]
 	return r.Keys[id], ok
+}
+
+// UsesSecret checks against the actual compiled bindings, even if the
+// environment was changed after startup.
+func (r *Runtime) UsesSecret(digest [32]byte) bool {
+	_, key := r.auth[digest]
+	return key || r.outbound[digest]
 }
 
 func (r *Runtime) Close() {
@@ -156,6 +168,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
+		online: &planCache{}, Groups: map[string]Group{}, outbound: map[[32]byte]bool{},
 		validUntil: c.ValidUntil,
 		Site:       c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
 		Routes: map[string]Ingress{}, Models: map[string]Model{}, Targets: map[string]Deployment{},
@@ -166,6 +179,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	if err = r.catalog(c.Models, c.Policies); err != nil {
+		return nil, err
+	}
+	if err = r.configureGroups(c.Groups); err != nil {
 		return nil, err
 	}
 	// A replica with missing or different credentials cannot use the same grant.
@@ -324,9 +340,13 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	if t.ProxyEnv != "" && proxy == "" {
 		return errors.New("missing approved proxy endpoint")
 	}
-	s, err := egress.New(t.Endpoint, a.Connector.Spec, egress.Binding{Credential: secret(t.Credential), Proxy: proxy})
+	binding := egress.Binding{Credential: secret(t.Credential), Proxy: proxy}
+	s, err := egress.New(t.Endpoint, a.Connector.Spec, binding)
 	if err != nil {
 		return err
+	}
+	for _, digest := range binding.SecretDigests() {
+		r.outbound[digest] = true
 	}
 	r.Targets[t.ID] = Deployment{t, a.Connector.Spec, s}
 	return nil
@@ -356,6 +376,9 @@ func (t Target) validateReferences(spec protocol.Connector) error {
 }
 
 func (r *Runtime) authorize(k Key, secret func(string) string) error {
+	if k.Group != "" && r.Groups[k.Group].ID == "" {
+		return errors.New("unknown group")
+	}
 	if !contract.ID(k.ID) || r.Keys[k.ID].ID != "" || !keyRef.MatchString(k.Secret) {
 		return errors.New("invalid id or secret reference")
 	}

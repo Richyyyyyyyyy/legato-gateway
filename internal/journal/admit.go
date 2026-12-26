@@ -172,7 +172,11 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
-	d, err := s.Runtime.Policies[head.Bindings[i.Key.ID]].Decide(facts)
+	plan, err := s.Runtime.ResolvePolicy(ctx, tx, head.Generation, head.Bindings[i.Key.ID])
+	if err != nil {
+		return selection{}, err
+	}
+	d, err := plan.Decide(facts)
 	if err != nil {
 		return selection{}, err
 	}

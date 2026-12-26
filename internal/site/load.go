@@ -70,6 +70,14 @@ func (r *Runtime) WithLoad(f policy.Facts, active map[string]int, seed uint64) (
 			continue
 		}
 		signals := *t.Signals
+		if signals.Rate != nil {
+			rate := *signals.Rate
+			signals.Rate = &rate
+		}
+		if signals.Headroom != nil {
+			headroom := *signals.Headroom
+			signals.Headroom = &headroom
+		}
 		signals.Capacity = t.Concurrency
 		signals.Active = active[c.ID]
 		if err := signals.Validate(); err != nil {

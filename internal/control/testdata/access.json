@@ -1,0 +1,23 @@
+{
+  "site": "lab",
+  "generation": "1",
+  "grants": [
+    {
+      "origin": "http://admin.localhost:9080",
+      "audience": "admin",
+      "subject": "operator",
+      "secret_env": "LEGATO_CONTROL_ADMIN",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "permissions": ["read", "draft", "approve", "bind"]
+    },
+    {
+      "origin": "http://user.localhost:9080",
+      "audience": "user",
+      "subject": "owner",
+      "secret_env": "LEGATO_CONTROL_USER",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "permissions": ["read", "bind"],
+      "keys": {"one": ["session", "once"]}
+    }
+  ]
+}

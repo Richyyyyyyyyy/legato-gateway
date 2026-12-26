@@ -51,7 +51,19 @@ func inspect(ctx context.Context, args []string) error {
 	defer rt.Close()
 	plan, ok := rt.Policies[*policy]
 	if !ok {
-		return errors.New("unknown policy")
+		// Online definitions belong to the receipt's resource generation.
+		opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+		err = pgx.BeginTxFunc(ctx, db.Admission, opts, func(tx pgx.Tx) error {
+			var e error
+			plan, e = rt.ResolvePolicy(ctx, tx, receipt.Generation, *policy)
+			return e
+		})
+		if errors.Is(err, site.ErrDenied) {
+			return errors.New("unknown policy for the recorded generation")
+		}
+		if err != nil {
+			return err
+		}
 	}
 	prediction, err := plan.Decide(receipt.Facts)
 	if err != nil {

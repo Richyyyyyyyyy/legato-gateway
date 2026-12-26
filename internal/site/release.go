@@ -16,6 +16,7 @@ var (
 )
 
 type Release struct {
+	scopes      overrides
 	Site        string            `json:"site"`
 	Revision    int64             `json:"revision"`
 	Generation  int64             `json:"generation"`
@@ -27,12 +28,17 @@ type Release struct {
 // precede or follow the transaction that fixes the request's release.
 func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
 	var h Release
+	var scopes any
+	if key == nil {
+		scopes = &h.scopes
+	}
 	err := tx.QueryRow(ctx, `SELECT r.site,r.revision,r.generation,r.fingerprint,
    CASE WHEN $1::text IS NULL THEN r.bindings
         WHEN $1='' THEN '{}'::jsonb
-        ELSE jsonb_build_object($1,r.bindings->>$1) END
+        ELSE jsonb_build_object($1,r.bindings->>$1) END,
+   CASE WHEN $1 IS NULL THEN r.scopes END
   FROM active_release h JOIN releases r USING(revision)
-  WHERE h.singleton FOR SHARE OF h`, key).Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings)
+  WHERE h.singleton FOR SHARE OF h`, key).Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings, scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Release{}, ErrUnpublished
 	}
@@ -60,7 +66,7 @@ func (r *Runtime) approved(ctx context.Context, tx pgx.Tx, key *string) (Release
 	return h, nil
 }
 
-func (r *Runtime) publish(ctx context.Context, db *database.Pools, expect int64, edit func(pgx.Tx, *Release) error) (Release, error) {
+func (r *Runtime) publish(ctx context.Context, db *database.Pools, expect int64, edit func(pgx.Tx, *Release) error, finish func(pgx.Tx) error) (Release, error) {
 	var h Release
 	err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
 		// Even the first publication has to serialize in an empty database.
@@ -84,14 +90,27 @@ func (r *Runtime) publish(ctx context.Context, db *database.Pools, expect int64,
 		if err := edit(tx, &h); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO releases(site,revision,generation,fingerprint,bindings)
-   VALUES ($1,$2,$3,$4,$5)`, h.Site, h.Revision, h.Generation, h.Fingerprint, h.Bindings)
+		_, err = tx.Exec(ctx, `INSERT INTO releases(site,revision,generation,fingerprint,bindings,scopes)
+   VALUES ($1,$2,$3,$4,$5,$6)`, h.Site, h.Revision, h.Generation, h.Fingerprint, h.Bindings, h.scopes)
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO active_release(revision) VALUES ($1)
    ON CONFLICT (singleton) DO UPDATE SET revision=excluded.revision`, h.Revision)
-		return err
+		if err != nil {
+			return err
+		}
+		// The insert and head update can both wait. Write the audit receipt
+		// and recheck the caller's grant only after these writes complete.
+		if finish != nil {
+			if err := finish(tx); err != nil {
+				return err
+			}
+		}
+		if !r.WithinWindow() {
+			return ErrStale
+		}
+		return nil
 	})
 	return h, err
 }
@@ -113,6 +132,7 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 		}
 		h.Fingerprint = r.Fingerprint
 		h.Generation = h.Revision
+		h.scopes = overrides{}
 		h.Bindings = make(map[string]string, len(r.Keys))
 		for _, k := range r.Keys {
 			h.Bindings[k.ID] = k.Policy
@@ -123,25 +143,17 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 			}
 		}
 		return ledger.ConfigureBudget(ctx, tx, r.Budget)
-	})
+	}, nil)
 }
 
 // Bind changes one key against a known baseline. A rollback is another
 // increasing revision pointing to a previously approved policy.
 func (r *Runtime) Bind(ctx context.Context, db *database.Pools, expect int64, key, policy string) (Release, error) {
-	return r.publish(ctx, db, expect, func(_ pgx.Tx, h *Release) error {
-		if h.Fingerprint != r.Fingerprint {
-			return ErrStale
-		}
-		if _, ok := h.Bindings[key]; !ok {
-			return errors.New("unknown key")
-		}
-		if err := r.CheckPolicy(r.Keys[key], policy); err != nil {
-			return err
-		}
-		h.Bindings[key] = policy
-		return nil
-	})
+	if policy == "" {
+		return Release{}, ErrDenied
+	}
+	return r.PublishScope(ctx, db, expect, 0, ScopeEdit{Scope: Scope{Kind: "keys", Keys: []string{key}}, Policy: policy},
+		"cli", "CLI bind", nil)
 }
 
 func (r *Runtime) Head(ctx context.Context, db *database.Pools) (Release, error) {
