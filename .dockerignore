@@ -1,0 +1,11 @@
+**
+!go.mod
+!go.sum
+!LICENSE
+!internal
+!internal/**
+!cmd
+!cmd/legato
+!cmd/legato/**
+**/*_test.go
+internal/testdb/

@@ -1,0 +1,52 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.10-bookworm@sha256:9b18b78397054fce88a9552e9d5a3ad5bb7fd258c5b3cc1c5028e46373d6ea8f
+        env:
+          POSTGRES_DB: test_legato
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d test_legato"
+          --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      LEGATO_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/test_legato?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Verify source and dependencies
+        run: |
+          test -z "$(gofmt -l cmd internal engineering)"
+          go mod tidy -diff
+          go mod verify
+          go vet ./...
+          git diff --check
+          bash engineering/lint.sh
+      - name: Race and PostgreSQL tests
+        run: go test -race -count=1 -shuffle=on ./...
+      - name: Build non-root image
+        run: docker build --build-arg REVISION="$GITHUB_SHA" -t legato:check .
+      - name: Exercise the running image
+        env:
+          LEGATO_DATABASE_URL: ${{ env.LEGATO_TEST_DATABASE_URL }}
+        run: bash engineering/smoke.sh legato:check
