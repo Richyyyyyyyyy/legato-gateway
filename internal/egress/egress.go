@@ -5,6 +5,8 @@ package egress
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -24,10 +26,14 @@ type Endpoint struct {
 }
 
 type Sender struct {
-	url       string
-	transport *http.Transport
-	auth      *protocol.Header
-	secret    string
+	proxied       bool
+	url           string
+	transport     *http.Transport
+	auth          *protocol.Header
+	secret        string
+	headers       map[string]string
+	sessionHeader string
+	attemptHeader string
 }
 
 var errDenied = errors.New("unapproved destination")
@@ -118,7 +124,31 @@ func dial(pin netip.Addr) func(context.Context, string, string) (net.Conn, error
 	}
 }
 
-func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
+// Binding values are resolved locally. A package can request a credential
+// slot, but it cannot supply an endpoint or choose an egress proxy.
+type Binding struct {
+	Credential string
+	Proxy      string
+}
+
+// SecretDigests lets the site reject management tokens that would be
+// transmitted as upstream or proxy authentication. Call after validation.
+func (b Binding) SecretDigests() [][32]byte {
+	var digests [][32]byte
+	if b.Credential != "" {
+		digests = append(digests, sha256.Sum256([]byte(b.Credential)))
+	}
+	if b.Proxy != "" {
+		if u, err := parseProxy(b.Proxy); err == nil && u.User != nil {
+			pw, _ := u.User.Password()
+			digests = append(digests, sha256.Sum256([]byte(u.User.Username())), sha256.Sum256([]byte(pw)))
+		}
+	}
+	return digests
+}
+
+func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
+	secret := binding.Credential
 	u, pin, err := e.validate()
 	if err != nil {
 		return nil, err
@@ -135,15 +165,21 @@ func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
 		TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 60 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second,
 	}
+	if binding.Proxy != "" {
+		tr.DialContext, err = approvedProxy(binding.Proxy, u, pin)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// HTTP/1 only. One non-replayable POST per durable permit.
 	tr.Protocols = new(http.Protocols)
 	tr.Protocols.SetHTTP1(true)
-	return &Sender{u.String(), tr, c.Auth, secret}, nil
+	return &Sender{proxied: binding.Proxy != "", url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}, nil
 }
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
 
-func (s *Sender) Send(ctx context.Context, b []byte, stream bool) (*http.Response, error) {
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
 	if err != nil {
 		return nil, errDenied
@@ -154,9 +190,35 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool) (*http.Respons
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
+	req.Header.Set("User-Agent", "Legato-Gateway")
+	for k, v := range s.headers {
+		req.Header.Set(k, v)
+	}
+	if s.sessionHeader != "" {
+		if len(session) != 64 {
+			return nil, errDenied
+		}
+		req.Header.Set(s.sessionHeader, session)
+	}
+	if s.attemptHeader != "" {
+		if data, err := hex.DecodeString(attempt); err != nil || len(data) != 16 {
+			return nil, errDenied
+		}
+		req.Header.Set(s.attemptHeader, attempt)
+	}
 	if s.auth != nil {
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)
 	}
 	// RoundTrip never follows a redirect. The caller receives no incoming headers.
-	return s.transport.RoundTrip(req)
+	if !s.proxied {
+		return s.transport.RoundTrip(req)
+	}
+	// net/http may detach the context of a dial for future connection reuse.
+	// A relay exchanging credentials must instead stop with this exact intent.
+	tr := s.transport.Clone()
+	tr.DisableKeepAlives = true
+	tr.DialContext = func(_ context.Context, network, address string) (net.Conn, error) {
+		return s.transport.DialContext(req.Context(), network, address)
+	}
+	return tr.RoundTrip(req)
 }

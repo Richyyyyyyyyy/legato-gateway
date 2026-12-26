@@ -7,9 +7,9 @@ The [verification record](verification.md) separates automated checks, controlle
 | Milestone | Current evidence |
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
-| Independent change | Package replacement, typed policy composition, preview, replay and per-key rollback have executable fixtures. Independent author usability remains a distinct check. |
+| Independent change | Package replacement, typed policy composition, preview, replay and per-key rollback have executable fixtures. Two independent synthetic author trials identified the need to declare upstream counter semantics separately and to bound the extra cost of session affinity. See the [verification record](verification.md). |
 | Existing gateway | Isolated compatibility trials exposed hidden resubmission and metering differences. Paid customer traffic remains out of scope. |
-| Expansion | A local load baseline is available. Multi-region routing, commercial extensions, visual editing and payments remain proposals. |
+| Expansion | The [local Studio](studio.md) has a bounded experimental node editor. A general canvas, multi-region routing, commercial extensions and payments remain proposals. |
 
 ## 1. Prove the request path
 
@@ -28,6 +28,8 @@ Keep the host binary fixed. Ask a second author to install a compatible connecto
 Next, keep both connectors fixed. Have a policy author express a rule that the host does not know by name. Tool requests get one attempt. Ordinary text requests prefer the existing session and may switch providers after a verified rejection before execution. An uncertain outcome always stops.
 
 Compare the preview with recorded decisions. Changing one key's preference must leave a second key in the same group unaffected.
+
+The current release defaults to publishing a single Key. Administrators can also publish a site default, explicit Key group or selected Keys. Future selectors for a user, a user group or a branded frontend depend on verified identity and membership. Test conflicting memberships, revocation during a wait, scope previews, rollback against the current parent and cross-brand isolation before enabling each selector.
 
 ## 3. Test an existing gateway in front
 

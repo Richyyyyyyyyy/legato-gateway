@@ -1,0 +1,8 @@
+**/dist/
+test-results/
+playwright-report/
+pnpm-lock.yaml
+shared/sdk/control.d.ts
+
+
+.cache/

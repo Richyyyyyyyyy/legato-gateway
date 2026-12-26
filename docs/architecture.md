@@ -11,15 +11,17 @@ This document separates the implemented single-site request path from proposed e
 | [Contract](../internal/contract) and [bundle](../internal/bundle) | Strict input, identifiers, section and file digests | Repack the synthetic sources and compare bytes |
 | [Protocol](../internal/protocol) | Request mapping, finite events and evidence extraction | Run both JSON and SSE fixtures, including malformed and interrupted input |
 | [Policy](../internal/policy) | Pure compilation and deterministic selection on frozen facts | Preview, live admission and replay must agree on the same facts |
-| [Site](../internal/site) | Local resources, key grants, hard filters, approval generation and per-key bindings | Test conflicting publications, expiry and shared protocol ownership |
+| [Site](../internal/site) | Local resources, key grants, hard filters, approval generation, scope resolution and per-key bindings | Test conflicting publications, expiry and shared protocol ownership |
 | [Egress](../internal/egress) | Destination checks, credential injection and one non-replayable POST | Check actual socket destinations and redirects |
 | [Journal](../internal/journal) | Logical requests, attempts, capacity, session affinity, delivery and recovery | Race two independent pools and interrupt each output phase |
 | [Meter](../internal/meter) | Counter normalization and fixed-unit arithmetic | Check duplicates, cache inclusion, conflict and quote bounds |
 | [Ledger](../internal/ledger) | Test wallets, balanced entries, reservations and procurement commitments | Race capture and expiry, reconcile one account at a time |
 | [Database](../internal/database) | Pool budgets, transaction isolation and append-only SQL migrations | Bootstrap, rerun, verify digests and restore into an isolated database |
+| [Control API](../internal/control) | Role and resource checks, previews, drafts and operation receipts | Revoke access during a blocked publication and check both callers |
+| [Web clients](../web) | Separate operator and owner views, shared typed transport | Check [generated types](control.openapi.json), editing and rollback against a running service |
 | [HTTP](../internal/gateway) and [CLI](../cmd/legato) | Assemble those owners for callers and local operators | Exercise the exact release image with [synthetic peers](../engineering/fixture) |
 
-Only the CLI and test harness assemble the application. The HTTP layer cannot interpret native provider fields. The policy sees typed facts, never a database handle or outbound client. The simulator, profiles and operator files are outside the host executable. [Boundary checks](../engineering/boundaries_test.go) guard the dependency graph and the most important ownership rules.
+The CLI and isolated Studio harness assemble the application. The HTTP layer cannot interpret native provider fields. The policy sees typed facts, never a database handle or outbound client. The simulator, profiles and operator files are outside the host executable. [Boundary checks](../engineering/boundaries_test.go) guard the dependency graph and the most important ownership rules.
 
 ## Request path
 
@@ -28,7 +30,7 @@ Only the CLI and test harness assemble the application. The HTTP layer cannot in
 | Admission | Verify the caller and resolve the approved policy version. | Host |
 | Protocol | Identify the operation, required capabilities and replay constraints. | Protocol package, validated by the host |
 | Eligibility | Intersect provider, model, region, account and cost limits. | Host |
-| Selection | Rank eligible targets by an ordered combination of priority, maximum operator commitment and session preference. | Policy |
+| Selection | Rank eligible targets by an ordered combination of priority, maximum operator commitment and session preference, or a [frozen ranking strategy](ranking.md). | Policy |
 | Execution | Reserve resources, claim a single send permit and contact the chosen target. | Host |
 | Reconciliation | Record the upstream outcome, client delivery evidence and usage for each attempt. | Host and the designated billing authority |
 
@@ -69,16 +71,20 @@ The database represents pending work on the request row. A committed `due_at` is
 | Delegated | Authenticates end users, binds a durable request identity, owns retail billing and returns the response. | Authenticates the delegation, selects the provider, records attempts and returns usage evidence. |
 | Standalone | No dependency. | Owns user authorization, routing, usage and retail settlement. |
 
-These modes describe the intended authority split. Standalone uses test credits. Delegation is an isolated service-key contract and has no production adapter. Delegation requires a tested ingress adapter. A single upstream URL does not prove the previous gateway will send only once. Before live traffic, verify how it handles retries, timeouts, early stream headers and recovery of billing records.
+Standalone uses test credits. [Strict delegation](delegation.md) is an isolated service contract for a separately tested ingress adapter. The host never writes the other system’s retail ledger. A single upstream URL does not prove the previous gateway will send only once. Before live traffic, verify how it handles retries, timeouts, early stream headers and recovery of billing records.
 
 A caller with a shared group identity cannot access personal session history. A model API key cannot grant administrative permission to publish a policy.
 
 ## Editing and replay
 
-The canonical policy is a JSON document. The CLI can compile a synthetic scenario or replay recorded facts. A future visual editor would use the same document and keep layout separate from execution order.
+The canonical policy is a JSON document. The CLI can compile a synthetic scenario or replay recorded facts. The experimental node view, form and JSON editor share the same rules. Their visual arrangement cannot reorder the plan. The service compiles the document and approves an immutable preset separately from publication.
+
+A binding changes the scope of an approved policy. The [control service](control.md) resolves a Key override, explicit Key group, site default or initial Key policy in that order. It freezes the resulting plan at admission. Only an operator may publish to a group or site. Membership is part of the approved local configuration. An authenticated Key owner can select approved standalone presets only for explicitly assigned Keys.
+
+A future user, organization or branded frontend selector needs an authoritative membership owner, revocation rules and a defined precedence. A client-provided name or header cannot establish that identity. Such a selector belongs in scope resolution and publication history. It does not alter the policy language.
 
 Replaying a trace must not contact providers, occupy live capacity, change session affinity or post charges. A simulated alternative must be labelled as a prediction. Unknown outcomes remain unknown.
 
 ## Initial deployment
 
-One Go process talks to PostgreSQL. A second replica sharing the same writer can reconcile an interrupted request. Deploy the same approved files to both. See the [operating contract](operations.md). A future TypeScript client can edit and inspect policies through versioned interfaces. The backend remains authoritative for validation and execution.
+One Go process talks to PostgreSQL. A second replica sharing the same writer can reconcile an interrupted request. Deploy the same approved files to both. See the [operating contract](operations.md). The optional TypeScript clients use the versioned control API on separate origins. The backend remains authoritative for validation and execution.

@@ -15,7 +15,7 @@ func sample() Exchange {
 	return Exchange{Public: "test", Native: "native", Protocol: Protocol{
 		Path: "/ask", Auth: Header{"Authorization", "Bearer "},
 		Request:  RequestSpec{Model: "m", Content: "text", ContentType: "text", Limit: "limit", DefaultLimit: 8, Stream: "live", Tools: "functions", StreamFlag: &Flag{"extra", "count"}},
-		Response: ResponseSpec{"m", "answer", "status", []string{"ok"}},
+		Response: ResponseSpec{Model: "m", Result: "answer", Finish: "status", Success: []string{"ok"}},
 		Stream:   &StreamSpec{Marker: "[end]", Chunk: "piece", Tools: &ToolSpec{"piece.calls", "i", "name", "args"}},
 		Usage:    UsageSpec{Path: "count", Alternate: "final.count", Input: "in", Output: "out", Cached: "details.read", CacheIncluded: true, Unit: "tokens", Mode: "cumulative"},
 	}}

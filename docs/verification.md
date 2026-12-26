@@ -2,7 +2,21 @@
 
 [Quick start](quickstart.md) · [Architecture](architecture.md) · [Roadmap](roadmap.md)
 
-This record covers the first standalone evaluation release. All prompts, identities, balances and faults used in these checks were synthetic. No production customer or paid model traffic was switched.
+These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
+
+## v0.2.0 additions
+
+| Exercise | Observed result | Limit |
+| --- | --- | --- |
+| Independent connector author | Two runs of 42 HTTP scenarios on a frozen earlier host. Deliberately approving an incompatible cache convention for identically named fields understated usage. Samples matching the approved convention were correct. | An independent agent used public documentation, the CLI and examples. The current [connector contract](packages.md) supports a separate upstream meter and a known-answer sample. Operators still need to confirm the provider’s actual convention. |
+| Independent policy author | 18 logical requests, 20 peer receipts and 16 simulated acceptances. Static predictions matched 16 decisions. Replaying the facts recorded at admission matched all 18. | Two requests observed a suspension missing from the static scenario. The author also needed a limit on the extra cost of session affinity. The new rule supports `max_affinity_premium`. These agent exercises do not measure human usability. |
+| Management | Tests block the final publication write, revoke the grant and verify that bindings, approval, publication and rollback leave no new revision. A dedicated unsigned decimal representation preserves large replay seeds. | A grant change after the last check cannot undo an already authorized commit. |
+| Web clients | 22 browser cases on synthetic API fixtures cover editing, out-of-range values, uncertain write receipts, keyboard interaction, scope selection and rollback. A separate [Studio check](../web/verify-studio.ts) exercises the actual sites with PostgreSQL. | Synthetic local identities only. No general workflow canvas or commercial tenant authentication. |
+| Integration | A strict service identity has one send permit for a scoped delegation, separate cancellation and a separate ingress receipt. The test suite covers replay, authority conflicts and zero local retail posting. | No third-party gateway, actual upstream subscription, customer charge or service-level objective is certified by these checks. |
+
+## v0.1.0 baseline
+
+The following sections describe the first standalone evaluation. Recheck the relevant workload and artifacts for every release.
 
 ## What was exercised
 

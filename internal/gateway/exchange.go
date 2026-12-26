@@ -40,7 +40,7 @@ func (c *call) run() {
 
 func (c *call) attempt() *journal.Ticket {
 	dest := c.store.Runtime.Targets[c.ticket.Target]
-	body, err := c.route.Request.Build(c.input, dest.Native)
+	body, err := dest.Spec.Build(c.route.Request, c.input, dest.Native)
 	if err == nil {
 		err = c.store.Permit(c.ctx, c.ticket, contract.Digest(body))
 	}
@@ -51,7 +51,18 @@ func (c *call) attempt() *journal.Ticket {
 		respondError(c.w, err)
 		return nil
 	}
-	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming)
+	if c.delegated {
+		stopped, checkErr := c.store.Revoked(c.ctx, []string{c.ticket.Request})
+		if checkErr != nil || len(stopped) > 0 || c.ctx.Err() != nil {
+			c.unknown("send_interrupted", 0, false)
+			return nil
+		}
+	}
+	if !c.store.Runtime.WithinWindow() || c.ctx.Err() != nil {
+		c.unknown("authorization_ended", 0, false)
+		return nil
+	}
+	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(), c.ticket.Attempt)
 	if err != nil {
 		c.unknown("transport", 0, false)
 		return nil
@@ -60,7 +71,7 @@ func (c *call) attempt() *journal.Ticket {
 	if response.StatusCode != http.StatusOK {
 		return c.refusal(response)
 	}
-	x := protocol.Exchange{Protocol: c.route, Envelope: dest.Spec.Envelope, Native: dest.Native, Public: c.input.Model}
+	x := protocol.Exchange{Protocol: c.route, Source: dest.Spec.Usage, Envelope: dest.Spec.Envelope, Native: dest.Native, Public: c.input.Model}
 	result, err := c.read(x, response)
 	if err != nil {
 		drift := errors.Is(err, protocol.ErrInvalid) || errors.Is(err, protocol.ErrIncomplete) || errors.Is(err, contract.ErrLimit)
@@ -84,7 +95,7 @@ func (c *call) refusal(res *http.Response) *journal.Ticket {
 			next, err := c.store.Decline(ctx, c.ticket, res.StatusCode, b, c.ctx.Err() == nil)
 			if err == nil {
 				if next == nil {
-					failure(c.w, 502, "upstream_declined")
+					c.upstreamFailure(res, "upstream_declined")
 				}
 				return next
 			}
@@ -95,7 +106,10 @@ func (c *call) refusal(res *http.Response) *journal.Ticket {
 			}
 		}
 	}
-	c.unknown("unverified_response", res.StatusCode, false)
+	ctx, cancel := c.finish()
+	defer cancel()
+	c.note("unknown", c.store.Unknown(ctx, c.ticket, "unverified_response", res.StatusCode, false))
+	c.upstreamFailure(res, "upstream_unconfirmed")
 	return nil
 }
 
@@ -152,6 +166,9 @@ func (c *call) complete(result protocol.Result) {
 }
 
 func (c *call) write(b []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
 	ctrl := http.NewResponseController(c.w)
 	deadline := time.Now().Add(10 * time.Second)
 	if c.ticket.Deadline.Before(deadline) {

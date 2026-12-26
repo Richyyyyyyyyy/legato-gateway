@@ -39,6 +39,7 @@ type Config struct {
 	Models     []Model           `json:"models"`
 	Targets    []Target          `json:"targets"`
 	Policies   []policy.Document `json:"policies"`
+	Groups     []Group           `json:"groups,omitempty"`
 	Keys       []Key             `json:"keys"`
 }
 
@@ -51,6 +52,8 @@ type Model struct {
 }
 
 type Target struct {
+	ProxyEnv    string          `json:"proxy_env,omitempty"`
+	Signals     *policy.Signals `json:"signals,omitempty"`
 	ID          string          `json:"id"`
 	Model       string          `json:"model"`
 	Connector   string          `json:"connector"`
@@ -66,16 +69,19 @@ type Target struct {
 }
 
 type Key struct {
-	ID          string   `json:"id"`
-	Secret      string   `json:"secret_env"`
-	Mode        string   `json:"mode"`
-	Ingress     string   `json:"ingress,omitempty"`
-	Models      []string `json:"models"`
-	Regions     []string `json:"regions"`
-	Policy      string   `json:"policy"`
-	Credits     int64    `json:"opening_credits,omitzero"`
-	MaxCharge   int64    `json:"max_charge,omitzero"`
-	Concurrency int      `json:"concurrency"`
+	Group            string      `json:"group,omitempty"`
+	StrictDelegation bool        `json:"strict_delegation,omitzero"`
+	Targets          TargetGrant `json:"targets,omitzero"`
+	ID               string      `json:"id"`
+	Secret           string      `json:"secret_env"`
+	Mode             string      `json:"mode"`
+	Ingress          string      `json:"ingress,omitempty"`
+	Models           []string    `json:"models"`
+	Regions          []string    `json:"regions"`
+	Policy           string      `json:"policy"`
+	Credits          int64       `json:"opening_credits,omitzero"`
+	MaxCharge        int64       `json:"max_charge,omitzero"`
+	Concurrency      int         `json:"concurrency"`
 }
 
 type Ingress struct {
@@ -104,13 +110,23 @@ type Runtime struct {
 	Models      map[string]Model
 	Targets     map[string]Deployment
 	Policies    map[string]policy.Plan
+	Groups      map[string]Group
+	online      *planCache
 	Keys        map[string]Key
 	auth        map[[32]byte]string
+	outbound    map[[32]byte]bool
 }
 
 func (r *Runtime) Authenticate(secret string) (Key, bool) {
 	id, ok := r.auth[sha256.Sum256([]byte(secret))]
 	return r.Keys[id], ok
+}
+
+// UsesSecret checks against the actual compiled bindings, even if the
+// environment was changed after startup.
+func (r *Runtime) UsesSecret(digest [32]byte) bool {
+	_, key := r.auth[digest]
+	return key || r.outbound[digest]
 }
 
 func (r *Runtime) Close() {
@@ -152,6 +168,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
+		online: &planCache{}, Groups: map[string]Group{}, outbound: map[[32]byte]bool{},
 		validUntil: c.ValidUntil,
 		Site:       c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
 		Routes: map[string]Ingress{}, Models: map[string]Model{}, Targets: map[string]Deployment{},
@@ -162,6 +179,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	if err = r.catalog(c.Models, c.Policies); err != nil {
+		return nil, err
+	}
+	if err = r.configureGroups(c.Groups); err != nil {
 		return nil, err
 	}
 	// A replica with missing or different credentials cannot use the same grant.
@@ -232,7 +252,7 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 	protocols := map[string]string{}
 	for _, lock := range locks {
 		if !filepath.IsLocal(lock.File) {
-			return nil, errors.New("archive must be a relative file")
+			return nil, errors.New("archive must be a local path inside the site directory, without parent traversal")
 		}
 		b, err := contract.File(filepath.Join(dir, lock.File), bundle.MaxSize)
 		if err != nil {
@@ -297,6 +317,7 @@ func (r *Runtime) hasProtocol(name string) bool {
 
 var (
 	keyRef    = regexp.MustCompile(`^LEGATO_KEY_[A-Z0-9_]{1,64}$`)
+	proxyRef  = regexp.MustCompile(`^LEGATO_PROXY_[A-Z0-9_]{1,64}$`)
 	targetRef = regexp.MustCompile(`^LEGATO_UPSTREAM_[A-Z0-9_]{1,64}$`)
 	token     = regexp.MustCompile(`^[A-Za-z0-9._~-]{32,256}$`)
 )
@@ -309,12 +330,23 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	if !ok || m.Protocol != a.Protocol.Name || len(t.Native) < 1 || len(t.Native) > 128 {
 		return errors.New("invalid model or incompatible connector")
 	}
+	if err := t.checkSignals(); err != nil {
+		return err
+	}
 	if err := t.validateResources(a.Connector.Spec); err != nil {
 		return err
 	}
-	s, err := egress.New(t.Endpoint, a.Connector.Spec, secret(t.Credential))
+	proxy := secret(t.ProxyEnv)
+	if t.ProxyEnv != "" && proxy == "" {
+		return errors.New("missing approved proxy endpoint")
+	}
+	binding := egress.Binding{Credential: secret(t.Credential), Proxy: proxy}
+	s, err := egress.New(t.Endpoint, a.Connector.Spec, binding)
 	if err != nil {
 		return err
+	}
+	for _, digest := range binding.SecretDigests() {
+		r.outbound[digest] = true
 	}
 	r.Targets[t.ID] = Deployment{t, a.Connector.Spec, s}
 	return nil
@@ -327,6 +359,13 @@ func (t Target) validateResources(spec protocol.Connector) error {
 	if t.DeclineCost != nil && (*t.DeclineCost < 0 || *t.DeclineCost > ledger.MaxCredits || spec.Decline == nil) {
 		return errors.New("decline charge requires explicit rejection evidence")
 	}
+	return t.validateReferences(spec)
+}
+
+func (t Target) validateReferences(spec protocol.Connector) error {
+	if t.ProxyEnv != "" && !proxyRef.MatchString(t.ProxyEnv) {
+		return errors.New("invalid proxy_env reference")
+	}
 	if t.Credential != "" && !targetRef.MatchString(t.Credential) {
 		return errors.New("invalid credential reference")
 	}
@@ -337,11 +376,14 @@ func (t Target) validateResources(spec protocol.Connector) error {
 }
 
 func (r *Runtime) authorize(k Key, secret func(string) string) error {
+	if k.Group != "" && r.Groups[k.Group].ID == "" {
+		return errors.New("unknown group")
+	}
 	if !contract.ID(k.ID) || r.Keys[k.ID].ID != "" || !keyRef.MatchString(k.Secret) {
 		return errors.New("invalid id or secret reference")
 	}
-	if _, ok := r.Policies[k.Policy]; !ok {
-		return errors.New("unknown policy")
+	if err := r.CheckPolicy(k, k.Policy); err != nil {
+		return err
 	}
 	for _, m := range k.Models {
 		if r.Models[m].ID == "" {
@@ -352,6 +394,9 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 		if !contract.ID(region) {
 			return errors.New("invalid region")
 		}
+	}
+	if err := r.validateGrant(k); err != nil {
+		return err
 	}
 	if err := k.validateAuthority(); err != nil {
 		return err

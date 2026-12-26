@@ -34,6 +34,8 @@ type Store struct {
 }
 
 type Intent struct {
+	Deadline    time.Time
+	Subject     string
 	Key         site.Key
 	Route       site.Ingress
 	Input       protocol.Input
@@ -45,6 +47,7 @@ type Intent struct {
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
+	session  string
 	Request  string
 	Attempt  string
 	Version  int
@@ -52,6 +55,16 @@ type Ticket struct {
 	Deadline time.Time
 	Model    site.Model
 	Limit    int64
+}
+
+// OutboundSession is an opaque, target-scoped hint. A request without a
+// personal affinity grant cannot be correlated with a different request.
+func (t Ticket) OutboundSession() string {
+	scope := t.session
+	if scope == "" {
+		scope = t.Request
+	}
+	return fingerprint("outbound", t.Target, scope)
 }
 
 func newID() string {
@@ -71,11 +84,14 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 		identity = newID()
 	}
 	if i.Key.Mode == site.Delegated {
-		scope = fingerprint("delegated", siteID, i.Key.Ingress, identity)
+		scope = (Delegation{Key: i.Key, ID: identity}).scope(siteID)
 	} else {
 		scope = fingerprint("standalone", siteID, i.Key.ID, i.Route.Path, identity)
 	}
 	meaning = fingerprint(i.Key.ID, i.Route.Path, i.Input.Model, i.Session, i.Digest)
+	if i.Subject != "" {
+		meaning = fingerprint(meaning, i.Subject, i.Deadline.UTC().Format(time.RFC3339))
+	}
 	return scope, meaning
 }
 
@@ -94,7 +110,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err != nil {
 			return err
 		}
-		existing, err := duplicate(ctx, tx, scope, meaning)
+		existing, err := duplicate(ctx, tx, scope, meaning, i.Key.Mode == site.Delegated)
 		if err != nil {
 			ticket.Request = existing
 			return err
@@ -107,15 +123,16 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
 			return err
 		}
-		ticket = Ticket{Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
 		var expires time.Time
 		err = tx.QueryRow(ctx, `INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
      current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
-     now()+$16::interval,now()+$17::interval,now()+$16::interval+interval '5 seconds')
+     least(now()+$16::interval,$18::timestamptz),now()+$17::interval,
+     least(now()+$16::interval,$18::timestamptz)+interval '5 seconds')
     RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
-			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold).Scan(&ticket.Deadline, &expires)
+			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).Scan(&ticket.Deadline, &expires)
 		if err != nil {
 			return err
 		}
@@ -151,11 +168,15 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
-	facts, err := s.Runtime.Facts(i.Key, m, i.Input, a.target, blocked)
+	facts, err := s.Runtime.RunFacts(ctx, tx, i.Key, m, i.Input, a.target, blocked)
 	if err != nil {
 		return selection{}, err
 	}
-	d, err := s.Runtime.Policies[head.Bindings[i.Key.ID]].Decide(facts)
+	plan, err := s.Runtime.ResolvePolicy(ctx, tx, head.Generation, head.Bindings[i.Key.ID])
+	if err != nil {
+		return selection{}, err
+	}
+	d, err := plan.Decide(facts)
 	if err != nil {
 		return selection{}, err
 	}
@@ -165,17 +186,40 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	return selection{a, facts, d}, nil
 }
 
-func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", scope); err != nil {
-		return "", err
+func (i Intent) authorizedUntil() *time.Time {
+	if i.Deadline.IsZero() {
+		return nil
+	}
+	return &i.Deadline
+}
+
+// Batch the trip, keeping the lock and reads in separate statements. Under
+// READ COMMITTED each read must see commits made while waiting for the lock.
+func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated bool) (string, error) {
+	var batch pgx.Batch
+	batch.Queue(lockScopeSQL, scope)
+	var canceled, found bool
+	if delegated {
+		batch.Queue("SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).
+			QueryRow(func(row pgx.Row) error { return row.Scan(&canceled) })
 	}
 	var id, previous string
-	err := tx.QueryRow(ctx, "SELECT id,meaning FROM requests WHERE scope=$1", scope).Scan(&id, &previous)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
+	batch.Queue("SELECT id,meaning FROM requests WHERE scope=$1", scope).QueryRow(func(row pgx.Row) error {
+		err := row.Scan(&id, &previous)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		found = err == nil
+		return err
+	})
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return "", err
+	}
+	if canceled {
+		return "", ErrCanceled
+	}
+	if !found {
+		return "", nil
 	}
 	if previous != meaning {
 		return "", ErrConflict
@@ -198,15 +242,15 @@ func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n 
 // Otherwise a burst of new arrivals queues on the same wallet as settlement.
 // The fresh READ COMMITTED count excludes this not-yet-active claim.
 func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id); err != nil {
-		return err
-	}
 	sql := `SELECT count(*) FROM requests WHERE key_id=$1 AND (state IN ('planned','sent') OR delivery='pending')`
 	if kind == "target" {
 		sql = "SELECT count(*) FROM attempts WHERE target=$1 AND state='sent'"
 	}
 	var n int
-	if err := tx.QueryRow(ctx, sql, id).Scan(&n); err != nil {
+	var batch pgx.Batch
+	batch.Queue("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id)
+	batch.Queue(sql, id).QueryRow(func(row pgx.Row) error { return row.Scan(&n) })
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return err
 	}
 	if n >= limit {

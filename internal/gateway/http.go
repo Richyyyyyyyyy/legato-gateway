@@ -29,16 +29,21 @@ const (
 )
 
 type Handler struct {
-	store journal.Store
-	gate  chan struct{}
-	wake  chan struct{}
+	active      flights
+	serviceGate chan struct{}
+	store       journal.Store
+	gate        chan struct{}
+	wake        chan struct{}
 }
 
 func New(store journal.Store) *Handler {
-	return &Handler{store: store, gate: make(chan struct{}, 64), wake: make(chan struct{}, 1)}
+	return &Handler{store: store, serviceGate: make(chan struct{}, 4), gate: make(chan struct{}, 64), wake: make(chan struct{}, 1)}
 }
 
 func (h *Handler) Recover(ctx context.Context) {
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.watch(ctx) }()
+	defer func() { <-stopped }()
 	h.store.Run(ctx, h.wake, func(err error) {
 		if ctx.Err() == nil {
 			slog.Error("reconciliation unavailable")
@@ -57,11 +62,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 		return
 	}
+	gate := h.gate
+	if strings.HasPrefix(r.URL.Path, delegationPrefix) {
+		gate = h.serviceGate
+	}
 	select {
-	case h.gate <- struct{}{}:
-		defer func() { <-h.gate }()
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
 	default:
 		failure(w, 503, "busy")
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, delegationPrefix) {
+		h.delegation(w, r)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -105,6 +118,10 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	}()
 	ctx, cancel := context.WithDeadline(r.Context(), ticket.Deadline)
 	defer cancel()
+	if key.Mode == site.Delegated {
+		untrack := h.active.track(ticket.Request, cancel)
+		defer untrack()
+	}
 	c := call{store: h.store, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
 	c.run()
 }
@@ -139,14 +156,8 @@ func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, err
 	}
 	i.Session = r.Header.Get("Legato-Session")
 	i.Idempotency = r.Header.Get("Idempotency-Key")
-	delegation := r.Header.Get("Legato-Delegation-Id")
-	if k.Mode == site.Delegated {
-		if delegation == "" || i.Idempotency != "" || i.Session != "" {
-			return i, site.ErrDenied
-		}
-		i.Idempotency = delegation
-	} else if delegation != "" {
-		return i, site.ErrDenied
+	if err := parseAuthority(r.Header, &i); err != nil {
+		return i, err
 	}
 	raw, err := contract.Read(r.Body, protocol.MaxBody)
 	if err != nil {
@@ -239,6 +250,8 @@ func respondError(w http.ResponseWriter, err error) {
 		failure(w, 400, "invalid_request")
 	case errors.Is(err, site.ErrDenied):
 		failure(w, 403, "not_allowed")
+	case errors.Is(err, journal.ErrCanceled):
+		failure(w, 409, "delegation_canceled")
 	case errors.Is(err, journal.ErrConflict):
 		failure(w, 409, "idempotency_conflict")
 	case errors.Is(err, journal.ErrReplay):

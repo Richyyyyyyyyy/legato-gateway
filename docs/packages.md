@@ -30,12 +30,20 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 
 | Section | Field | Meaning |
 | --- | --- | --- |
-| Protocol | `path`, `auth` | Public route and a single credential header. The header name is `Authorization` or starts with `X-Api-`. Its prefix is empty or `Bearer ` with a trailing space. |
+| Protocol | `path`, `auth` | Public route and a single credential header. The header uses `Authorization`, `Api-Key`, an `X-Api-` prefix or an `-Api-Key` suffix. Its prefix is empty or `Bearer ` with a trailing space. |
 | Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
 | Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
 | Connector | `tools`, `streaming` | Booleans, off by default. The protocol must declare matching support. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
+
+### Connector-specific mappings
+
+A connector may declare up to four fixed `headers` whose names end in `-Version` or `-Revision`. Values are single ASCII labels without whitespace. A `session_header` ending in `-Session` or `-Session-Id` carries an opaque, target-specific identifier. Without an approved personal affinity hint it is scoped to one request. Names are ASCII and compared without regard to case. Header names with underscores or reserved proxy, forwarding, control and transport prefixes fail validation on either side. Recheck previously installed archives before upgrading. Replace any invalid header with a compatible peer contract or keep the original host isolated until the publisher supplies one. Outbound requests identify the gateway via User-Agent. Credential and metadata destinations cannot collide. No credentials or body fields may be inserted into a URL.
+
+For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` changes an existing outbound field. It cannot overwrite a declared field, use an undeclared source, duplicate destinations (including case-only variants) or introduce a new value. The final mapped bytes are validated using the corresponding destination field names. Usage projections cannot overlap content, finish, tool or event selectors. The original operation, effective output limit and quoted units stay fixed.
+
+A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attempt-Id`. The value is the host-generated 32-character lowercase hexadecimal physical attempt ID. It is distinct from a session hint, logical ID and caller identity. Do not bind this field to an ordinary peer that does not need it.
 
 ### Request
 
@@ -49,16 +57,49 @@ An omitted output limit uses `default_limit`, a positive integer. The final requ
 
 `response.model` is a top-level field in the completed object. Its value must match `target.native` and is rewritten to the public model. `response.result` must resolve to a non-null value. `response.finish` must resolve to a string in `response.success`. The host accepts one HTTP 200 response with the declared media type. Non-streaming responses are limited to 8 MiB.
 
+All arrays traversed by a `0` result selector must be single-selection arrays. A later sibling cannot carry an unexamined answer or terminal. When upgrading, check that usage write paths are disjoint from business fields. Read-only result and completion fields may share a parent.
+
+`response.guards` can constrain optional branches before any output. For example `{"path":"items.*.kind","values":["text"]}` requires a text kind on every element of a present items array. `{"path":"action","absent":true}` rejects non-null actions. A guard with a missing intermediate branch does nothing. A present parent must supply its required leaf. A profile may have 24 guards, each up to eight components and 32 values, with 2,048 aggregate visits per frame. Use these constraints on intermediate items, content parts, nested results and completed data for a text-only service.
+
 Choose exactly one streaming contract, or omit streaming.
 
 | Shape | Evidence required |
 | --- | --- |
 | [Literal end marker](../examples/packages/chat.json) | A JSON `chunk` containing an object, then an allowed finish value, any trailing usage frames, and exactly one forwarded literal `marker`. A finish indicator and the tail are withheld until the terminal transaction commits. |
 | [Named terminal event](../examples/packages/responses.json) | The JSON `event_field` is in the declared `events` list or equals `terminal`. A supplied SSE event name must agree. The terminal object inside `envelope` must satisfy the response contract. |
+| Phased text stream | Declare both `phases` and `blocks` on a named stream. A start envelope and indexed text blocks precede a completion update and an independent end event. |
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
 For interleaved tool arguments a marker stream declares `tools.items`, a selector for an array, plus per-item `index`, `id` and `fragment` selectors. Indices start at zero and may interleave. Each call starts with a unique stable string ID. A later fragment cannot switch it. Arguments must assemble into complete JSON objects within 32 calls and 512 KiB of combined arguments. The client may see partial arguments before a failure. Never execute a partial call.
+
+### Phased text streams
+
+This example is a `stream` section. The [synthetic tests](../internal/protocol/phases_test.go) show the corresponding input frames.
+
+```json
+{
+  "event_field": "kind",
+  "events": ["begin", "open", "part", "close", "tick", "done"],
+  "terminal": "end",
+  "envelope": "data",
+  "phases": {"start": "begin", "delta": "done", "finish": "change.status"},
+  "blocks": {
+    "open": "open", "part": "part", "close": "close", "index": "n",
+    "text": "change.word",
+    "open_guard": {"path": "block.format", "values": ["plain"]},
+    "part_guard": {"path": "change.format", "values": ["word"]}
+  }
+}
+```
+
+1. The first frame contains only the event field and the envelope. The envelope must identify the native model, have an empty result array and omit the finish value or set it to null.
+2. Text blocks open and close in sequence starting at index zero. An opening may include the text leaf alongside its required discriminator. Each part must carry the declared discriminator and a text string. A block must contribute nonempty text before closing. At least one block must close. Other declared events such as `tick` are heartbeats, allowed only between start and the completion update and carrying just the event field.
+3. The single `delta` must have an approved finish value. Its finish object can have null siblings. The next event is the terminal discriminator alone. The host withholds both events until it records the outcome. Repeated starts, gaps, open blocks, unexpected payloads or an absent terminal interrupt the stream.
+
+Use cumulative usage at one top-level field without `alternate` or `total`. The opening envelope can carry public input and cache counts plus an optional provisional output. A final observation must provide cumulative output. If the connector uses the exact ingress measurement rules, missing final input and cache counts can be taken from a verified opening. Otherwise the final observation must include the complete connector measurement. Repeated input and cache counts must agree, and output cannot decrease. Only public counts are projected. Invalid or missing evidence blocks delegated completion. Tools are unsupported.
+
+Publish a new protocol version and repack every dependent connector together. To roll back, restore the approved previous set under a new site revision. Earlier receipts retain their original evidence and never trigger another send.
 
 ### Usage
 
@@ -69,11 +110,39 @@ For interleaved tool arguments a marker stream declares `tools.items`, a selecto
 
 A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, suspends the affected target for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
 
+### Verify a peer's counting convention
+
+Before projecting an override, the host checks every independently present ingress input, output, cache read, alias and cache write against the connector evidence. This includes both usage locations and the final counters of a phased stream. Equal totals cannot reconcile unequal components. Shared input and total selectors are read once under the declared source convention. A conflict removes the public invoice and prevents automatic settlement.
+
+A connector may opt into `"summary_input":"exclusive_without_detail"` when a peer explicitly defines a second, abbreviated input counter. This requires an exclusive source input and cache with separate selectors, a source total that is optional, and an inclusive ingress. If the peer also supplies the ingress input but omits the ingress cache detail branch, its cache alias and the total, that input must match ordinary input alone and an output count must corroborate it. When detail or total is present, the ingress input must include cache. For example, a complete source invoice with 20 ordinary, 80 cached and 2 output units can have a summary of 20 input and 2 output, or detailed ingress counts of 100 input, 80 cached and 2 output. An undeclared convention, malformed counter or inconsistent repeated value cannot authorize settlement.
+
+When a connector specifies its own `usage`, it must use the same cumulative usage locations as the ingress. Supply a `meter_test` with a synthetic, independently reconciled observation and expected disjoint counts. At least one cached read is required for contracts with cached input. An exact byte match cannot reveal what the peer meant by a count. Review the peer's accounting documentation and expected invoice separately before approving a package.
+
+For example, a peer reports nine ordinary input units, six additional cached units and three output units. Its total excludes the cache. The following fields go inside the connector's `spec` for the example chat protocol.
+
+```json
+{
+  "usage": {
+    "path": "usage", "unit": "tokens", "mode": "cumulative",
+    "input": "ordinary", "cached": "hit", "output": "generated",
+    "cache_included": false, "total": "total_tokens", "total_excludes_cache": true
+  },
+  "meter_test": {
+    "observation": {"usage":{"ordinary":9,"hit":6,"generated":3,"total_tokens":12}},
+    "expected": {"input":9,"cached":6,"output":3}
+  }
+}
+```
+
+The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Declared `cache_write` and `cache_write_alt` selectors reject nonzero writes for automatic settlement until there is a separately priced write unit.
+
 ### Declines and retries
 
 A switch requires a connector declaration, a local `verified_decline_cost` approval and a policy allowing a second attempt. A declaration such as `{"status":429,"field":"error.code","equals":"not_started"}` requires exactly that status and the complete single-leaf JSON object `{"error":{"code":"not_started"}}`. Status must be 409, 429 or 503. The leaf must be a string. A generic HTTP error, extra evidence, a credential failure, or an uncertain transport result cannot qualify. Only configure this rule when the upstream contract guarantees no prior execution for that receipt.
 
 ## Compose a policy
+
+See [observed ranking](ranking.md) for fixed-input weighted and least-loaded selection. Sites using either require a `valid_until` and explicit capacity signals on each granted target. An ordered rule can use `max_affinity_premium` with `affinity`. This nonnegative integer is the maximum extra procurement commitment for a warm target relative to the cheapest eligible target. A higher difference removes the affinity bonus. Other ordering rules still apply. An `on_decline` result is conditional. Without both an approved refusal declaration and an approved local fee, an alternative cannot be executed.
 
 A policy has an `id` and 1 to 8 ordered `rules`. A rule is a named branch, with a unique `id`. The compiler expands the four combinations of streaming and tools at activation. The first matching branch wins. The last branch must be `always`. Unreachable rules, duplicate identifiers and unknown fields fail compilation.
 

@@ -64,7 +64,13 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if tag.RowsAffected() != 1 {
 			return ErrLost
 		}
-		_, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2 WHERE id=$1`, t.Attempt, bodyDigest)
+		// Check the database clock after all capacity and budget lock waits.
+		// The transaction rolls back the commitment if this last fence loses.
+		tag, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
+   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz)`, t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry())
+		if err == nil && tag.RowsAffected() != 1 {
+			return site.ErrStale
+		}
 		return err
 	})
 }

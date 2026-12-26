@@ -15,6 +15,7 @@ type Result struct {
 }
 
 type Exchange struct {
+	Source   *UsageSpec
 	Protocol Protocol
 	Envelope string
 	Native   string
@@ -27,19 +28,25 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	o, err = o.unwrap(x.Envelope)
-	if err != nil || !x.complete(o) {
+	if err != nil || !x.Protocol.accepts(o) || !x.complete(o) {
 		return Result{}, ErrInvalid
 	}
-	counter := x.Protocol.Usage.counter()
-	x.Protocol.Usage.observe(o, counter)
+	counter := x.source().counter()
+	x.observe(o, counter)
 	body, err := encode(o)
 	return Result{body, counter.Evidence()}, err
 }
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
+	if !o.oneResult(r.Result, r.Finish) {
+		return false
+	}
 	result := o.get(r.Result)
 	if result == nil || result.Kind() == 'n' || !slices.Contains(r.Success, stringValue(o.get(r.Finish))) {
+		return false
+	}
+	if stream := x.Protocol.Stream; stream != nil && stream.Blocks != nil && !stream.Blocks.validResult(result) {
 		return false
 	}
 	return x.model(o, true)
@@ -94,16 +101,16 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 	if !quantity(o.get(s.Input), &u.Input) || !quantity(o.get(s.Output), &u.Output) {
 		return u, false
 	}
-	if s.Cached != "" && !quantity(o.get(s.Cached), &u.Cached) {
+	if !s.readCache(o, &u) {
 		return u, false
 	}
-	if s.Total != "" {
+	if s.Total != "" && (!s.TotalOptional || o.measurement(s.Total) != nil) {
 		var total int64
 		expected := u.Input + u.Output
-		if !s.CacheIncluded {
+		if !s.CacheIncluded && !s.TotalExcludesCache {
 			expected += u.Cached
 		}
-		if !quantity(o.get(s.Total), &total) || total != expected {
+		if !quantity(o.measurement(s.Total), &total) || total != expected {
 			return u, false
 		}
 	}

@@ -19,24 +19,27 @@ type Document struct {
 }
 
 type Rule struct {
-	ID             string   `json:"id"`
-	When           string   `json:"when"`
-	Order          []string `json:"order"`
-	Attempts       int      `json:"attempts"`
-	DistinctDomain bool     `json:"distinct_domain,omitzero"`
+	MaxAffinityPremium *int64    `json:"max_affinity_premium,omitempty"`
+	ID                 string    `json:"id"`
+	When               string    `json:"when"`
+	Order              []string  `json:"order"`
+	Attempts           int       `json:"attempts"`
+	DistinctDomain     bool      `json:"distinct_domain,omitzero"`
+	Strategy           *Strategy `json:"strategy,omitempty"`
 }
 
 type Plan struct {
-	id    string
+	doc   Document
 	cases [4]Rule
 }
 
 type Candidate struct {
-	ID       string `json:"id"`
-	Domain   string `json:"domain"`
-	Priority int    `json:"priority"`
-	Cost     int64  `json:"cost"`
-	Excluded string `json:"excluded,omitempty"`
+	ID       string   `json:"id"`
+	Domain   string   `json:"domain"`
+	Priority int      `json:"priority"`
+	Cost     int64    `json:"cost"`
+	Excluded string   `json:"excluded,omitempty"`
+	Signals  *Signals `json:"signals,omitempty"`
 }
 
 type Facts struct {
@@ -45,6 +48,8 @@ type Facts struct {
 	Delegated  bool        `json:"delegated"`
 	Affinity   string      `json:"affinity,omitempty"`
 	Candidates []Candidate `json:"candidates"`
+	Seed       uint64      `json:"seed,string,omitzero"`
+	Previous   string      `json:"previous,omitempty"`
 }
 
 func (f Facts) index() int {
@@ -59,17 +64,16 @@ func (f Facts) index() int {
 }
 
 func Compile(d Document) (Plan, error) {
-	p := Plan{id: d.ID}
+	p := Plan{doc: clone(d)}
 	if !contract.ID(d.ID) || len(d.Rules) == 0 || len(d.Rules) > 8 {
 		return p, errors.New("policy requires an id and 1..8 rules")
 	}
 	ids := map[string]bool{}
-	for i, r := range d.Rules {
+	for i, r := range p.doc.Rules {
 		if !contract.ID(r.ID) || ids[r.ID] {
 			return p, fmt.Errorf("rule %d: invalid or repeated id", i)
 		}
 		ids[r.ID] = true
-		r.Order = slices.Clone(r.Order)
 		if err := r.validate(); err != nil {
 			return p, fmt.Errorf("rule %s: %w", r.ID, err)
 		}
@@ -91,6 +95,16 @@ func Compile(d Document) (Plan, error) {
 }
 
 func (r Rule) validate() error {
+	if r.Strategy != nil {
+		if r.Attempts != 1 || r.DistinctDomain || r.MaxAffinityPremium != nil || !slices.Equal(r.Order, []string{"strategy"}) {
+			return errors.New("strategy requires order [strategy] and a single attempt without an affinity premium")
+		}
+		return r.Strategy.validate()
+	}
+	return r.validateOrder()
+}
+
+func (r Rule) validateOrder() error {
 	if r.Attempts != 1 && r.Attempts != 2 {
 		return errors.New("attempts must be 1 or 2")
 	}
@@ -99,6 +113,13 @@ func (r Rule) validate() error {
 	}
 	if len(r.Order) < 1 || len(r.Order) > 3 {
 		return errors.New("order requires 1..3 signals")
+	}
+	return r.validateSignals()
+}
+
+func (r Rule) validateSignals() error {
+	if n := r.MaxAffinityPremium; n != nil && (*n < 0 || *n > 9_000_000_000_000_000 || !slices.Contains(r.Order, "affinity")) {
+		return errors.New("max_affinity_premium requires affinity and a nonnegative integer up to 9000000000000000")
 	}
 	for i, s := range r.Order {
 		if (s != "affinity" && s != "priority" && s != "cost") || slices.Contains(r.Order[:i], s) {
@@ -124,12 +145,14 @@ func (r Rule) matches(index int) bool {
 }
 
 type Decision struct {
-	Policy    string   `json:"policy"`
-	Rule      string   `json:"rule"`
-	Order     []string `json:"order"`
-	First     string   `json:"first,omitempty"`
-	OnDecline string   `json:"on_decline,omitempty"`
-	Stop      string   `json:"stop,omitempty"`
+	AffinityReason string   `json:"affinity_reason,omitempty"`
+	Policy         string   `json:"policy"`
+	Rule           string   `json:"rule"`
+	Order          []string `json:"order"`
+	First          string   `json:"first,omitempty"`
+	OnDecline      string   `json:"on_decline,omitempty"`
+	Stop           string   `json:"stop,omitempty"`
+	Ranking        []Rank   `json:"ranking,omitempty"`
 }
 
 // Decide chooses at most one conditional successor. Only the execution owner
@@ -139,7 +162,14 @@ func (p Plan) Decide(f Facts) (Decision, error) {
 		return Decision{}, errors.New("candidate limit exceeded")
 	}
 	rule := p.cases[f.index()]
-	d := Decision{Policy: p.id, Rule: rule.ID, Order: slices.Clone(rule.Order)}
+	d := Decision{Policy: p.doc.ID, Rule: rule.ID, Order: slices.Clone(rule.Order)}
+	if rule.Strategy != nil {
+		return rule.Strategy.decide(f, d)
+	}
+	if rule.overPremium(f) {
+		d.AffinityReason = "premium_exceeded"
+		f.Affinity = ""
+	}
 	first, ok := rule.best(f, "", "")
 	if !ok {
 		d.Stop = "no_eligible_target"

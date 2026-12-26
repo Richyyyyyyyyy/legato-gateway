@@ -19,8 +19,9 @@ import (
 const module = "github.com/Richyyyyyyyyy/legato-gateway"
 
 var imports = map[string]string{
-	"cmd/legato":        "bundle contract database gateway journal ledger policy site",
+	"cmd/legato":        "bundle contract control database gateway journal ledger policy site",
 	"internal/contract": "",
+	"internal/control":  "contract database journal ledger policy site",
 	"internal/database": "",
 	"internal/meter":    "",
 	"internal/policy":   "contract",
@@ -47,7 +48,7 @@ func permitted(owner, dep string) bool {
 		return false
 	}
 	if strings.HasPrefix(dep, "github.com/jackc/pgx/v5") {
-		return slices.Contains([]string{"cmd/legato", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
+		return slices.Contains([]string{"cmd/legato", "internal/control", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
 	}
 	if !strings.Contains(strings.Split(dep, "/")[0], ".") {
 		if owner == "internal/policy" || owner == "internal/meter" || owner == "internal/protocol" {
@@ -95,9 +96,10 @@ var writes = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from|update)\s+
 
 func TestHostOwnership(t *testing.T) {
 	owners := map[string]string{
-		"site":    "releases active_release artifacts suspended_targets",
+		"control": "control_operations control_drafts",
+		"site":    "releases active_release artifacts suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
-		"journal": "requests attempts sessions workload",
+		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts",
 	}
 	for _, root := range []string{"../internal", "../cmd/legato"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

@@ -4,9 +4,15 @@
 
 [简体中文](README.zh-CN.md) · [Quick start](docs/quickstart.md) · [Packages](docs/packages.md) · [Operations](docs/operations.md) · [Architecture](docs/architecture.md) · [Verification](docs/verification.md)
 
-Legato is a small, self-hosted Go service with PostgreSQL. The first release supports restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
+Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.1.0 is for standalone evaluation with test credits.** Production payments, live delegation from another gateway and transparent compatibility with every model API are outside this release.
+**v0.2.0 is for standalone evaluation with test credits and isolated service integration.** Customer billing migrations and production traffic require separate verification.
+
+## Try the policy studio
+
+Launch [Studio](docs/studio.md) from a toolkit archive with a local test PostgreSQL instance. The two Chinese-language sites use different sign-ins. Follow a request that switched providers, compare a proposed rule and see why an unknown result stops execution. Choose a preset for one Key, preview the impact of a group change and roll it back.
+
+[Administrator and user sites](web/README.md) can be built and deployed separately. Both use a dedicated [control API](docs/control.md). A gateway without either site still serves model requests.
 
 ## See a decision in 30 seconds
 
@@ -31,7 +37,9 @@ The sample selects `a` because it has the session. It can switch once to `b` in 
 
 - **Packages** describe field mappings, event boundaries, usage units and explicit refusal evidence. Share one protocol across multiple connectors.
 - **Policies** combine ordered conditions, session preferences, priority, operator cost ceilings and retry limits. Preview synthetic inputs or replay the recorded decision without making another upstream call.
-- **Bindings** apply an approved policy to one key. A conditional update protects concurrent edits. Roll back by publishing another revision.
+- **Bindings** start with a single Key. Operators can also preview explicit groups, selected Keys or a site default. A conditional update protects concurrent edits. Rollback creates a new revision.
+
+A [strict delegation](docs/delegation.md) lets an approved ingress retain the customer ledger. The host supports one authorized attempt, scoped status, cancellation and a separate ingress receipt. See [ranking](docs/ranking.md) for the optional load and cost policy.
 
 The host owns authorization, bounded egress, send permits, delivery evidence and settlement. Model keys cannot administer the service. Inspect one request with `legato trace -id ID` or export a test wallet with `legato export -key ID`.
 

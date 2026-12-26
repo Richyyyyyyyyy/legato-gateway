@@ -42,8 +42,10 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 		if t.DeclineCost != nil {
 			maximum = max(maximum, *t.DeclineCost)
 		}
-		c := policy.Candidate{ID: t.ID, Priority: t.Priority, Domain: t.Domain, Cost: maximum}
+		c := policy.Candidate{ID: t.ID, Priority: t.Priority, Domain: t.Domain, Cost: maximum, Signals: t.Signals}
 		switch {
+		case key.Targets != nil && !slices.Contains(key.Targets, t.ID):
+			c.Excluded = "pool"
 		case !slices.Contains(key.Regions, t.Region):
 			c.Excluded = "region"
 		case in.Tools && !t.Spec.Tools:
