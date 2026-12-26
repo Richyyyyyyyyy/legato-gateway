@@ -193,22 +193,33 @@ func (i Intent) authorizedUntil() *time.Time {
 	return &i.Deadline
 }
 
+// Batch the trip, keeping the lock and reads in separate statements. Under
+// READ COMMITTED each read must see commits made while waiting for the lock.
 func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated bool) (string, error) {
-	if err := lockScope(ctx, tx, scope); err != nil {
-		return "", err
-	}
+	var batch pgx.Batch
+	batch.Queue(lockScopeSQL, scope)
+	var canceled, found bool
 	if delegated {
-		if err := checkCancellation(ctx, tx, scope); err != nil {
-			return "", err
-		}
+		batch.Queue("SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).
+			QueryRow(func(row pgx.Row) error { return row.Scan(&canceled) })
 	}
 	var id, previous string
-	err := tx.QueryRow(ctx, "SELECT id,meaning FROM requests WHERE scope=$1", scope).Scan(&id, &previous)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
+	batch.Queue("SELECT id,meaning FROM requests WHERE scope=$1", scope).QueryRow(func(row pgx.Row) error {
+		err := row.Scan(&id, &previous)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		found = err == nil
+		return err
+	})
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return "", err
+	}
+	if canceled {
+		return "", ErrCanceled
+	}
+	if !found {
+		return "", nil
 	}
 	if previous != meaning {
 		return "", ErrConflict
@@ -231,15 +242,15 @@ func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n 
 // Otherwise a burst of new arrivals queues on the same wallet as settlement.
 // The fresh READ COMMITTED count excludes this not-yet-active claim.
 func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id); err != nil {
-		return err
-	}
 	sql := `SELECT count(*) FROM requests WHERE key_id=$1 AND (state IN ('planned','sent') OR delivery='pending')`
 	if kind == "target" {
 		sql = "SELECT count(*) FROM attempts WHERE target=$1 AND state='sent'"
 	}
 	var n int
-	if err := tx.QueryRow(ctx, sql, id).Scan(&n); err != nil {
+	var batch pgx.Batch
+	batch.Queue("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id)
+	batch.Queue(sql, id).QueryRow(func(row pgx.Row) error { return row.Scan(&n) })
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return err
 	}
 	if n >= limit {

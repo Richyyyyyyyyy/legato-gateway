@@ -33,21 +33,7 @@ func (d Delegation) scope(siteID string) string {
 	return fingerprint("delegated", siteID, d.Key.Ingress, d.ID)
 }
 
-func lockScope(ctx context.Context, tx pgx.Tx, scope string) error {
-	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", scope)
-	return err
-}
-
-func checkCancellation(ctx context.Context, tx pgx.Tx, scope string) error {
-	var canceled bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).Scan(&canceled); err != nil {
-		return err
-	}
-	if canceled {
-		return ErrCanceled
-	}
-	return nil
-}
+const lockScopeSQL = "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))"
 
 var ErrCanceled = errors.New("delegation canceled")
 
@@ -59,7 +45,7 @@ func (s Store) CancelDelegation(ctx context.Context, d Delegation) error {
 		if _, err := s.authorizeService(ctx, tx, d); err != nil {
 			return err
 		}
-		if err := lockScope(ctx, tx, scope); err != nil {
+		if _, err := tx.Exec(ctx, lockScopeSQL, scope); err != nil {
 			return err
 		}
 		var ticket Ticket
