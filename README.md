@@ -41,4 +41,6 @@ Use Go 1.27.5 and PostgreSQL 17. Build the bare host with `go build -o legato ./
 
 ## License
 
-[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+The core is available under [AGPL-3.0-only](LICENSE) with the [Legato Plugin Exception 1.0](PLUGIN-EXCEPTION.md). Commercial use is welcome. You may develop, distribute and sell qualifying independent plugins under proprietary terms without disclosing their source or buying a core license.
+
+For proprietary distribution or hosted modifications beyond those permissions, see [commercial licensing](LICENSING.md). External contributions to this repository require the [contributor agreement](CLA.md).
