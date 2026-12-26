@@ -1,0 +1,13 @@
+{
+  "name": "fixture.alpha",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/alpha/generate",
+    "auth": {"name": "Authorization", "prefix": "Bearer "},
+    "streaming": true,
+    "tools": true,
+    "decline": {"status": 429, "field": "error.code", "equals": "not_started"}
+  }
+}

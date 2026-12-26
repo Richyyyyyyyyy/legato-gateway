@@ -1,0 +1,114 @@
+package protocol
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+)
+
+type object map[string]jsontext.Value
+
+var ErrInvalid = errors.New("invalid protocol data")
+
+// Bound nesting and fan-out before allocating maps. jsontext rejects duplicate
+// names (including escaped aliases), invalid UTF-8 and incomplete documents.
+func parseObject(raw []byte) (object, error) {
+	if jsontext.Value(raw).Kind() != '{' {
+		return nil, ErrInvalid
+	}
+	d := jsontext.NewDecoder(bytes.NewReader(raw))
+	for n := 0; ; n++ {
+		if n >= 131072 || d.StackDepth() > 64 {
+			return nil, ErrInvalid
+		}
+		if _, err := d.ReadToken(); err != nil {
+			return nil, ErrInvalid
+		}
+		if d.StackDepth() == 0 {
+			break
+		}
+	}
+	var o object
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return nil, ErrInvalid
+	}
+	return o, nil
+}
+
+// Selectors can address object fields and the first item of an array only.
+// Input has already passed strict parsing. A missing field stays distinct from null.
+func (o object) get(path string) jsontext.Value {
+	head, tail, more := strings.Cut(path, ".")
+	v := o[head]
+	for more {
+		head, tail, more = strings.Cut(tail, ".")
+		if len(v) == 0 {
+			return nil
+		}
+		d := jsontext.NewDecoder(bytes.NewReader(v))
+		t, err := d.ReadToken()
+		if err != nil {
+			return nil
+		}
+		switch t.Kind() {
+		case '[':
+			if head != "0" {
+				return nil
+			}
+			v, err = d.ReadValue()
+			if err != nil {
+				return nil
+			}
+		case '{':
+			v = nil
+			for d.PeekKind() == '"' {
+				k, err := d.ReadToken()
+				if err != nil {
+					return nil
+				}
+				if k.String() == head {
+					v, err = d.ReadValue()
+					if err != nil {
+						return nil
+					}
+					break
+				}
+				if d.SkipValue() != nil {
+					return nil
+				}
+			}
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+func stringValue(v jsontext.Value) string {
+	var s string
+	if v.Kind() != '"' || json.Unmarshal(v, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+func (o object) unwrap(field string) (object, error) {
+	if field == "" {
+		return o, nil
+	}
+	return parseObject(o[field])
+}
+
+func (o object) set(field string, v any) error {
+	raw, err := json.Marshal(v)
+	if err == nil {
+		o[field] = raw
+	}
+	return err
+}
+
+func encode(o object) ([]byte, error) {
+	return json.Marshal(o, json.Deterministic(true))
+}

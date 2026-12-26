@@ -1,0 +1,123 @@
+package protocol
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"maps"
+	"strings"
+)
+
+type Input struct {
+	Model     string
+	Limit     int64
+	Streaming bool
+	Tools     bool
+	body      object
+}
+
+func (s RequestSpec) Parse(raw []byte) (Input, error) {
+	obj, err := parseObject(raw)
+	if err != nil {
+		return Input{}, err
+	}
+	in := Input{Model: stringValue(obj[s.Model]), Limit: s.DefaultLimit, body: obj}
+	if in.Model == "" || len(in.Model) > 128 || !s.validContent(obj[s.Content]) {
+		return Input{}, ErrInvalid
+	}
+	for k, v := range obj {
+		if k == "" || !s.readField(k, v, &in) {
+			return Input{}, ErrInvalid
+		}
+	}
+	if s.StreamFlag != nil && obj[s.StreamFlag.Field] != nil && !in.Streaming {
+		return Input{}, ErrInvalid
+	}
+	return in, nil
+}
+
+func (s RequestSpec) validContent(v jsontext.Value) bool {
+	if s.ContentType == "text" {
+		return strings.TrimSpace(stringValue(v)) != ""
+	}
+	return v.Kind() == '[' && nonemptyArray(v)
+}
+
+func nonemptyArray(v jsontext.Value) bool {
+	return len(strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(string(v), "["), "]"))) > 0
+}
+
+func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
+	switch k {
+	case s.Model, s.Content:
+		return true
+	case s.Stream:
+		return (v.Kind() == 't' || v.Kind() == 'f') && json.Unmarshal(v, &in.Streaming) == nil
+	case s.Limit:
+		return v.Kind() == '0' && json.Unmarshal(v, &in.Limit) == nil && in.Limit > 0
+	case s.Tools:
+		in.Tools = v.Kind() == '[' && nonemptyArray(v)
+		return in.Tools
+	}
+	if flag := s.StreamFlag; flag != nil && k == flag.Field {
+		var opts object
+		return json.Unmarshal(v, &opts) == nil && len(opts) == 1 && opts[flag.Key].Kind() == 't'
+	}
+	return validOption(s.Options[k], v)
+}
+
+func validOption(kind string, v jsontext.Value) bool {
+	switch kind {
+	case "text":
+		return v.Kind() == '"'
+	case "boolean":
+		return v.Kind() == 't' || v.Kind() == 'f'
+	case "number", "probability":
+		var n float64
+		if v.Kind() != '0' || json.Unmarshal(v, &n) != nil {
+			return false
+		}
+		if kind == "probability" {
+			return n >= 0 && n <= 1
+		}
+		return n >= 0 && n <= 2
+	default:
+		return false
+	}
+}
+
+// Build constructs each attempt from the original authorized view. No mutable
+// map, request header or peer-specific patch is inherited from an earlier send.
+func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
+	o := maps.Clone(in.body)
+	if o == nil || model == "" {
+		return nil, ErrInvalid
+	}
+	if err := o.set(s.Model, model); err != nil {
+		return nil, err
+	}
+	if err := o.set(s.Limit, in.Limit); err != nil {
+		return nil, err
+	}
+	if f := s.StreamFlag; in.Streaming && f != nil {
+		if err := o.set(f.Field, map[string]bool{f.Key: true}); err != nil {
+			return nil, err
+		}
+	}
+	out, err := encode(o)
+	if err != nil || len(out) > MaxBody {
+		return nil, ErrInvalid
+	}
+	check, err := s.Parse(out)
+	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools {
+		return nil, ErrInvalid
+	}
+	return out, nil
+}
+
+func (c Connector) Declined(status int, body []byte) bool {
+	if c.Decline == nil || c.Decline.Status != status {
+		return false
+	}
+	o, err := parseObject(body)
+	return err == nil && stringValue(o.get(c.Decline.Field)) == c.Decline.Equals
+}

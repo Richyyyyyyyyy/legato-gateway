@@ -1,0 +1,162 @@
+// Package egress owns the final destination, DNS results and credentials.
+// Callers supply bytes, never URLs, request headers or redirect instructions.
+package egress
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
+)
+
+type Endpoint struct {
+	Origin  string `json:"origin"`
+	LocalIP string `json:"local_ip,omitempty"`
+}
+
+type Sender struct {
+	url       string
+	transport *http.Transport
+	auth      *protocol.Header
+	secret    string
+}
+
+var errDenied = errors.New("unapproved destination")
+
+// A private endpoint needs an operator-pinned address, including for plain
+// HTTP. The name still controls TLS verification and the outbound Host header.
+func (e Endpoint) validate() (*url.URL, netip.Addr, error) {
+	u, err := parseOrigin(e.Origin)
+	if err != nil {
+		return nil, netip.Addr{}, err
+	}
+	var pin netip.Addr
+	if e.LocalIP != "" {
+		pin, err = netip.ParseAddr(e.LocalIP)
+		if err != nil || pin.Zone() != "" || !pin.IsPrivate() && !pin.IsLoopback() {
+			return nil, pin, errDenied
+		}
+		pin = pin.Unmap()
+		if host, err := netip.ParseAddr(u.Hostname()); err == nil && host.Unmap() != pin {
+			return nil, pin, errDenied
+		}
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !pin.IsValid()) {
+		return nil, pin, errDenied
+	}
+	return u, pin, nil
+}
+
+func parseOrigin(origin string) (*url.URL, error) {
+	u, err := url.Parse(origin)
+	if err != nil || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.Host == "" || u.Scheme+"://"+u.Host != origin ||
+		strings.ContainsAny(u.Host, "%\\") || strings.HasSuffix(u.Host, ":") {
+		return nil, errDenied
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return nil, errDenied
+		}
+	}
+	return u, nil
+}
+
+var special = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
+}
+
+func allowed(ip, pin netip.Addr) bool {
+	ip = ip.Unmap()
+	if pin.IsValid() {
+		return ip == pin
+	}
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
+		return false
+	}
+	for _, prefix := range special {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func dial(pin netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+	d := net.Dialer{Timeout: 5 * time.Second}
+	// ControlContext sees the resolved IP of each actual socket, including
+	// secondary DNS answers. There is no separate check-then-resolve round trip.
+	d.ControlContext = func(_ context.Context, _, addr string, _ syscall.RawConn) error {
+		dest, err := netip.ParseAddrPort(addr)
+		if err != nil || !allowed(dest.Addr(), pin) {
+			return errDenied
+		}
+		return nil
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if pin.IsValid() {
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, errDenied
+			}
+			addr = net.JoinHostPort(pin.String(), port)
+		}
+		return d.DialContext(ctx, network, addr)
+	}
+}
+
+func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
+	u, pin, err := e.validate()
+	if err != nil {
+		return nil, err
+	}
+	if (c.Auth == nil) != (secret == "") || len(secret) > 4096 || strings.ContainsAny(secret, "\r\n\x00") {
+		return nil, errors.New("invalid credential binding")
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !allowed(ip, pin) {
+		return nil, errDenied
+	}
+	u.Path = c.Path
+	tr := &http.Transport{
+		DialContext: dial(pin), DisableCompression: true,
+		TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 60 * time.Second,
+		MaxResponseHeaderBytes: 32 << 10, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second,
+	}
+	// HTTP/1 only. One non-replayable POST per durable permit.
+	tr.Protocols = new(http.Protocols)
+	tr.Protocols.SetHTTP1(true)
+	return &Sender{u.String(), tr, c.Auth, secret}, nil
+}
+
+func (s *Sender) Close() { s.transport.CloseIdleConnections() }
+
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
+	if err != nil {
+		return nil, errDenied
+	}
+	req.GetBody = nil
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+	if s.auth != nil {
+		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)
+	}
+	// RoundTrip never follows a redirect. The caller receives no incoming headers.
+	return s.transport.RoundTrip(req)
+}

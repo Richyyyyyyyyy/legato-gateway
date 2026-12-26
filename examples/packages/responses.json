@@ -1,0 +1,46 @@
+{
+  "name": "text.responses",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/responses",
+    "auth": {"name": "Authorization", "prefix": "Bearer "},
+    "request": {
+      "model": "model",
+      "content": "input",
+      "content_type": "text",
+      "limit": "max_output_tokens",
+      "default_limit": 256,
+      "stream": "stream",
+      "options": {"temperature": "number", "top_p": "probability", "instructions": "text"}
+    },
+    "response": {
+      "model": "model",
+      "result": "output",
+      "finish": "status",
+      "success": ["completed"]
+    },
+    "stream": {
+      "event_field": "type",
+      "events": [
+        "response.created", "response.in_progress", "response.output_item.added",
+        "response.content_part.added", "response.output_text.delta", "response.output_text.done",
+        "response.content_part.done", "response.output_item.done"
+      ],
+      "terminal": "response.completed",
+      "envelope": "response"
+    },
+    "usage": {
+      "unit": "tokens",
+      "mode": "cumulative",
+      "path": "usage",
+      "alternate": "response.usage",
+      "input": "input_tokens",
+      "cached": "input_tokens_details.cached_tokens",
+      "cache_included": true,
+      "output": "output_tokens",
+      "total": "total_tokens"
+    }
+  }
+}

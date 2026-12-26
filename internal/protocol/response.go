@@ -1,0 +1,115 @@
+package protocol
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+)
+
+// Result holds the withheld terminal bytes, never an already delivered frame.
+type Result struct {
+	Final    []byte
+	Evidence meter.Evidence
+}
+
+type Exchange struct {
+	Protocol Protocol
+	Envelope string
+	Native   string
+	Public   string
+}
+
+func (x Exchange) Response(raw []byte) (Result, error) {
+	o, err := parseObject(raw)
+	if err != nil {
+		return Result{}, err
+	}
+	o, err = o.unwrap(x.Envelope)
+	if err != nil || !x.complete(o) {
+		return Result{}, ErrInvalid
+	}
+	counter := x.Protocol.Usage.counter()
+	x.Protocol.Usage.observe(o, counter)
+	body, err := encode(o)
+	return Result{body, counter.Evidence()}, err
+}
+
+func (x Exchange) complete(o object) bool {
+	r := x.Protocol.Response
+	result := o.get(r.Result)
+	if result == nil || result.Kind() == 'n' || !slices.Contains(r.Success, stringValue(o.get(r.Finish))) {
+		return false
+	}
+	return x.model(o, true)
+}
+
+func (x Exchange) model(o object, required bool) bool {
+	key := x.Protocol.Response.Model
+	if o[key] == nil {
+		return !required
+	}
+	if stringValue(o[key]) != x.Native {
+		return false
+	}
+	return o.set(key, x.Public) == nil
+}
+
+func (s UsageSpec) counter() *meter.Counter {
+	return meter.New(s.CacheIncluded, s.Mode == "delta")
+}
+
+func (s UsageSpec) observe(o object, c *meter.Counter) bool {
+	var found bool
+	var previous meter.Units
+	for _, field := range []string{s.Path, s.Alternate} {
+		if field == "" {
+			continue
+		}
+		raw := o.get(field)
+		if raw == nil || raw.Kind() == 'n' {
+			continue
+		}
+		u, ok := s.extract(raw)
+		if !ok || found && previous != u {
+			c.Reject()
+			return true
+		}
+		found = true
+		previous = u
+	}
+	if found {
+		c.Observe(previous, stringValue(o.get(s.EventID)))
+	}
+	return found
+}
+
+func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
+	var o object
+	var u meter.Units
+	if raw.Kind() != '{' || json.Unmarshal(raw, &o) != nil {
+		return u, false
+	}
+	if !quantity(o.get(s.Input), &u.Input) || !quantity(o.get(s.Output), &u.Output) {
+		return u, false
+	}
+	if s.Cached != "" && !quantity(o.get(s.Cached), &u.Cached) {
+		return u, false
+	}
+	if s.Total != "" {
+		var total int64
+		expected := u.Input + u.Output
+		if !s.CacheIncluded {
+			expected += u.Cached
+		}
+		if !quantity(o.get(s.Total), &total) || total != expected {
+			return u, false
+		}
+	}
+	return u, true
+}
+
+func quantity(v jsontext.Value, out *int64) bool {
+	return v.Kind() == '0' && json.Unmarshal(v, out) == nil && *out >= 0 && *out <= 3*meter.MaxCount
+}
