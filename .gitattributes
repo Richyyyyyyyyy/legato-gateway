@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.md text eol=lf
+*.go text eol=lf
+*.ts text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
