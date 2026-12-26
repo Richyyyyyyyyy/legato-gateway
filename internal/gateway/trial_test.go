@@ -6,67 +6,32 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/http/httptrace"
 	"net/textproto"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/engineering/fixture"
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/bundle"
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/gateway"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
 func strictTrial(t *testing.T, change func(*site.Config)) (*rig, string) {
 	t.Helper()
-	db, dsn := testdb.New(t)
 	cfg := testdb.Config(t)
 	peer := &fixture.Peer{Alpha: testdb.Secret("LEGATO_UPSTREAM_ALPHA"), Beta: testdb.Secret("LEGATO_UPSTREAM_BETA")}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name := range r.Header {
 			if strings.Contains(strings.ToLower(name), "legato") {
 				t.Error("control header escaped", name)
 			}
 		}
 		peer.ServeHTTP(w, r)
-	}))
-	t.Cleanup(upstream.Close)
-	dir := t.TempDir()
-	for j, l := range cfg.Archives {
-		raw, err := os.ReadFile(filepath.Join(testdb.Examples, l.File))
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, err := bundle.Verify(raw, l.Digest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.Connector.Version = "1.1.1"
-		a.Connector.Spec.MeterTest = &protocol.MeterTest{
-			Observation: []byte(`{"usage":{"prompt_tokens":5,"prompt_tokens_details":{"cached_tokens":1},"completion_tokens":4,"total_tokens":9}}`),
-			Expected:    &meter.Units{Input: 4, Cached: 1, Output: 4},
-		}
-		b, err := bundle.Pack(a.Protocol, a.Connector)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Base(l.File)
-		if err = os.WriteFile(filepath.Join(dir, file), b, 0600); err != nil {
-			t.Fatal(err)
-		}
-		cfg.Archives[j] = site.Lock{File: file, Digest: contract.Digest(b)}
-		cfg.Targets[j].Endpoint.Origin = upstream.URL
-	}
+	})
 	key := cfg.Keys[2]
 	key.StrictDelegation = true
 	key.TrialSuccessor = true
@@ -77,16 +42,8 @@ func strictTrial(t *testing.T, change func(*site.Config)) (*rig, string) {
 	if change != nil {
 		change(&cfg)
 	}
-	rt, err := site.Compile(cfg, dir, testdb.Secret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(rt.Close)
-	if _, err = rt.Bootstrap(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	store := journal.Store{DB: db, Runtime: rt}
-	r := &rig{peer, store, gateway.New(store), cfg, dsn}
+	r, _ := meteredRig(t, cfg, record)
+	r.peer = peer
 	return r, r.serve(t, r.handler)
 }
 
