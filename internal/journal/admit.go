@@ -168,7 +168,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
-	facts, err := s.Runtime.Facts(i.Key, m, i.Input, a.target, blocked)
+	facts, err := s.Runtime.RunFacts(ctx, tx, i.Key, m, i.Input, a.target, blocked)
 	if err != nil {
 		return selection{}, err
 	}

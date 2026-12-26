@@ -58,6 +58,10 @@ func (c *call) attempt() *journal.Ticket {
 			return nil
 		}
 	}
+	if !c.store.Runtime.WithinWindow() || c.ctx.Err() != nil {
+		c.unknown("authorization_ended", 0, false)
+		return nil
+	}
 	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(), c.ticket.Attempt)
 	if err != nil {
 		c.unknown("transport", 0, false)

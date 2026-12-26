@@ -47,5 +47,17 @@ func (r *Runtime) setFloor(value string) error {
 // The external floor survives a database restore. Restoring an old snapshot
 // must not manufacture publication history by repeatedly running apply.
 func (r *Runtime) validAt(revision int64) bool {
-	return revision >= r.minimum && (r.validUntil.IsZero() || time.Now().Before(r.validUntil))
+	return revision >= r.minimum && r.WithinWindow()
+}
+
+func (r *Runtime) WithinWindow() bool {
+	return r.validUntil.IsZero() || time.Now().Before(r.validUntil)
+}
+
+func (r *Runtime) ApprovalExpiry() *time.Time {
+	if r.validUntil.IsZero() {
+		return nil
+	}
+	t := r.validUntil
+	return &t
 }

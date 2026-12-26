@@ -51,6 +51,7 @@ type Model struct {
 }
 
 type Target struct {
+	Signals     *policy.Signals `json:"signals,omitempty"`
 	ID          string          `json:"id"`
 	Model       string          `json:"model"`
 	Connector   string          `json:"connector"`
@@ -311,6 +312,9 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	if !ok || m.Protocol != a.Protocol.Name || len(t.Native) < 1 || len(t.Native) > 128 {
 		return errors.New("invalid model or incompatible connector")
 	}
+	if err := t.checkSignals(); err != nil {
+		return err
+	}
 	if err := t.validateResources(a.Connector.Spec); err != nil {
 		return err
 	}
@@ -342,8 +346,8 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 	if !contract.ID(k.ID) || r.Keys[k.ID].ID != "" || !keyRef.MatchString(k.Secret) {
 		return errors.New("invalid id or secret reference")
 	}
-	if _, ok := r.Policies[k.Policy]; !ok {
-		return errors.New("unknown policy")
+	if err := r.CheckPolicy(k, k.Policy); err != nil {
+		return err
 	}
 	for _, m := range k.Models {
 		if r.Models[m].ID == "" {

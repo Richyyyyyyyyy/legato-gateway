@@ -136,8 +136,8 @@ func (r *Runtime) Bind(ctx context.Context, db *database.Pools, expect int64, ke
 		if _, ok := h.Bindings[key]; !ok {
 			return errors.New("unknown key")
 		}
-		if _, ok := r.Policies[policy]; !ok {
-			return errors.New("unknown policy")
+		if err := r.CheckPolicy(r.Keys[key], policy); err != nil {
+			return err
 		}
 		h.Bindings[key] = policy
 		return nil

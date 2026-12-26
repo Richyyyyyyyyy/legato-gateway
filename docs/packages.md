@@ -109,6 +109,8 @@ A switch requires a connector declaration, a local `verified_decline_cost` appro
 
 ## Compose a policy
 
+See [observed ranking](ranking.md) for fixed-input weighted and least-loaded selection. Sites using either require a `valid_until` and explicit capacity signals on each granted target. An ordered rule can use `max_affinity_premium` with `affinity`. This nonnegative integer is the maximum extra procurement commitment for a warm target relative to the cheapest eligible target. A higher difference removes the affinity bonus. Other ordering rules still apply. An `on_decline` result is conditional. Without both an approved refusal declaration and an approved local fee, an alternative cannot be executed.
+
 A policy has an `id` and 1 to 8 ordered `rules`. A rule is a named branch, with a unique `id`. The compiler expands the four combinations of streaming and tools at activation. The first matching branch wins. The last branch must be `always`. Unreachable rules, duplicate identifiers and unknown fields fail compilation.
 
 | Field | Accepted values |
