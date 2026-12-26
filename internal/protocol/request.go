@@ -118,6 +118,15 @@ func (c Connector) Declined(status int, body []byte) bool {
 	if c.Decline == nil || c.Decline.Status != status {
 		return false
 	}
-	o, err := parseObject(body)
-	return err == nil && stringValue(o.get(c.Decline.Field)) == c.Decline.Equals
+	// A single unambiguous leaf is the entire approved receipt. A body that
+	// also describes execution or usage must never grant a second send.
+	var value jsontext.Value = body
+	for _, field := range strings.Split(c.Decline.Field, ".") {
+		obj, err := parseObject(value)
+		if err != nil || len(obj) != 1 {
+			return false
+		}
+		value = obj[field]
+	}
+	return stringValue(value) == c.Decline.Equals
 }

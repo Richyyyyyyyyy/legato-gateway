@@ -255,7 +255,19 @@ func (u UsageSpec) validateQuantities() error {
 }
 
 func (r Refusal) valid() bool {
-	return r.Status >= 400 && r.Status <= 599 && selector(r.Field) && contract.ID(r.Equals)
+	if !slices.Contains([]int{409, 429, 503}, r.Status) || !contract.ID(r.Equals) {
+		return false
+	}
+	parts := strings.Split(r.Field, ".")
+	if len(parts) > 8 {
+		return false
+	}
+	for _, part := range parts {
+		if !fieldPattern.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Connector) Validate(p Protocol) error {

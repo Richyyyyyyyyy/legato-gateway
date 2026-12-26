@@ -34,25 +34,15 @@ func (f frame) bytes() []byte {
 
 // readFrame joins physical lines before JSON decoding, so UTF-8 and event
 // boundaries need not align with reads from the network.
-func readFrame(r *bufio.Reader) (frame, error) {
+func readFrame(r *bufio.Scanner) (frame, error) {
 	var f frame
 	size := 0
-	for {
-		line, err := r.ReadSlice('\n')
-		if err == io.EOF {
-			return f, ErrIncomplete
-		}
-		if err == bufio.ErrBufferFull {
-			return f, contract.ErrLimit
-		}
-		if err != nil {
-			return f, err
-		}
-		size += len(line)
+	for r.Scan() {
+		line := r.Bytes()
+		size += len(line) + 1
 		if size > MaxFrame {
 			return f, contract.ErrLimit
 		}
-		line = bytes.TrimSuffix(line[:len(line)-1], []byte{'\r'})
 		if len(line) == 0 {
 			return f, nil
 		}
@@ -79,15 +69,23 @@ func readFrame(r *bufio.Reader) (frame, error) {
 			return f, ErrInvalid
 		}
 	}
+	if err := r.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return f, contract.ErrLimit
+		}
+		return f, err
+	}
+	return f, ErrIncomplete
 }
 
 type streamState struct {
 	Exchange
-	spec     StreamSpec
-	counter  *meter.Counter
-	tools    calls
-	finished bool
-	tail     bytes.Buffer
+	spec       StreamSpec
+	counter    *meter.Counter
+	tools      calls
+	finished   bool
+	finalUsage bool
+	tail       bytes.Buffer
 }
 
 // Stream emits only irreversible content. The caller must commit the returned
@@ -97,7 +95,8 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		return Result{}, ErrInvalid
 	}
 	s := streamState{Exchange: x, spec: *x.Protocol.Stream, counter: x.Protocol.Usage.counter()}
-	r := bufio.NewReaderSize(io.LimitReader(src, MaxStream), MaxFrame+1)
+	r := bufio.NewScanner(io.LimitReader(src, MaxStream))
+	r.Buffer(make([]byte, 8192), MaxFrame+1)
 	for range MaxFrames {
 		f, err := readFrame(r)
 		if err != nil {
@@ -122,10 +121,20 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 			if !s.tools.complete() {
 				return Result{}, ErrIncomplete
 			}
-			return Result{s.tail.Bytes(), s.counter.Evidence()}, nil
+			return Result{s.tail.Bytes(), s.evidence()}, nil
 		}
 	}
 	return Result{}, contract.ErrLimit
+}
+
+func (s *streamState) evidence() meter.Evidence {
+	e := s.counter.Evidence()
+	// A progress sample is not a cumulative invoice. The final observation
+	// must accompany the content end or arrive in the approved tail.
+	if s.Protocol.Usage.Mode == "cumulative" && !s.finalUsage && e.State == meter.Verified {
+		return meter.Evidence{State: meter.Missing}
+	}
+	return e
 }
 
 func (s *streamState) consume(f *frame) (bool, error) {
@@ -152,6 +161,9 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	if observed && (terminal || s.finished) {
+		s.finalUsage = true
 	}
 	f.data, err = encode(o)
 	return terminal, err
