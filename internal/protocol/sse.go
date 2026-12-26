@@ -94,7 +94,7 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 	if x.Protocol.Stream == nil {
 		return Result{}, ErrInvalid
 	}
-	s := streamState{Exchange: x, spec: *x.Protocol.Stream, counter: x.Protocol.Usage.counter()}
+	s := streamState{Exchange: x, spec: *x.Protocol.Stream, counter: x.source().counter()}
 	r := bufio.NewScanner(io.LimitReader(src, MaxStream))
 	r.Buffer(make([]byte, 8192), MaxFrame+1)
 	for range MaxFrames {
@@ -152,7 +152,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	observed := s.Protocol.Usage.observe(o, s.counter)
+	observed := s.observe(o, s.counter)
 	var terminal bool
 	if s.spec.Marker != "" {
 		err = s.chunk(f.name, o, observed)

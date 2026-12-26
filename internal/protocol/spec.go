@@ -81,25 +81,35 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
-	Path          string `json:"path"`
-	Alternate     string `json:"alternate,omitempty"`
-	Unit          string `json:"unit"`
-	Mode          string `json:"mode"`
-	EventID       string `json:"event_id,omitempty"`
-	Input         string `json:"input"`
-	Cached        string `json:"cached,omitempty"`
-	CacheIncluded bool   `json:"cache_included"`
-	Output        string `json:"output"`
-	Total         string `json:"total,omitempty"`
+	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
+	TotalOptional      bool   `json:"total_optional,omitzero"`
+	CachedAlias        string `json:"cached_alias,omitempty"`
+	CacheWrite         string `json:"cache_write,omitempty"`
+	TotalExcludesCache bool   `json:"total_excludes_cache,omitzero"`
+	Path               string `json:"path"`
+	Alternate          string `json:"alternate,omitempty"`
+	Unit               string `json:"unit"`
+	Mode               string `json:"mode"`
+	EventID            string `json:"event_id,omitempty"`
+	Input              string `json:"input"`
+	Cached             string `json:"cached,omitempty"`
+	CacheIncluded      bool   `json:"cache_included"`
+	Output             string `json:"output"`
+	Total              string `json:"total,omitempty"`
 }
 
 type Connector struct {
-	Path      string   `json:"path"`
-	Auth      *Header  `json:"auth,omitempty"`
-	Envelope  string   `json:"envelope,omitempty"`
-	Decline   *Refusal `json:"decline,omitempty"`
-	Tools     bool     `json:"tools"`
-	Streaming bool     `json:"streaming"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	SessionHeader string            `json:"session_header,omitempty"`
+	Rename        map[string]string `json:"rename,omitempty"`
+	Usage         *UsageSpec        `json:"usage,omitempty"`
+	MeterTest     *MeterTest        `json:"meter_test,omitempty"`
+	Path          string            `json:"path"`
+	Auth          *Header           `json:"auth,omitempty"`
+	Envelope      string            `json:"envelope,omitempty"`
+	Decline       *Refusal          `json:"decline,omitempty"`
+	Tools         bool              `json:"tools"`
+	Streaming     bool              `json:"streaming"`
 }
 
 type Refusal struct {
@@ -141,7 +151,7 @@ func unique(names []string, accept func(string) bool) bool {
 
 func (h Header) valid() bool {
 	return fieldPattern.MatchString(h.Name) &&
-		(strings.EqualFold(h.Name, "Authorization") || strings.HasPrefix(strings.ToLower(h.Name), "x-api-")) &&
+		!reserved(h.Name) && credentialHeader(h.Name) &&
 		(h.Prefix == "" || h.Prefix == "Bearer ")
 }
 
@@ -165,7 +175,10 @@ func (p Protocol) Validate() error {
 			return err
 		}
 	}
-	return p.Usage.validate()
+	if err := p.Usage.validate(); err != nil {
+		return err
+	}
+	return p.validateSelectors()
 }
 
 func (r RequestSpec) validate() error {
@@ -199,7 +212,7 @@ func (r RequestSpec) validate() error {
 		}
 		fields = append(fields, name)
 	}
-	if !unique(fields, fieldPattern.MatchString) {
+	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
 		return errors.New("invalid or overlapping request fields")
 	}
 	return nil
@@ -235,6 +248,9 @@ func (u UsageSpec) validate() error {
 	if u.Mode == "delta" && !selector(u.EventID) || u.Mode == "cumulative" && u.EventID != "" {
 		return errors.New("only delta events require an event_id selector")
 	}
+	if u.TotalOptional && u.Total == "" {
+		return errors.New("total_optional requires a total selector")
+	}
 	if !selector(u.Path) || u.Alternate != "" && (!selector(u.Alternate) || u.Alternate == u.Path) {
 		return errors.New("invalid usage location")
 	}
@@ -243,13 +259,18 @@ func (u UsageSpec) validate() error {
 
 func (u UsageSpec) validateQuantities() error {
 	fields := []string{u.Input, u.Output}
-	if u.Cached != "" {
-		fields = append(fields, u.Cached)
+	for _, field := range []string{u.Cached, u.Total, u.CachedAlias, u.CacheWrite, u.CacheWriteAlt} {
+		if field != "" {
+			fields = append(fields, field)
+		}
 	}
-	if u.Total != "" {
-		fields = append(fields, u.Total)
+	if (u.CachedAlias != "" || u.TotalExcludesCache) && u.Cached == "" {
+		return errors.New("cache selector required")
 	}
-	if !unique(fields, selector) || u.CacheIncluded && u.Cached == "" {
+	if u.TotalExcludesCache && (u.CacheIncluded || u.Total == "") {
+		return errors.New("total_excludes_cache requires exclusive input and a total selector")
+	}
+	if !unique(fields, selector) || !disjoint(fields) || u.CacheIncluded && u.Cached == "" {
 		return errors.New("ambiguous usage quantities")
 	}
 	return nil
@@ -272,8 +293,14 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
-	if !pathOK(c.Path) || c.Auth != nil && !c.Auth.valid() {
-		return errors.New("invalid connector path or credential header")
+	if !pathOK(c.Path) {
+		return errors.New("connector path must be fixed, without a query, fragment or traversal")
+	}
+	if err := c.checkHeaders(); err != nil {
+		return err
+	}
+	if err := c.checkMapping(p.Request); err != nil {
+		return err
 	}
 	if c.Envelope != "" && !fieldPattern.MatchString(c.Envelope) {
 		return errors.New("invalid connector envelope")
@@ -287,5 +314,5 @@ func (c Connector) Validate(p Protocol) error {
 	if c.Decline != nil && !c.Decline.valid() {
 		return errors.New("a decline requires an error status and exact rejection code")
 	}
-	return nil
+	return c.checkMeter(p.Usage)
 }

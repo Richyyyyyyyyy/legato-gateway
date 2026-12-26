@@ -232,7 +232,7 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 	protocols := map[string]string{}
 	for _, lock := range locks {
 		if !filepath.IsLocal(lock.File) {
-			return nil, errors.New("archive must be a relative file")
+			return nil, errors.New("archive must be a local path inside the site directory, without parent traversal")
 		}
 		b, err := contract.File(filepath.Join(dir, lock.File), bundle.MaxSize)
 		if err != nil {

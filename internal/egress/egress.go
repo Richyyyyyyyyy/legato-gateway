@@ -24,10 +24,12 @@ type Endpoint struct {
 }
 
 type Sender struct {
-	url       string
-	transport *http.Transport
-	auth      *protocol.Header
-	secret    string
+	url           string
+	transport     *http.Transport
+	auth          *protocol.Header
+	secret        string
+	headers       map[string]string
+	sessionHeader string
 }
 
 var errDenied = errors.New("unapproved destination")
@@ -138,12 +140,12 @@ func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
 	// HTTP/1 only. One non-replayable POST per durable permit.
 	tr.Protocols = new(http.Protocols)
 	tr.Protocols.SetHTTP1(true)
-	return &Sender{u.String(), tr, c.Auth, secret}, nil
+	return &Sender{url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader}, nil
 }
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
 
-func (s *Sender) Send(ctx context.Context, b []byte, stream bool) (*http.Response, error) {
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
 	if err != nil {
 		return nil, errDenied
@@ -153,6 +155,16 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool) (*http.Respons
 	req.Header.Set("Accept", "application/json")
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
+	}
+	req.Header.Set("User-Agent", "Legato-Gateway")
+	for k, v := range s.headers {
+		req.Header.Set(k, v)
+	}
+	if s.sessionHeader != "" {
+		if len(session) != 64 {
+			return nil, errDenied
+		}
+		req.Header.Set(s.sessionHeader, session)
 	}
 	if s.auth != nil {
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)

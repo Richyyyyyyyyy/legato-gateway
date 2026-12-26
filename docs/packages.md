@@ -30,12 +30,18 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 
 | Section | Field | Meaning |
 | --- | --- | --- |
-| Protocol | `path`, `auth` | Public route and a single credential header. The header name is `Authorization` or starts with `X-Api-`. Its prefix is empty or `Bearer ` with a trailing space. |
+| Protocol | `path`, `auth` | Public route and a single credential header. The header uses `Authorization`, `Api-Key`, an `X-Api-` prefix or an `-Api-Key` suffix. Its prefix is empty or `Bearer ` with a trailing space. |
 | Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
 | Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
 | Connector | `tools`, `streaming` | Booleans, off by default. The protocol must declare matching support. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
+
+### Connector-specific mappings
+
+A connector may declare up to four fixed `headers` whose names end in `-Version` or `-Revision`. Values are single ASCII labels without whitespace. A `session_header` ending in `-Session` or `-Session-Id` carries an opaque, target-specific identifier. Without an approved personal affinity hint it is scoped to one request. Names are ASCII and compared without regard to case. Header names with underscores or reserved proxy, forwarding, control and transport prefixes fail validation on either side. Recheck previously installed archives before upgrading. Replace any invalid header with a compatible peer contract or keep the original host isolated until the publisher supplies one. Outbound requests identify the gateway via User-Agent. Credential and metadata destinations cannot collide. The request carries the gateway's own User-Agent. No credentials or body fields may be inserted into a URL.
+
+For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` changes an existing outbound field. It cannot overwrite a declared field, use an undeclared source, duplicate destinations (including case-only variants) or introduce a new value. The final mapped bytes are validated using the corresponding destination field names. Usage projections cannot overlap content, finish, tool or event selectors. The original operation, effective output limit and quoted units stay fixed.
 
 ### Request
 
@@ -68,6 +74,28 @@ For interleaved tool arguments a marker stream declares `tools.items`, a selecto
 - `delta` requires an `event_id` selector for a stable string ID on each observation. Equal repeats count once. Conflicts or gaps in identity prevent automatic settlement. At most 4,096 distinct IDs are kept per stream.
 
 A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, suspends the affected target for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
+
+### Verify a peer's counting convention
+
+When a connector specifies its own `usage`, it must use the same cumulative usage locations as the ingress. Supply a `meter_test` with a synthetic, independently reconciled observation and expected disjoint counts. At least one cached read is required for contracts with cached input. An exact byte match cannot reveal what the peer meant by a count. Review the peer's accounting documentation and expected invoice separately before approving a package.
+
+For example, a peer reports nine ordinary input units, six additional cached units and three output units. Its total excludes the cache. The following fields go inside the connector's `spec` for the example chat protocol.
+
+```json
+{
+  "usage": {
+    "path": "usage", "unit": "tokens", "mode": "cumulative",
+    "input": "ordinary", "cached": "hit", "output": "generated",
+    "cache_included": false, "total": "total_tokens", "total_excludes_cache": true
+  },
+  "meter_test": {
+    "observation": {"usage":{"ordinary":9,"hit":6,"generated":3,"total_tokens":12}},
+    "expected": {"input":9,"cached":6,"output":3}
+  }
+}
+```
+
+The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Declared `cache_write` and `cache_write_alt` selectors reject nonzero writes for automatic settlement until there is a separately priced write unit.
 
 ### Declines and retries
 

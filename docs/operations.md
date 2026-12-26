@@ -33,7 +33,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | Site field | Contract |
 | --- | --- |
 | `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
-| `archives` | Up to 64 relative archive files with mandatory SHA-256 pins. See offline approval below. |
+| `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
 | `models` | Up to 256 public model IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. Explicit binding asserts compatibility. Similar names do not imply equivalence. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |

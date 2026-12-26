@@ -45,6 +45,7 @@ type Intent struct {
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
+	session  string
 	Request  string
 	Attempt  string
 	Version  int
@@ -52,6 +53,16 @@ type Ticket struct {
 	Deadline time.Time
 	Model    site.Model
 	Limit    int64
+}
+
+// OutboundSession is an opaque, target-scoped hint. A request without a
+// personal affinity grant cannot be correlated with a different request.
+func (t Ticket) OutboundSession() string {
+	scope := t.session
+	if scope == "" {
+		scope = t.Request
+	}
+	return fingerprint("outbound", t.Target, scope)
 }
 
 func newID() string {
@@ -107,7 +118,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
 			return err
 		}
-		ticket = Ticket{Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
 		var expires time.Time
 		err = tx.QueryRow(ctx, `INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,

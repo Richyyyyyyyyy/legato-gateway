@@ -77,6 +77,10 @@ func validOption(kind string, v jsontext.Value) bool {
 // Build constructs each attempt from the original authorized view. No mutable
 // map, request header or peer-specific patch is inherited from an earlier send.
 func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
+	return (Connector{}).Build(s, in, model)
+}
+
+func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
 	o := maps.Clone(in.body)
 	if o == nil || model == "" {
 		return nil, ErrInvalid
@@ -92,15 +96,32 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 			return nil, err
 		}
 	}
+	wire := s
+	if len(c.Rename) > 0 {
+		for from, to := range c.Rename {
+			if v, ok := o[from]; ok {
+				o[to] = v
+				delete(o, from)
+			}
+		}
+		wire = c.wireSpec(s)
+	}
 	out, err := encode(o)
 	if err != nil || len(out) > MaxBody {
 		return nil, ErrInvalid
 	}
+	return out, wire.check(out, in, model)
+}
+
+func (s RequestSpec) check(out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools {
-		return nil, ErrInvalid
+		return ErrInvalid
 	}
-	return out, nil
+	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func (c Connector) Declined(status int, body []byte) bool {

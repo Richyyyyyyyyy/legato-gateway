@@ -43,7 +43,7 @@ func TestNoRedirectOrReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	res, err := s.Send(t.Context(), []byte("{}"), false)
+	res, err := s.Send(t.Context(), []byte("{}"), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

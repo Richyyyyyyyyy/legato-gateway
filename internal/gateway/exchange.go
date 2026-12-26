@@ -40,7 +40,7 @@ func (c *call) run() {
 
 func (c *call) attempt() *journal.Ticket {
 	dest := c.store.Runtime.Targets[c.ticket.Target]
-	body, err := c.route.Request.Build(c.input, dest.Native)
+	body, err := dest.Spec.Build(c.route.Request, c.input, dest.Native)
 	if err == nil {
 		err = c.store.Permit(c.ctx, c.ticket, contract.Digest(body))
 	}
@@ -51,7 +51,7 @@ func (c *call) attempt() *journal.Ticket {
 		respondError(c.w, err)
 		return nil
 	}
-	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming)
+	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession())
 	if err != nil {
 		c.unknown("transport", 0, false)
 		return nil
@@ -60,7 +60,7 @@ func (c *call) attempt() *journal.Ticket {
 	if response.StatusCode != http.StatusOK {
 		return c.refusal(response)
 	}
-	x := protocol.Exchange{Protocol: c.route, Envelope: dest.Spec.Envelope, Native: dest.Native, Public: c.input.Model}
+	x := protocol.Exchange{Protocol: c.route, Source: dest.Spec.Usage, Envelope: dest.Spec.Envelope, Native: dest.Native, Public: c.input.Model}
 	result, err := c.read(x, response)
 	if err != nil {
 		drift := errors.Is(err, protocol.ErrInvalid) || errors.Is(err, protocol.ErrIncomplete) || errors.Is(err, contract.ErrLimit)
