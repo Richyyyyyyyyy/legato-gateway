@@ -57,5 +57,7 @@ func (p *Pools) Close() {
 }
 
 func Tx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, pool, fn)
+	// Admission takes a fresh snapshot after waiting for a scope lock.
+	// Do not inherit a deployment's repeatable-read default here.
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
 }

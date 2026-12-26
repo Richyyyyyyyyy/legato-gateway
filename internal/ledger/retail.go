@@ -34,58 +34,55 @@ func Reserve(ctx context.Context, tx pgx.Tx, wallet, id string, amount int64, ex
 	if amount < 0 || amount > MaxCredits {
 		return ErrFunds
 	}
-	tag, err := tx.Exec(ctx, `UPDATE wallets SET available=available-$2,held=held+$2
-   WHERE id=$1 AND available>=$2`, wallet, amount)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
+	// Keep the time spent holding a hot wallet row to a single round trip.
+	// Each write consumes the preceding RETURNING row or writes nothing.
+	tag, err := tx.Exec(ctx, `WITH funded AS (
+	  UPDATE wallets SET available=available-$2,held=held+$2
+	  WHERE id=$1 AND available>=$2 RETURNING id
+	), reserved AS (
+	  INSERT INTO reservations(request_id,wallet,amount,expires_at)
+	  SELECT $3,id,$2,$4 FROM funded RETURNING request_id,amount
+	)
+	INSERT INTO entries(request_id,event,available,held,spent)
+	SELECT request_id,'reserve',-amount,amount,0 FROM reserved`, wallet, amount, id, expires)
+	if err == nil && tag.RowsAffected() != 1 {
 		return ErrFunds
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO reservations(request_id,wallet,amount,expires_at) VALUES ($1,$2,$3,$4)`, id, wallet, amount, expires)
-	if err != nil {
-		return err
-	}
-	return entry(ctx, tx, id, "reserve", -amount, amount, 0)
+	return err
 }
 
 // Close consumes the one reservation. After expiry the only possible movement
 // is a full release. Retrying the same decision never posts another entry.
 func Close(ctx context.Context, tx pgx.Tx, id string, charge int64) (int64, error) {
-	var wallet string
-	var maximum int64
+	var posted int64
+	err := tx.QueryRow(ctx, `WITH closed AS (
+      UPDATE reservations SET
+        captured=CASE WHEN clock_timestamp()<expires_at THEN $2::bigint ELSE 0 END,
+        closed_at=clock_timestamp()
+      WHERE request_id=$1 AND captured IS NULL AND $2 BETWEEN 0 AND amount
+      RETURNING request_id,wallet,amount,captured
+    ), moved AS (
+      UPDATE wallets w SET available=w.available+c.amount-c.captured,
+        held=w.held-c.amount,spent=w.spent+c.captured
+      FROM closed c WHERE w.id=c.wallet
+      RETURNING c.request_id,c.amount,c.captured
+    )
+    INSERT INTO entries(request_id,event,available,held,spent)
+    SELECT request_id,'close',amount-captured,-amount,captured FROM moved
+    RETURNING spent`, id, charge).Scan(&posted)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return posted, err
+	}
+	// A competing closer may have committed while UPDATE waited. Read its
+	// receipt in a fresh statement and reject incompatible replays.
 	var prior *int64
-	err := tx.QueryRow(ctx, `SELECT wallet,amount,captured FROM reservations
-   WHERE request_id=$1 FOR UPDATE`, id).Scan(&wallet, &maximum, &prior)
-	if err != nil {
+	if err = tx.QueryRow(ctx, "SELECT captured FROM reservations WHERE request_id=$1", id).Scan(&prior); err != nil {
 		return 0, err
 	}
-	if charge < 0 || charge > maximum {
+	if prior == nil || *prior != charge {
 		return 0, ErrConflict
 	}
-	if prior != nil {
-		if *prior != charge {
-			return *prior, ErrConflict
-		}
-		return *prior, nil
-	}
-	var posted int64
-	err = tx.QueryRow(ctx, `UPDATE reservations SET
-   captured=CASE WHEN clock_timestamp()<expires_at THEN $2::bigint ELSE 0 END,
-   closed_at=clock_timestamp() WHERE request_id=$1 AND captured IS NULL RETURNING captured`, id, charge).Scan(&posted)
-	if err != nil {
-		return 0, err
-	}
-	_, err = tx.Exec(ctx, `UPDATE wallets SET available=available+($2::bigint-$3::bigint),held=held-$2,spent=spent+$3 WHERE id=$1`, wallet, maximum, posted)
-	if err != nil {
-		return 0, err
-	}
-	return posted, entry(ctx, tx, id, "close", maximum-posted, -maximum, posted)
-}
-
-func entry(ctx context.Context, tx pgx.Tx, id, event string, available, held, spent int64) error {
-	_, err := tx.Exec(ctx, `INSERT INTO entries(request_id,event,available,held,spent) VALUES ($1,$2,$3,$4,$5)`, id, event, available, held, spent)
-	return err
+	return *prior, nil
 }
 
 type Balance struct {

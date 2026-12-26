@@ -28,22 +28,18 @@ const (
 )
 
 type Config struct {
-	Format   string            `json:"format"`
-	Site     string            `json:"site"`
-	Budget   int64             `json:"procurement_limit"`
-	Timeout  int               `json:"timeout_seconds"`
-	Hold     int               `json:"hold_seconds"`
-	Pending  int               `json:"pending_limit"`
-	Archives []Lock            `json:"archives"`
-	Models   []Model           `json:"models"`
-	Targets  []Target          `json:"targets"`
-	Policies []policy.Document `json:"policies"`
-	Keys     []Key             `json:"keys"`
-}
-
-type Lock struct {
-	File   string `json:"file"`
-	Digest string `json:"sha256"`
+	ValidUntil time.Time         `json:"valid_until,omitzero"`
+	Format     string            `json:"format"`
+	Site       string            `json:"site"`
+	Budget     int64             `json:"procurement_limit"`
+	Timeout    int               `json:"timeout_seconds"`
+	Hold       int               `json:"hold_seconds"`
+	Pending    int               `json:"pending_limit"`
+	Archives   []Lock            `json:"archives"`
+	Models     []Model           `json:"models"`
+	Targets    []Target          `json:"targets"`
+	Policies   []policy.Document `json:"policies"`
+	Keys       []Key             `json:"keys"`
 }
 
 type Model struct {
@@ -95,6 +91,8 @@ type Deployment struct {
 }
 
 type Runtime struct {
+	minimum     int64
+	validUntil  time.Time
 	Site        string
 	Fingerprint string
 	Budget      int64
@@ -135,7 +133,18 @@ func Load(path string) (*Runtime, error) {
 	if path == "" {
 		cfg = Config{Format: bundle.Format, Site: "empty"}
 	}
-	return Compile(cfg, filepath.Dir(path), os.Getenv)
+	rt, err := Compile(cfg, filepath.Dir(path), os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		rt.Site = ""
+	} // An unconfigured bootstrap has no site identity yet.
+	if err = rt.setFloor(os.Getenv("LEGATO_MIN_REVISION")); err != nil {
+		rt.Close()
+		return nil, err
+	}
+	return rt, nil
 }
 
 func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error) {
@@ -143,7 +152,8 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
-		Site: c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
+		validUntil: c.ValidUntil,
+		Site:       c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
 		Routes: map[string]Ingress{}, Models: map[string]Model{}, Targets: map[string]Deployment{},
 		Policies: map[string]policy.Plan{}, Keys: map[string]Key{}, auth: map[[32]byte]string{},
 	}
@@ -227,6 +237,9 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 		b, err := contract.File(filepath.Join(dir, lock.File), bundle.MaxSize)
 		if err != nil {
 			return nil, err
+		}
+		if err = lock.verifyPublisher(b); err != nil {
+			return nil, fmt.Errorf("%s: %w", lock.File, err)
 		}
 		a, err := bundle.Verify(b, lock.Digest)
 		if err != nil {

@@ -90,7 +90,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	}
 	scope, meaning := i.identity(s.Runtime.Site)
 	err = database.Tx(ctx, s.DB.Admission, func(tx pgx.Tx) error {
-		head, err := s.Runtime.Approved(ctx, tx)
+		head, err := s.Runtime.Grant(ctx, tx, i.Key.ID)
 		if err != nil {
 			return err
 		}
@@ -99,14 +99,14 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			ticket.Request = existing
 			return err
 		}
-		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
-			return err
-		}
 		selection, err := s.choose(ctx, tx, i, m, head)
 		if err != nil {
 			return err
 		}
 		d, facts, session := selection.decision, selection.facts, selection.affinity
+		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
+			return err
+		}
 		ticket = Ticket{Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
 		var expires time.Time
 		err = tx.QueryRow(ctx, `INSERT INTO requests
@@ -119,13 +119,13 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err != nil {
 			return err
 		}
+		if err = s.plan(ctx, tx, ticket, facts, 1); err != nil {
+			return err
+		}
 		if i.Key.Mode == site.Standalone {
 			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
 				return err
 			}
-		}
-		if err = s.plan(ctx, tx, ticket, facts, 1); err != nil {
-			return err
 		}
 		tag, err := tx.Exec(ctx, "UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending)
 		if err == nil && tag.RowsAffected() != 1 {
@@ -194,6 +194,9 @@ func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n 
 	return ErrNoRoute
 }
 
+// Serialize a scope only after planning and before acquiring ledger rows.
+// Otherwise a burst of new arrivals queues on the same wallet as settlement.
+// The fresh READ COMMITTED count excludes this not-yet-active claim.
 func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id); err != nil {
 		return err

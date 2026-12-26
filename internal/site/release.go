@@ -23,25 +23,38 @@ type Release struct {
 	Bindings    map[string]string `json:"bindings"`
 }
 
-// Current holds a shared lock through admission. A publication can only
+// current holds a shared lock through admission. A publication can only
 // precede or follow the transaction that fixes the request's release.
-func Current(ctx context.Context, tx pgx.Tx) (Release, error) {
+func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
 	var h Release
-	err := tx.QueryRow(ctx, `SELECT r.site,r.revision,r.generation,r.fingerprint,r.bindings
+	err := tx.QueryRow(ctx, `SELECT r.site,r.revision,r.generation,r.fingerprint,
+   CASE WHEN $1::text IS NULL THEN r.bindings
+        WHEN $1='' THEN '{}'::jsonb
+        ELSE jsonb_build_object($1,r.bindings->>$1) END
   FROM active_release h JOIN releases r USING(revision)
-  WHERE h.singleton FOR SHARE OF h`).Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings)
+  WHERE h.singleton FOR SHARE OF h`, key).Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Release{}, ErrUnpublished
 	}
 	return h, err
 }
 
-func (r *Runtime) Approved(ctx context.Context, tx pgx.Tx) (Release, error) {
-	h, err := Current(ctx, tx)
+// Grant projects only the referenced binding on the hot path. An empty key
+// checks generation and liveness without decoding every key in the site.
+func (r *Runtime) Grant(ctx context.Context, tx pgx.Tx, key string) (Release, error) {
+	h, err := r.approved(ctx, tx, &key)
+	if err == nil && key != "" && h.Bindings[key] == "" {
+		return Release{}, ErrStale
+	}
+	return h, err
+}
+
+func (r *Runtime) approved(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
+	h, err := current(ctx, tx, key)
 	if err != nil {
 		return h, err
 	}
-	if h.Fingerprint != r.Fingerprint {
+	if h.Fingerprint != r.Fingerprint || !r.validAt(h.Revision) {
 		return Release{}, ErrStale
 	}
 	return h, nil
@@ -59,11 +72,11 @@ func (r *Runtime) publish(ctx context.Context, db *database.Pools, expect int64,
 			return err
 		}
 		var err error
-		h, err = Current(ctx, tx)
+		h, err = current(ctx, tx, nil)
 		if err != nil && !errors.Is(err, ErrUnpublished) {
 			return err
 		}
-		if h.Revision != expect || h.Revision > 0 && h.Site != r.Site {
+		if h.Revision != expect || h.Site != "" && h.Site != r.Site || !r.validAt(h.Revision) {
 			return ErrStale
 		}
 		h.Revision++
@@ -135,7 +148,7 @@ func (r *Runtime) Head(ctx context.Context, db *database.Pools) (Release, error)
 	var h Release
 	err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
 		var err error
-		h, err = r.Approved(ctx, tx)
+		h, err = r.approved(ctx, tx, nil)
 		return err
 	})
 	return h, err

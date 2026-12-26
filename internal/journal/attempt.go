@@ -37,7 +37,7 @@ func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error
 // Permit commits before the single POST. It is never reclaimed on timeout.
 func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 	return database.Tx(ctx, s.DB.Admission, func(tx pgx.Tx) error {
-		head, err := s.Runtime.Approved(ctx, tx)
+		head, err := s.Runtime.Grant(ctx, tx, "")
 		if err != nil {
 			return err
 		}
