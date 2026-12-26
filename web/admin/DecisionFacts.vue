@@ -8,6 +8,9 @@ defineProps<{ facts: Facts }>()
   <div class="tight">
     <div class="actions">
       <span class="tag">{{ facts.delegated ? '委托' : '独立' }}</span>
+      <span v-if="facts.delegated && facts.trial_generation" class="tag">
+        隔离演练 · 入口代次 {{ facts.trial_generation }}
+      </span>
       <span class="tag">{{ facts.tools ? '含工具' : '无工具' }}</span>
       <span class="tag">{{ facts.stream ? '流式' : '非流式' }}</span>
       <span class="tag">会话偏好 · {{ facts.affinity || '无' }}</span>

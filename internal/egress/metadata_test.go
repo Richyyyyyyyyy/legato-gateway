@@ -25,12 +25,12 @@ func TestApprovedConnectorMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sender.Close()
-	res, err := sender.Send(t.Context(), []byte("{}"), false, opaque, attempt)
+	res, err := sender.Send(t.Context(), []byte("{}"), false, opaque, attempt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = res.Body.Close()
-	if _, err = sender.Send(t.Context(), []byte("{}"), false, "", attempt); err == nil {
+	if _, err = sender.Send(t.Context(), []byte("{}"), false, "", attempt, nil); err == nil {
 		t.Fatal("missing stable session")
 	}
 }

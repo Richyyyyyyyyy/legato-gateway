@@ -206,6 +206,7 @@ export async function site(page: Page, audience: Session['audience']) {
   ]
   const api = {
     resources: structuredClone(resources),
+    trialGeneration: '',
     state,
     policies,
     previews: [] as (Schema['Replay'] | Schema['Scenario'])[],
@@ -318,7 +319,12 @@ export async function site(page: Page, audience: Session['audience']) {
       api.previews.push(input)
       if (policy.id === 'invalid')
         return send({ error: { code: 'invalid', message: 'invalid policy', field: 'policy.id' } }, 422)
-      const sample = { ...facts, stream: input.stream ?? true, tools: input.tools ?? false }
+      const sample = {
+        ...facts,
+        stream: input.stream ?? true,
+        tools: input.tools ?? false,
+        ...(api.trialGeneration ? { delegated: true, trial_generation: api.trialGeneration } : {}),
+      }
       const hit = policy.rules.find(
         (r) =>
           r.when === 'always' ||

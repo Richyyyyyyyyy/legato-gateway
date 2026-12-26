@@ -30,6 +30,7 @@ const (
 
 type Handler struct {
 	active      flights
+	trials      trialWaiters
 	serviceGate chan struct{}
 	store       journal.Store
 	gate        chan struct{}
@@ -100,6 +101,10 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if intent.TrialGeneration != 0 && !directTrial(r) {
+		respondError(w, site.ErrDenied)
+		return
+	}
 	ticket, err := h.store.Admit(r.Context(), intent)
 	if errors.Is(err, journal.ErrReplay) {
 		w.Header().Set(HeaderID, ticket.Request)
@@ -122,7 +127,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		untrack := h.active.track(ticket.Request, cancel)
 		defer untrack()
 	}
-	c := call{store: h.store, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c := call{store: h.store, trials: &h.trials, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
 	c.run()
 }
 

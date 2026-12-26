@@ -408,6 +408,8 @@ export interface components {
             /** @description Nonzero unsigned 64-bit seed as a decimal string, maximum 18446744073709551615. */
             seed?: string;
             previous?: string;
+            /** @description Ingress generation recorded for a loopback-only successor exercise. A conditional decision is not a grant. */
+            trial_generation?: string;
         };
         Attempt: {
             id: string;

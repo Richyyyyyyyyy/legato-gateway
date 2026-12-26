@@ -22,6 +22,17 @@ Treat an ingress identifier as one trust domain. The trusted ingress and delegat
 
 The delegated adapter preserves HTTP 400, 413, 422, 429, 503 and 504 for unverified upstream failures. It accepts a single integer `Retry-After` from 0 to 3,600 seconds on 429 or 503. Response bodies, account headers and credentials are not relayed. This changes only the returned error class. A status or delay alone never permits another send.
 
+## Optional loopback exercise
+
+The first trial and all existing keys remain single-attempt. For an isolated synthetic exercise only, a strict key can set `trial_successor: true`. Every target must have a loopback address pinned in `local_ip` and no proxy. Use direct HTTP/1.1 on loopback for both service calls, with the same authenticated owner and replica. The ingress must opt in per request with `Legato-Trial-Generation`, a positive canonical decimal int64 from its current registration. It must strip client-supplied control headers. The generation is part of the immutable intent. Keep production keys and first-customer trials on the default.
+
+1. A two-attempt text rule can select another eligible failure domain. Only an exact approved pre-execution refusal before any output can trigger a challenge. The gateway sends a private 103 with `X-Legato-Request-Id` and a fresh `Legato-Successor-Challenge`. Neither a status code alone nor an advance grant qualifies.
+2. The ingress must never forward this 103. It rechecks authorization and commits a unique grant on the original intent, serialized against cancellation and output. Cancellation first forbids a grant even if its notification is lost. A grant committed first is in flight. Send cancellation promptly and record the outcome.
+3. Send one authenticated JSON control `POST /_legato/delegations/{id}/successor` with `request_id`, `challenge`, `generation` (string) and `expires_ms` (Unix milliseconds). The grant expires within two seconds. The gateway also caps validity at two seconds from challenge creation and the request deadline. HTTP 204 acknowledges only handoff to the waiting request. It proves neither a model call nor a charge. Never retry this control or the original inference.
+4. Lost, expired, duplicate, misdirected or stale grants cannot create a new attempt. The gateway verifies the refusal again in the transition path. The second send still needs a fresh permit, available capacity and procurement budget. Cancellation after authorization is best effort. A timeout never proves non-execution.
+
+To withdraw, disable new trials at the ingress, advance its generation and drain existing work. Remove the key flag and apply the updated site configuration. Recovery never reconstructs a challenge or issues a successor. A historical conditional selection is not proof of a second send. Check the individual attempts and the ingress grant record.
+
 ## Control requests
 
 Authenticate with the same bearer credential. The endpoints below use the delegation ID, independent of the model request's public ID.

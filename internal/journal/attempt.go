@@ -23,7 +23,7 @@ type active struct {
 // predecessor must fail even if it belongs to the same process or destination.
 func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
 	var a active
-	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,r.output_started
+	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none')
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
@@ -44,6 +44,9 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		a, err := lock(ctx, tx, t, "planned")
 		if err != nil {
 			return err
+		}
+		if a.mode == site.Delegated && a.number == 2 && (t.grantUntil.IsZero() || !t.WithinGrant()) {
+			return ErrLost
 		}
 		if head.Generation != a.generation {
 			return site.ErrStale
@@ -67,7 +70,7 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		// Check the database clock after all capacity and budget lock waits.
 		// The transaction rolls back the commitment if this last fence loses.
 		tag, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
-   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz)`, t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry())
+   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz,$5::timestamptz)`, t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline())
 		if err == nil && tag.RowsAffected() != 1 {
 			return site.ErrStale
 		}
@@ -136,7 +139,7 @@ func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, a
 		if err = terminate(ctx, tx, t, "declined", "verified_decline", status); err != nil {
 			return err
 		}
-		if !allowNext || a.mode == site.Delegated || a.number != 1 {
+		if !allowNext || a.number != 1 || a.mode == site.Delegated && (t.grantUntil.IsZero() || !t.WithinGrant()) {
 			return nil
 		}
 		next, err = s.successor(ctx, tx, t)
@@ -152,7 +155,9 @@ func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, err
 	var d policy.Decision
 	var facts policy.Facts
 	var valid bool
-	err := tx.QueryRow(ctx, `SELECT decision,facts,deadline>clock_timestamp() FROM requests WHERE id=$1`, t.Request).Scan(&d, &facts, &valid)
+	err := tx.QueryRow(ctx, `SELECT decision,facts,least(deadline,$2::timestamptz)>clock_timestamp()
+        AND NOT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=requests.scope)
+        FROM requests WHERE id=$1`, t.Request, t.GrantDeadline()).Scan(&d, &facts, &valid)
 	if err != nil || !valid || d.OnDecline == "" {
 		return nil, err
 	}

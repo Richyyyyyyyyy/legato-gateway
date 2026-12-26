@@ -19,6 +19,7 @@ import (
 // requires a new durable ticket, never an HTTP transport retry.
 type call struct {
 	store     journal.Store
+	trials    *trialWaiters
 	ctx       context.Context
 	w         http.ResponseWriter
 	ticket    journal.Ticket
@@ -58,11 +59,12 @@ func (c *call) attempt() *journal.Ticket {
 			return nil
 		}
 	}
-	if !c.store.Runtime.WithinWindow() || c.ctx.Err() != nil {
+	if !c.authorized() {
 		c.unknown("authorization_ended", 0, false)
 		return nil
 	}
-	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(), c.ticket.Attempt)
+	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(),
+		c.ticket.Attempt, c.ticket.GrantDeadline())
 	if err != nil {
 		c.unknown("transport", 0, false)
 		return nil
@@ -86,10 +88,26 @@ func (c *call) attempt() *journal.Ticket {
 	return nil
 }
 
+func (c *call) authorized() bool {
+	return c.ctx.Err() == nil && c.ticket.WithinGrant() && c.store.Runtime.WithinWindow()
+}
+
+func (c *call) requestTrial(status int, body []byte) {
+	if c.started || !c.authorized() {
+		return
+	}
+	if challenge, ok := c.store.TrialChallenge(c.ticket, status, body); ok {
+		if approved, ok := c.trials.await(c.ctx, c.w, challenge); ok {
+			c.ticket = approved
+		}
+	}
+}
+
 func (c *call) refusal(res *http.Response) *journal.Ticket {
 	if media(res.Header, "application/json") {
 		b, err := contract.Read(res.Body, 64<<10)
 		if err == nil {
+			c.requestTrial(res.StatusCode, b)
 			ctx, cancel := c.finish()
 			defer cancel()
 			next, err := c.store.Decline(ctx, c.ticket, res.StatusCode, b, c.ctx.Err() == nil)

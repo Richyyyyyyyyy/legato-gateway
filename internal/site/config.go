@@ -71,6 +71,7 @@ type Target struct {
 
 type Key struct {
 	Group            string      `json:"group,omitempty"`
+	TrialSuccessor   bool        `json:"trial_successor,omitzero"`
 	StrictDelegation bool        `json:"strict_delegation,omitzero"`
 	Targets          TargetGrant `json:"targets,omitzero"`
 	ID               string      `json:"id"`
@@ -420,6 +421,10 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 }
 
 func (k Key) validateAuthority() error {
+	if k.TrialSuccessor && !k.StrictDelegation {
+		return errors.New("trial_successor requires strict delegation")
+	}
+
 	if k.Concurrency < 1 || k.Concurrency > 1024 || len(k.Models) == 0 || len(k.Regions) == 0 {
 		return errors.New("invalid concurrency or missing grants")
 	}

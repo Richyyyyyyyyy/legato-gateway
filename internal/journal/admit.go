@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -34,27 +35,30 @@ type Store struct {
 }
 
 type Intent struct {
-	Deadline    time.Time
-	Subject     string
-	Key         site.Key
-	Route       site.Ingress
-	Input       protocol.Input
-	Idempotency string
-	Session     string
-	Digest      string
+	TrialGeneration int64
+	Deadline        time.Time
+	Subject         string
+	Key             site.Key
+	Route           site.Ingress
+	Input           protocol.Input
+	Idempotency     string
+	Session         string
+	Digest          string
 }
 
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
-	session  string
-	Request  string
-	Attempt  string
-	Version  int
-	Target   string
-	Deadline time.Time
-	Model    site.Model
-	Limit    int64
+	trial      *trialBinding
+	grantUntil time.Time
+	session    string
+	Request    string
+	Attempt    string
+	Version    int
+	Target     string
+	Deadline   time.Time
+	Model      site.Model
+	Limit      int64
 }
 
 // OutboundSession is an opaque, target-scoped hint. A request without a
@@ -92,12 +96,32 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 	if i.Subject != "" {
 		meaning = fingerprint(meaning, i.Subject, i.Deadline.UTC().Format(time.RFC3339))
 	}
+	if i.TrialGeneration != 0 {
+		meaning = fingerprint(meaning, "trial", strconv.FormatInt(i.TrialGeneration, 10))
+	}
 	return scope, meaning
+}
+
+func (i Intent) validAuthority() bool {
+	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
+		return false
+	}
+	if i.TrialGeneration != 0 && (i.TrialGeneration < 0 || !i.Key.TrialSuccessor || !i.Key.StrictDelegation || i.Key.Mode != site.Delegated) {
+		return false
+	}
+	return true
+}
+
+func (i Intent) bindTrial(d policy.Decision) *trialBinding {
+	if i.TrialGeneration > 0 && d.OnDecline != "" {
+		return &trialBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: i.TrialGeneration}
+	}
+	return nil
 }
 
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	var ticket Ticket
-	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
+	if !i.validAuthority() {
 		return ticket, site.ErrDenied
 	}
 	m, bound, err := s.Runtime.Quote(i.Key, i.Route, i.Input)
@@ -124,6 +148,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		ticket.trial = i.bindTrial(d)
 		var expires time.Time
 		err = tx.QueryRow(ctx, `INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
@@ -176,6 +201,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
+	facts.TrialGeneration = i.TrialGeneration
 	d, err := plan.Decide(facts)
 	if err != nil {
 		return selection{}, err

@@ -179,7 +179,7 @@ func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
 
-func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string) (*http.Response, error) {
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string, writeBy *time.Time) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
 	if err != nil {
 		return nil, errDenied
@@ -210,15 +210,8 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attem
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)
 	}
 	// RoundTrip never follows a redirect. The caller receives no incoming headers.
-	if !s.proxied {
+	if !s.proxied && writeBy == nil {
 		return s.transport.RoundTrip(req)
 	}
-	// net/http may detach the context of a dial for future connection reuse.
-	// A relay exchanging credentials must instead stop with this exact intent.
-	tr := s.transport.Clone()
-	tr.DisableKeepAlives = true
-	tr.DialContext = func(_ context.Context, network, address string) (net.Conn, error) {
-		return s.transport.DialContext(req.Context(), network, address)
-	}
-	return tr.RoundTrip(req)
+	return s.singleUse(req, writeBy)
 }

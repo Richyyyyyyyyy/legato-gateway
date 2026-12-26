@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 )
 
@@ -16,10 +17,14 @@ type TargetGrant []string
 func (k *Key) UnmarshalJSON(data []byte) error {
 	type fields Key
 	var flags struct {
+		Trial  jsontext.Value `json:"trial_successor"`
 		Strict jsontext.Value `json:"strict_delegation"`
 	}
 	if err := json.Unmarshal(data, &flags); err != nil {
 		return err
+	}
+	if flags.Trial.Kind() == 'n' {
+		return errors.New("trial_successor must be a boolean")
 	}
 	if flags.Strict.Kind() == 'n' {
 		return errors.New("strict_delegation must be a boolean")
@@ -53,9 +58,19 @@ func (r *Runtime) validateGrant(k Key) error {
 		if !ok || slices.Contains(k.Targets[:i], id) || !k.Allows(d.Model) || !slices.Contains(k.Regions, d.Region) {
 			return fmt.Errorf("target %q is outside the authorized pool or repeated", id)
 		}
-		if k.StrictDelegation && d.Spec.MeterTest == nil {
-			return errors.New("a strict delegation requires a verified meter sample for each target")
+		if err := k.checkDeployment(d); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (k Key) checkDeployment(d Deployment) error {
+	if k.TrialSuccessor && (d.ProxyEnv != "" || !net.ParseIP(d.Endpoint.LocalIP).IsLoopback()) {
+		return errors.New("trial_successor requires directly connected loopback targets")
+	}
+	if k.StrictDelegation && d.Spec.MeterTest == nil {
+		return errors.New("a strict delegation requires a verified meter sample for each target")
 	}
 	return nil
 }

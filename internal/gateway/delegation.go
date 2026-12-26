@@ -24,6 +24,13 @@ var (
 )
 
 func parseAuthority(h http.Header, i *journal.Intent) error {
+	if trial := h.Values(trialHeader); len(trial) != 0 {
+		n, err := strconv.ParseInt(trial[0], 10, 64)
+		if !i.Key.TrialSuccessor || len(trial) != 1 || err != nil || n <= 0 || strconv.FormatInt(n, 10) != trial[0] {
+			return site.ErrDenied
+		}
+		i.TrialGeneration = n
+	}
 	id := h.Get("Legato-Delegation-Id")
 	subject := h.Values("Legato-Subject")
 	deadline := h.Values("Legato-Deadline")
@@ -71,7 +78,10 @@ func (h *Handler) delegation(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
 		return
 	}
-	d := journal.Delegation{Key: k, ID: id}
+	h.command(w, r, journal.Delegation{Key: k, ID: id}, action, hasAction)
+}
+
+func (h *Handler) command(w http.ResponseWriter, r *http.Request, d journal.Delegation, action string, hasAction bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	var result any = map[string]bool{"recorded": true}
@@ -81,6 +91,11 @@ func (h *Handler) delegation(w http.ResponseWriter, r *http.Request) {
 		result, err = h.store.DelegationStatus(ctx, d)
 	case r.Method == "POST" && action == "cancel" && r.ContentLength == 0:
 		err = h.store.CancelDelegation(ctx, d)
+	case r.Method == "POST" && action == "successor" && d.Key.TrialSuccessor:
+		if err = h.trials.accept(r, d); err == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	case r.Method == "POST" && action == "receipt":
 		err = h.confirm(ctx, r, d)
 	default:
