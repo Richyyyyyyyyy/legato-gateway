@@ -1,0 +1,257 @@
+// Package gateway coordinates the HTTP request lifetime. There is one send
+// path for both standalone callers and registered service delegations.
+package gateway
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"mime"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	HeaderID    = "X-Legato-Request-Id"
+	statusPath  = "/_legato/requests/"
+	catalogPath = "/_legato/models"
+)
+
+type Handler struct {
+	store journal.Store
+	gate  chan struct{}
+	wake  chan struct{}
+}
+
+func New(store journal.Store) *Handler {
+	return &Handler{store: store, gate: make(chan struct{}, 64), wake: make(chan struct{}, 1)}
+}
+
+func (h *Handler) Recover(ctx context.Context) {
+	h.store.Run(ctx, h.wake, func(err error) {
+		if ctx.Err() == nil {
+			slog.Error("reconciliation unavailable")
+		}
+	})
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || r.URL.IsAbs() {
+		failure(w, 400, "invalid_route")
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/livez" {
+		w.WriteHeader(200)
+		return
+	}
+	select {
+	case h.gate <- struct{}{}:
+		defer func() { <-h.gate }()
+	default:
+		failure(w, 503, "busy")
+		return
+	}
+	if r.Method == http.MethodGet {
+		h.get(w, r)
+		return
+	}
+	h.post(w, r)
+}
+
+func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+	route, ok := h.store.Runtime.Routes[r.URL.Path]
+	if !ok || r.Method != http.MethodPost {
+		failure(w, 404, "unknown_operation")
+		return
+	}
+	key, ok := h.authenticate(r, route.Auth)
+	if !ok {
+		failure(w, 401, "unauthorized")
+		return
+	}
+	intent, err := parse(r, key, route)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	ticket, err := h.store.Admit(r.Context(), intent)
+	if errors.Is(err, journal.ErrReplay) {
+		w.Header().Set(HeaderID, ticket.Request)
+		w.Header().Set("Location", statusPath+ticket.Request)
+	}
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	w.Header().Set(HeaderID, ticket.Request)
+	defer func() {
+		select {
+		case h.wake <- struct{}{}:
+		default:
+		}
+	}()
+	ctx, cancel := context.WithDeadline(r.Context(), ticket.Deadline)
+	defer cancel()
+	c := call{store: h.store, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c.run()
+}
+
+func (h *Handler) authenticate(r *http.Request, spec protocol.Header) (site.Key, bool) {
+	values := r.Header.Values(spec.Name)
+	if len(values) != 1 {
+		return site.Key{}, false
+	}
+	if !strings.EqualFold(spec.Name, "Authorization") && len(r.Header.Values("Authorization")) > 0 {
+		return site.Key{}, false
+	}
+	token, ok := strings.CutPrefix(values[0], spec.Prefix)
+	if !ok || len(token) > 256 {
+		return site.Key{}, false
+	}
+	return h.store.Runtime.Authenticate(token)
+}
+
+func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, error) {
+	i := journal.Intent{Key: k, Route: route}
+	if r.ContentLength > protocol.MaxBody {
+		return i, contract.ErrLimit
+	}
+	if !media(r.Header, "application/json") {
+		return i, protocol.ErrInvalid
+	}
+	for _, name := range []string{"Idempotency-Key", "Legato-Session", "Legato-Delegation-Id"} {
+		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !contract.ID(values[0]) {
+			return i, protocol.ErrInvalid
+		}
+	}
+	i.Session = r.Header.Get("Legato-Session")
+	i.Idempotency = r.Header.Get("Idempotency-Key")
+	delegation := r.Header.Get("Legato-Delegation-Id")
+	if k.Mode == site.Delegated {
+		if delegation == "" || i.Idempotency != "" || i.Session != "" {
+			return i, site.ErrDenied
+		}
+		i.Idempotency = delegation
+	} else if delegation != "" {
+		return i, site.ErrDenied
+	}
+	raw, err := contract.Read(r.Body, protocol.MaxBody)
+	if err != nil {
+		return i, err
+	}
+	i.Input, err = route.Request.Parse(raw)
+	if err != nil {
+		return i, err
+	}
+	// Ignore key order and presentation differences without rounding numbers.
+	canonical := jsontext.Value(raw)
+	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
+		return i, protocol.ErrInvalid
+	}
+	i.Digest = contract.Digest(canonical)
+	return i, nil
+}
+
+func media(h http.Header, want string) bool {
+	if len(h.Values("Content-Type")) != 1 || len(h.Values("Content-Encoding")) != 0 {
+		return false
+	}
+	kind, params, err := mime.ParseMediaType(h.Get("Content-Type"))
+	charset := params["charset"]
+	return err == nil && kind == want && (charset == "" || strings.EqualFold(charset, "utf-8"))
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if path == "/readyz" {
+		if _, err := h.store.Runtime.Head(ctx, h.store.DB); err != nil {
+			failure(w, 503, "unavailable")
+			return
+		}
+		w.WriteHeader(200)
+		return
+	}
+	if path != catalogPath && !strings.HasPrefix(path, statusPath) {
+		failure(w, 404, "not_found")
+		return
+	}
+	key, ok := h.authenticate(r, protocol.Header{Name: "Authorization", Prefix: "Bearer "})
+	if !ok {
+		failure(w, 401, "unauthorized")
+		return
+	}
+	if _, err := h.store.Runtime.Head(ctx, h.store.DB); err != nil {
+		failure(w, 503, "unavailable")
+		return
+	}
+	if path == catalogPath {
+		writeJSON(w, 200, map[string][]string{"models": key.Models})
+		return
+	}
+	id := strings.TrimPrefix(path, statusPath)
+	receipt, err := h.store.Lookup(ctx, key.ID, id)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !slices.Contains(key.Models, receipt.Model) {
+		failure(w, 404, "not_found")
+		return
+	}
+	if err != nil {
+		failure(w, 503, "unavailable")
+		return
+	}
+	writeJSON(w, 200, receipt)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	raw, err := json.Marshal(v, json.Deterministic(true))
+	if err != nil {
+		w.WriteHeader(500)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+func failure(w http.ResponseWriter, status int, code string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code}})
+}
+
+func respondError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, contract.ErrLimit):
+		failure(w, 413, "body_too_large")
+	case errors.Is(err, protocol.ErrInvalid):
+		failure(w, 400, "invalid_request")
+	case errors.Is(err, site.ErrDenied):
+		failure(w, 403, "not_allowed")
+	case errors.Is(err, journal.ErrConflict):
+		failure(w, 409, "idempotency_conflict")
+	case errors.Is(err, journal.ErrReplay):
+		failure(w, 409, "request_already_admitted")
+	case errors.Is(err, ledger.ErrFunds):
+		failure(w, 402, "insufficient_credits")
+	case errors.Is(err, journal.ErrCapacity):
+		failure(w, 429, "capacity_exhausted")
+	case errors.Is(err, journal.ErrNoRoute):
+		failure(w, 503, "no_eligible_target")
+	case errors.Is(err, ledger.ErrBudget):
+		failure(w, 503, "budget_exhausted")
+	default:
+		failure(w, 503, "unavailable")
+	}
+}
