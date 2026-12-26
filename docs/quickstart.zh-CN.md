@@ -1,0 +1,102 @@
+# 从一笔请求开始
+
+[项目介绍](../README.zh-CN.md) · [英文版与 Linux 容器示例](quickstart.md) · [运行说明](operations.md) · [配置包规范](packages.md)
+
+不用外部 API Key 就能跑完这套示例。第一步只要可执行文件和一个 JSON 文件。真正转发请求时需要一个空的 PostgreSQL 17 数据库和本地上游。以下命令使用 Windows PowerShell。
+
+## 下载与离线预演
+
+从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+
+```powershell
+$file = 'legato-v0.1.0-windows-amd64.zip'
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+$line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
+if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
+Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
+Set-Location .\legato-trial\legato-v0.1.0-windows-amd64
+.\legato.exe version
+.\legato.exe preview -file .\examples\preview.json
+```
+
+预演会优先选择 `a`。只有拿到明确未执行的拒绝回执，才允许选择 `b`。复制一份示例，把 `facts.tools` 改成 `true` 再试，结果会变成最多一次。整个过程无需连接数据库或上游。
+
+## 启动模拟上游和网关
+
+准备一个独立的空数据库。数据库用户需要建表和创建 `legato` 模式的权限。请在本地设置连接串，避免把密码写进配置包或命令历史。下面用交互方式读取连接串，格式示例为 `postgresql://USER:PASSWORD@127.0.0.1:5432/legato?sslmode=disable`。关闭数据库 TLS 仅用于本机隔离演示。
+
+```powershell
+$dsn = Read-Host 'PostgreSQL 连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_ONE = .\legato.exe keygen
+$env:LEGATO_KEY_TWO = .\legato.exe keygen
+$env:LEGATO_KEY_BRIDGE = .\legato.exe keygen
+$env:LEGATO_UPSTREAM_ALPHA = .\legato.exe keygen
+$env:LEGATO_UPSTREAM_BETA = .\legato.exe keygen
+.\legato.exe check -config .\examples\fixture.json
+$peer = Start-Process -FilePath .\tools\legato-simulator.exe -WindowStyle Hidden -PassThru
+$gateway = Start-Process -FilePath .\legato.exe -ArgumentList 'serve','-config','examples/fixture.json' -WindowStyle Hidden -PassThru
+```
+
+首次启动会初始化数据库并批准这套配置。继续使用同一个 PowerShell 窗口。重启需要相同的密钥，重新生成密钥属于配置变更，需要重新批准。用 `Invoke-RestMethod http://127.0.0.1:8080/readyz` 检查服务，成功时返回空正文。
+
+## 观察拒绝换路和重复请求
+
+```powershell
+$api = 'http://127.0.0.1:8080'
+$headers = @{Authorization = "Bearer $env:LEGATO_KEY_ONE"; 'Idempotency-Key' = 'sample-1'}
+$body = '{"model":"sample","messages":[{"role":"user","content":"decline"}],"max_tokens":4}'
+$response = Invoke-WebRequest -UseBasicParsing -Uri "$api/v1/chat/completions" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+$id = [string]$response.Headers['X-Legato-Request-Id']
+$response.Content
+Invoke-RestMethod http://127.0.0.1:59187/receipts
+Invoke-RestMethod "$api/_legato/requests/$id" -Headers $headers
+.\legato.exe trace -id $id
+.\legato.exe balance -key one
+```
+
+全新数据库里，模拟上游收到 2 次请求，实际受理 1 次。钱包起始 100，冻结 10，写出后扣 8、释放 2，最后可用 92、冻结 0。结算在后台完成，若状态仍为 `open`，可稍后再查一次。
+
+重复执行上面的 POST 会得到 HTTP 409，回到同一请求号。PowerShell 会将 409 显示为异常。再次查看 `/receipts`，上游计数应保持不变。网关不保存完整回答，不会为了重放回答再调一次模型。
+
+## 只为一把 Key 关闭重试
+
+```powershell
+$config = '.\examples\fixture.json'
+.\legato.exe replay -config $config -id $id -policy once
+$rev = (.\legato.exe head -config $config | ConvertFrom-Json).revision
+.\legato.exe bind -config $config -expect $rev -key one -policy once
+$headers['Idempotency-Key'] = 'sample-2'
+try {
+  Invoke-WebRequest -UseBasicParsing -Uri "$api/v1/chat/completions" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+} catch {
+  if ([int]$_.Exception.Response.StatusCode -ne 502) { throw }
+}
+$rev = (.\legato.exe head -config $config | ConvertFrom-Json).revision
+.\legato.exe bind -config $config -expect $rev -key one -policy session
+.\legato.exe export -key one | Set-Content -Encoding utf8 .\movements.csv
+```
+
+第一次 `bind` 后，新的 `sample-2` 请求会在首个上游拒绝时停止，返回 502。另一把 Key 的行为不变。第二次 `bind` 恢复原策略，版本号继续递增。演示结束后可用 `Stop-Process -Id $gateway.Id,$peer.Id` 停掉这两个临时进程。
+
+## 接本地真实模型
+
+另用一个独立空库，指向已获授权、支持相应文本协议的本地推理服务。[local.json](../examples/local.json) 使用 `127.0.0.1:59188` 和上游模型别名 `local-demo`。例如，已有本地模型时可运行 `llama-server -m 模型文件路径 --host 127.0.0.1 --port 59188 -a local-demo`。权重和推理服务需要自行准备。
+
+```powershell
+$dsn = Read-Host '另一个空库的连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+$localGateway = Start-Process -FilePath .\legato.exe -ArgumentList 'serve','-config','examples/local.json' -WindowStyle Hidden -PassThru
+```
+
+确认 `/readyz` 正常后执行以下命令。
+
+```powershell
+$headers = @{Authorization = "Bearer $env:LEGATO_KEY_LOCAL"}
+$body = '{"model":"text","input":"Say hello.","max_output_tokens":32}'
+Invoke-RestMethod 'http://127.0.0.1:8080/v1/responses' -Method Post -ContentType 'application/json' -Headers $headers -Body $body
+Stop-Process -Id $localGateway.Id
+```
+
+预置包只覆盖两类文本请求的受限子集。`/v1/chat/completions` 使用公开模型名 `chat`，`/v1/responses` 使用 `text`，两者均可设置 `stream: true`。上游返回的模型名、完成信号和计量字段需要与包声明一致。若缺失或冲突，请先查回执，复核连接后再批准新版本。详见[支持范围和验证方法](verification.md)。

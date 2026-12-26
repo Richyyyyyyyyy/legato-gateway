@@ -1,0 +1,108 @@
+# Operating a single site
+
+[Quick start](quickstart.md) · [Package and policy reference](packages.md) · [Verification](verification.md)
+
+Run one PostgreSQL database per site. All replicas share the same writer, approved local files and secret values. Keep the database and API listener on trusted networks. Use a TLS terminator and admission limits before exposing an HTTP listener. This version has no hosted control plane, remote administrator login, customer payment system or paid delegation adapter.
+
+## Start and inspect
+
+`legato serve -config site.json` listens on `127.0.0.1:8080` by default. `-listen` overrides that address. The container command binds `:8080` so choose the host port mapping explicitly. An empty start with no `-config` exposes health checks, claims no inference route and contacts no upstream. Use `legato apply` with the current revision to approve a populated site, then restart with the populated file.
+
+`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
+
+| Command or endpoint | Access and behavior |
+| --- | --- |
+| `legato version` and `legato keygen` | No database access. The second command prints a fresh secret. Store it in an operator-managed secret store. |
+| `legato pack`, `legato preview` | Offline, no credential lookup. See the [package guide](packages.md). |
+| `legato check -config FILE` | Compile pinned local archives, bindings and policies. Resolve local credential references. No connection to a database or upstream. |
+| `legato head -config FILE` | Print the approved site, revision, resource generation, fingerprint and policy bindings. |
+| `legato trace -id ID` | Read the logical request, candidate exclusions, selected rule, attempts, evidence, delivery and settlement. |
+| `legato replay -id ID -config FILE -policy POLICY` | Apply another compiled policy to the original frozen decision inputs. It reports a prediction and never invokes a model. |
+| `legato balance -key ID`, `legato export -key ID` | Read one standalone wallet or stream its movements as CSV under a read-only snapshot. |
+| `GET /livez` | HTTP process is responsive. |
+| `GET /readyz` | Database is reachable and the local release is current. Readiness does not certify model availability or spendable budget. |
+| `GET /_legato/models` | With a bearer key, list its configured public model grants. |
+| `GET /_legato/requests/ID` | With the same bearer key, return the caller's receipt. Another key sees HTTP 404. No prompts, answers, costs of procurement or other keys' history are returned. |
+
+The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
+
+## Configure the site
+
+Use [the synthetic example](../examples/fixture.json) or [the local inference example](../examples/local.json) as a starting point. Keep the actual site file outside the repository. JSON names are case-sensitive. Unknown fields and duplicate members are rejected.
+
+| Site field | Contract |
+| --- | --- |
+| `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
+| `archives` | Up to 64 relative archive files with mandatory SHA-256 pins. See offline approval below. |
+| `models` | Up to 256 public model IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. Explicit binding asserts compatibility. Similar names do not imply equivalence. |
+| `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
+| `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
+| `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
+| `procurement_limit` | Site-wide cumulative limit in test credits, default zero. Reapplying a site does not reset confirmed costs or unknown obligations. |
+| `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
+| `hold_seconds` | Default 600. Must exceed the request timeout by at least 5 seconds, at most 86,400. An unresolved standalone hold is released at expiry. |
+| `pending_limit` | Maximum open receipts, including unresolved holds. Default 1,024, range 1 to 100,000. New admissions stop at the limit. Recovery retains its own database pool. |
+| `valid_until` | Optional RFC 3339 UTC timestamp. Expired grants stop new admissions and sends. Renew by approving a new file. Keep clocks synchronized. |
+
+### Identities and secrets
+
+- A standalone key owns one test wallet. `opening_credits` initializes it once. Editing the opening value is rejected. `max_charge` limits each logical request. Both default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
+- A delegated key authenticates a registered test service. It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
+- Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.
+- Concurrency limits apply per key and per target across replicas and range from 1 to 1,024. Each process also rejects work above 64 simultaneous HTTP handlers. There is no unbounded waiting queue.
+
+### Egress and cost
+
+A public origin is an exact HTTPS scheme, host and optional port. No credentials, paths, trailing slash or query are accepted. Local HTTP requires a `local_ip` pin to one loopback or private address. When an origin uses a name and a local pin, Legato dials that address and keeps the original name for Host and TLS verification. No process proxy variables or redirects are used. Enforce network restrictions at the deployment boundary as well.
+
+Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage the target is suspended and automatic retail capture is blocked.
+
+The retail reservation equals the model's input ceiling times its higher input rate plus the requested output limit times its output rate. Each attempt claims the analogous procurement amount or its approved decline fee, whichever is larger. Trusted usage settles the operator commitment independently of client delivery. Missing usage and unknown execution retain unconfirmed procurement risk. An operator can inspect these records in `trace`. This version has no automatic adjustment from supplier invoices.
+
+### Offline approval
+
+Every lock has `file` and `sha256`. For publisher authentication, set both `publisher_key` (32-byte Ed25519 public key in hexadecimal) and `signature` (64-byte Ed25519 signature over the exact archive file, in hexadecimal). Supply the trusted public key independently. A local digest pin alone only establishes that the reviewed bytes match. Trust, rates and retry approvals stay local.
+
+Review terminations, metering units, refusal evidence, permission changes, mappings, endpoint paths and contract ceilings before changing the pins. Rebuild the affected fixtures and compare decisions, delivery outcomes and both sets of charges. Remove a revoked artifact from the trusted site and keep its digest out of future approved sets. Rotate the publisher key and signature in a new lock when needed. No cloud registry, automatic update channel or online revocation service participates.
+
+## Publish and roll back
+
+Bootstrap a new site with `legato apply -config site.json -expect 0`. For subsequent changes read `legato head -config site.json` against the current file, stage the replacement files on all replicas and supply that revision to `apply`. One writer wins. A stale revision cannot overwrite another publication. A full apply starts a new resource generation, resets individual bindings to the file's defaults and permits reviewed targets again. It also fences old unclaimed sends. Drain before changing resources. Restart with the matching approved file. A mismatched replica fails readiness and refuses admission.
+
+For a policy-only change, use `legato bind -config site.json -expect REV -key ID -policy POLICY`. This publishes one binding atomically without a restart. Existing requests and compatible session affinity keep their original generation. Bind the earlier policy again against the latest revision to undo the change. Reverting resources requires a new explicit approval of trusted files. Neither form of rollback reopens an old request or refunds credits.
+
+Store the latest trusted revision separately from the database. Set `LEGATO_MIN_REVISION` to that positive integer before starting replicas or approving changes after a restore. A database below this floor cannot issue new grants or increment itself back into use. The default unset floor offers no protection against a stale backup. Advance the external record after each approval, especially a revocation. A lost or untrusted watermark requires offline review. The operator controls this input. It is not a distributed consensus service.
+
+## Failure handling
+
+Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and route. The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
+
+A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
+
+| Observation | Action |
+| --- | --- |
+| HTTP 400, 401, 403, 404 or 413 | Check route, one credential header, field names, capability grants and body limits. |
+| HTTP 402 | Review available test credits and the requested bound. |
+| HTTP 409 | Read the supplied receipt location when present. Do not switch to a fresh key to bypass uncertainty. |
+| HTTP 429 or 503 | Check active capacity, outstanding receipts, approved revision, target suspensions and operator budget. |
+| HTTP 502, interrupted stream or missing terminal | Read the request ID. Stop the client from automatically replaying an uncertain call. A partial stream may end with an error event. |
+| `pending` delivery | No charge is authorized until delivery evidence is recorded. A lost writer is marked unknown during recovery. |
+| `unknown`, `interrupted` or unverified usage | Check the operator's attempt evidence. Unresolved retail holds expire. Unconfirmed procurement obligations remain outstanding. |
+| Target suspended | Fix the contract or upstream, verify synthetic samples and explicitly approve the new generation. Automatic retry cannot repair semantic drift. |
+
+A successful write records the local writer's result. It cannot prove the client consumed the data. Proxies should disable automatic POST retries and response buffering. A client retry must preserve the same idempotency key.
+
+## Backup and exit
+
+Preserve database records, reviewed package bytes, configuration, credential references and the independent trusted watermark. Keep actual secrets in a separate protected system. The following example uses standard PostgreSQL client environment variables and a newly created target database. Choose a unique restore name.
+
+```sh
+pg_dump --format=custom --schema=legato --no-owner --no-acl --file=legato.dump
+createdb legato_restore
+pg_restore --dbname=legato_restore --single-transaction --exit-on-error --no-owner --no-acl legato.dump
+psql -d postgres -c 'ALTER DATABASE legato_restore SET default_transaction_read_only=on'
+```
+
+Point `LEGATO_DATABASE_URL` at the read-only copy. Compare scoped `balance` and `export` results, pending requests, active revision, aggregate commitments and sample `trace` results. A dump contains operational metadata. Protect it as sensitive data. Do not serve from a restored copy until reconciling its watermark, outstanding obligations, external effects and the old writer. No automatic failover or cross-region guarantee is provided.
+
+The host persists request digests, opaque references, decisions and receipts. It does not persist raw inference bodies or answers. Session hints expire. Request, financial and publication history is retained until an operator defines and implements an appropriate retention and dispute policy. Do not enable real customer funds with this release.

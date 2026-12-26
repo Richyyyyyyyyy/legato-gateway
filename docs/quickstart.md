@@ -1,0 +1,132 @@
+# First request
+
+[Overview](../README.md) · [中文快速开始](quickstart.zh-CN.md) · [Operator guide](operations.md) · [Package guide](packages.md)
+
+The smallest trial takes one executable and a JSON file. To serve requests, add an empty PostgreSQL 17 database and either the supplied synthetic peer or a local inference server. No account, external inference service or commercial component is required.
+
+## Get the executable
+
+Download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf legato-v0.1.0-linux-amd64.tar.gz
+cd legato-v0.1.0-linux-amd64
+./legato version
+./legato preview -file examples/preview.json
+```
+
+The prediction chooses `a` with `b` available only after a verified refusal. Change `facts.tools` to `true` in a copy of the file. The prediction now stops after one attempt. Preview has no database or credential dependency.
+
+A source checkout with Go 1.27.5 can produce the two executables with `go build -o legato ./cmd/legato` and `go build -o tools/legato-simulator ./engineering/cmd/simulator`.
+
+## Run the synthetic example
+
+Use Bash with `curl` and `jq`. Set `LEGATO_DATABASE_URL` to a database reserved for this trial. Its user needs permission to create the `legato` schema. If PostgreSQL is already available, skip the following optional Docker block.
+
+```sh
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker run -d --name legato-trial-pg -e POSTGRES_PASSWORD -e POSTGRES_DB=legato \
+  -p 127.0.0.1:55432:5432 postgres:17.10-bookworm
+until docker exec legato-trial-pg pg_isready -U postgres -d legato >/dev/null; do sleep 1; done
+export LEGATO_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:55432/legato?sslmode=disable"
+```
+
+Keep the following environment in one terminal. A fresh start generates new keys. Retain them securely for a later restart of this same site. Replacing a secret requires a new approval.
+
+```sh
+for name in KEY_ONE KEY_TWO KEY_BRIDGE UPSTREAM_ALPHA UPSTREAM_BETA; do
+  export "LEGATO_$name=$(./legato keygen)"
+done
+./legato check -config examples/fixture.json
+./tools/legato-simulator &
+peer=$!
+./legato serve -config examples/fixture.json &
+gateway=$!
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+```
+
+The example grants two personal keys and one synthetic service identity. The first personal key starts with 100 test credits. The peer only listens on loopback. Send the word `decline` to make the first connector explicitly refuse before execution.
+
+```sh
+api=http://127.0.0.1:8080
+body='{"model":"sample","messages":[{"role":"user","content":"decline"}],"max_tokens":4}'
+headers=$(mktemp)
+ask() {
+  curl -sS -D "$headers" -H "Authorization: Bearer $LEGATO_KEY_ONE" \
+    -H "Idempotency-Key: $1" -H 'Content-Type: application/json' \
+    -d "$body" "$api/v1/chat/completions"
+}
+ask sample-1
+id=$(awk 'tolower($1)=="x-legato-request-id:" {print $2}' "$headers" | tr -d '\r')
+curl -fsS http://127.0.0.1:59187/receipts
+curl -fsS -H "Authorization: Bearer $LEGATO_KEY_ONE" "$api/_legato/requests/$id"
+./legato trace -id "$id"
+./legato balance -key one
+```
+
+On a fresh database the peer reports two receipts and one acceptance. The request reserves 10 test credits and captures 8 after the terminal bytes are written. The remaining balance is 92, with zero held. Settlement is asynchronous. A receipt can briefly be `open`. Run `ask sample-1` again to get HTTP 409 with the same request ID. The peer counters stay unchanged. No response body is retained for replay.
+
+## Preview, bind and roll back
+
+```sh
+./legato replay -config examples/fixture.json -id "$id" -policy once
+revision() { ./legato head -config examples/fixture.json | jq -r .revision; }
+./legato bind -config examples/fixture.json -expect "$(revision)" -key one -policy once
+ask sample-2
+./legato bind -config examples/fixture.json -expect "$(revision)" -key one -policy session
+./legato export -key one > movements.csv
+```
+
+The preview has no side effects. The fresh request `sample-2` now stops at the first refusal with HTTP 502 and no retail capture. Key `two` retains its original behavior. Rollback creates another revision. Existing requests keep their original decision.
+
+For a successful stream, use a new intent.
+
+```sh
+curl -N -H "Authorization: Bearer $LEGATO_KEY_ONE" -H 'Content-Type: application/json' \
+  -d '{"model":"sample","messages":[{"role":"user","content":"ok"}],"max_tokens":4,"stream":true}' \
+  "$api/v1/chat/completions"
+kill "$gateway" "$peer"
+```
+
+If you used the optional trial database, `docker stop legato-trial-pg` stops it and preserves the container. Keep your database and key material out of source control.
+
+## Connect a local inference server
+
+Use a **separate empty database** for [local.json](../examples/local.json). This example expects a compatible local server listening on `127.0.0.1:59188` with model alias `local-demo`. The connector does not contact a public endpoint or supply a remote credential. Start a local model you have permission to use. An example server invocation is `llama-server -m /path/to/model.gguf --host 127.0.0.1 --port 59188 -a local-demo`.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato serve -config examples/local.json &
+gateway=$!
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+curl -fsS -H "Authorization: Bearer $LEGATO_KEY_LOCAL" -H 'Content-Type: application/json' \
+  -d '{"model":"chat","messages":[{"role":"user","content":"Say hello."}],"max_tokens":32}' \
+  http://127.0.0.1:8080/v1/chat/completions
+curl -N -H "Authorization: Bearer $LEGATO_KEY_LOCAL" -H 'Content-Type: application/json' \
+  -d '{"model":"text","input":"Say hello.","max_output_tokens":32,"stream":true}' \
+  http://127.0.0.1:8080/v1/responses
+kill "$gateway"
+```
+
+The included profiles support a restricted text subset. They require the declared terminal signals, native model alias, usage totals and cached-token details. A different server may need its own [package](packages.md). If those fields disappear, inspect the receipt before approving the target again. A missing measurement is never silently priced at zero.
+
+## Use the container
+
+Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
+
+```sh
+docker load -i legato-v0.1.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.1.0-amd64 version
+```
+
+On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
+
+```sh
+docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
+  --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
+  legato-gateway:v0.1.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+```
+
+The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.

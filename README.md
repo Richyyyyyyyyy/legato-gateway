@@ -1,37 +1,44 @@
 # Legato Gateway
 
-**A programmable AI gateway for teams that need to explain and change how model requests are routed.**
+**Route a model request, see why it switched or stopped, and change the next decision without rebuilding the gateway.**
 
-[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.zh-CN.md) · [Quick start](docs/quickstart.md) · [Packages](docs/packages.md) · [Operations](docs/operations.md) · [Architecture](docs/architecture.md) · [Verification](docs/verification.md)
 
-> **Design stage.** This repository contains the project design and acceptance criteria. There is no runnable gateway, published image, or stable API yet.
+Legato is a small, self-hosted Go service with PostgreSQL. The first release supports restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-## One conversation, two very different failures
+**v0.1.0 is for standalone evaluation with test credits.** Production payments, live delegation from another gateway and transparent compatibility with every model API are outside this release.
 
-A coding assistant has a warm session with provider A. Its owner allows one fallback to provider B, provided the model and processing region stay the same.
+## See a decision in 30 seconds
 
-| What the gateway knows | What the policy may do |
+Extract a [release archive](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest) and run this command from its directory. No server, key or database is needed.
+
+```sh
+./legato preview -file examples/preview.json
+```
+
+The sample selects `a` because it has the session. It can switch once to `b` in a different failure domain. The cheaper `c` is outside the authorized region. Change `facts.tools` to `true` to see a one-attempt rule. The [quick start](docs/quickstart.md) exercises the same rules against a synthetic upstream and a real local inference server.
+
+## When is a second call allowed?
+
+| What the gateway knows | Result |
 | --- | --- |
-| A explicitly declined the request before execution | Try B if the request is replayable and the remaining limits permit it. |
-| A may have accepted the request, but the connection dropped | Stop and reconcile. A second paid call could duplicate the first. |
-| The client has already received part of a tool call | End the stream explicitly. Never splice in output from B. |
+| A sent the exact approved pre-execution refusal | B may be tried if the frozen policy, grants, time and remaining budget permit it. |
+| A may have accepted the request before the connection dropped | Record an unknown outcome. Do not resend. |
+| The client has received part of a tool call | Interrupt the stream. Never splice in output from B. |
+| Generation finished but the gateway crashed while writing the final bytes | Preserve the usage evidence and reconcile the original receipt. |
 
-Legato aims to make that behavior visible before a change goes live. An operator should be able to compare two policy versions on the same recorded facts, see which decision changed, and roll back without rebuilding the gateway.
+## What changes independently?
 
-## What can change independently?
+- **Packages** describe field mappings, event boundaries, usage units and explicit refusal evidence. Share one protocol across multiple connectors.
+- **Policies** combine ordered conditions, session preferences, priority, operator cost ceilings and retry limits. Preview synthetic inputs or replay the recorded decision without making another upstream call.
+- **Bindings** apply an approved policy to one key. A conditional update protects concurrent edits. Roll back by publishing another revision.
 
-- **Provider packages** describe protocol mappings, capability limits, error semantics and usage units.
-- **Routing policies** combine conditions, session preferences and fallback rules within an approved set of providers.
-- **Bindings** select which policy applies to a tenant, group or API key. Credentials stay local to the operator.
+The host owns authorization, bounded egress, send permits, delivery evidence and settlement. Model keys cannot administer the service. Inspect one request with `legato trace -id ID` or export a test wallet with `legato export -key ID`.
 
-The runtime owns authorization, resource limits, permission to send a request, and the records needed to reconcile usage. The same rules apply whether a policy comes from a text editor or a visual editor.
+## Build and contribute
 
-## First milestone
-
-Run a single request through a simulated provider, then submit it again with the same idempotency key through two gateway replicas. The evidence should show which attempts reached the provider, which were accepted, and what was charged. A second package author should be able to add a compatible provider without touching the gateway binary.
-
-See the [first milestone and failure cases](docs/roadmap.md) for the proposed checks.
+Use Go 1.27.5 and PostgreSQL 17. Build the bare host with `go build -o legato ./cmd/legato`. See [Contributing](CONTRIBUTING.md) for the reusable test suite and [Roadmap](docs/roadmap.md) for acceptance criteria and remaining work.
 
 ## License
 
-Legato Gateway is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).

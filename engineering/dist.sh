@@ -20,8 +20,9 @@ package() {
     -ldflags="-s -w -buildid= -X main.version=$version" -o "$dir/legato$ext" ./cmd/legato
   GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false \
     -ldflags="-s -w -buildid=" -o "$dir/tools/legato-simulator$ext" ./engineering/cmd/simulator
-  cp LICENSE VERSION README.md README.zh-CN.md CONTRIBUTING.md "$dir/"
-  cp -R examples docs "$dir/"
+  # Ship the corresponding tracked source, license and linked docs alongside
+  # each binary. Never package untracked site files from the checkout.
+  git archive "$revision" | tar -C "$dir" -xf -
   printf '%s\n' "$revision" > "$dir/REVISION"
   find "$dir" -exec touch -d "@$epoch" {} +
   if [[ "$os" == windows ]]; then

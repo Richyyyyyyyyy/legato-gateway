@@ -2,7 +2,14 @@
 
 [Project overview](../README.md) · [Architecture](architecture.md)
 
-All milestones below are proposals. A passing design review is not evidence that an implementation works.
+The [verification record](verification.md) separates automated checks, controlled local experiments and unverified production capabilities. These milestones are acceptance criteria. A single passing fixture cannot certify the whole plan.
+
+| Milestone | Current evidence |
+| --- | --- |
+| Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
+| Independent change | Package replacement, typed policy composition, preview, replay and per-key rollback have executable fixtures. Independent author usability remains a distinct check. |
+| Existing gateway | Isolated compatibility trials exposed hidden resubmission and metering differences. Paid customer traffic remains out of scope. |
+| Expansion | A local load baseline is available. Multi-region routing, commercial extensions, visual editing and payments remain proposals. |
 
 ## 1. Prove the request path
 

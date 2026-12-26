@@ -1,0 +1,73 @@
+# Verification record
+
+[Quick start](quickstart.md) · [Architecture](architecture.md) · [Roadmap](roadmap.md)
+
+This record covers the first standalone evaluation release. All prompts, identities, balances and faults used in these checks were synthetic. No production customer or paid model traffic was switched.
+
+## What was exercised
+
+| Surface | Evidence | Limit |
+| --- | --- | --- |
+| Bare host | Empty configuration started on PostgreSQL. Unknown POSTs failed without dispatch. The binary dependency check rejects provider SDKs and test peers. | Package authors must still review data semantics. |
+| Local inference | A CPU-only local inference server with a small quantized model served both example text routes. Ordinary JSON and SSE produced the requested text and verified usage. Each same-key replay returned HTTP 409 and the original ID. | The tested scope covers two specific text profiles. Other SDKs and options require their own checks. |
+| Two instances | Sixteen HTTP submissions with one scoped key produced one logical request. Alpha declined, Beta accepted. There were two peer receipts, one execution and one capture. | Independent handlers and database pools shared a single local PostgreSQL writer. |
+| Output safety | A witness queried PostgreSQL from another connection during the success write. Both JSON and SSE already had terminal and usage evidence with delivery pending. Interrupted tool output never switched providers. | Local writes do not prove remote consumption. |
+| Settlement | Starting at 100 credits, reserve 10, capture 8 and release 2. The final wallet had 92 available and zero held. Two competing procurement commitments of 8 against 10 allowed one. | Integer test credits only. No production invoice integration. |
+| Authorization | Tests exercised a key-specific rebind, stale publication, resource revocation, cross-key denial, isolated service identities and a delayed session write. Delegation created zero retail entries. | Service-key trials do not qualify an existing gateway for paid use. |
+| Data portability | A database dump of the crash trial was restored to a fresh database and opened read-only. All 14 table snapshots matched. The original receipt and wallet were readable. Twelve exported movement rows summed to 8 spent and zero held. | No cross-region recovery or zero-loss guarantee. |
+| Packaging | Linux CI builds the host in a non-root image, runs with a read-only filesystem and uses a loopback simulator. Release assembly compares each Linux binary with its counterpart in the image. | Only the Linux amd64 image runs in this CI smoke test. |
+
+## Reproduce the automated checks
+
+Use [the contributor instructions](../CONTRIBUTING.md#local-checks) for the disposable database setup. The test database login must have `CREATEDB`. Confirm the verbose test output contains no skipped database fixtures.
+
+```sh
+go test -count=1 -v ./engineering ./internal/protocol ./internal/site
+go test -race -count=1 -v ./internal/ledger ./internal/journal ./internal/gateway
+go test -run '^$' -bench . -benchmem ./internal/policy ./internal/protocol
+go test ./internal/protocol -fuzz '^FuzzParse$' -fuzztime 20s
+go test ./internal/meter -fuzz '^FuzzBound$' -fuzztime 12s
+```
+
+The [synthetic peer](../engineering/fixture/peer.go) uses the first message's content to select a fault. Use the [fixture site](../examples/fixture.json), fresh idempotency keys and `max_tokens` set to 4. A failed semantic check can suspend a target. Reset the isolated site between independent drift cases.
+
+| Content | Expected result |
+| --- | --- |
+| `ok` | Ordinary JSON or a complete stream. Input 5 includes 1 cache read, plus 4 output. |
+| `decline` | Alpha refuses before execution. An ordinary request under `session` can use Beta. A tool request or `once` stops after Alpha. |
+| `unknown` | Unverified service error. Stop with no successor. |
+| `partial-tool`, streaming | One incomplete tool call, then interruption. No success marker. |
+| `truncated`, streaming | An early finish signal without the required end marker. The host withholds success. |
+| `missing` or `conflict` | Preserve untrusted metering state. Block automatic retail capture and suspend the target. |
+
+## Process interruption drill
+
+Two separate gateway processes used the same executable, local site and database in succession. The original process was forcibly stopped at six boundaries. Test-only delays in the disposable database held transitions open. The successor tried the same idempotency key and ran the recovery worker. All six repeats returned HTTP 409. No recovery made another upstream call.
+
+| Last observable boundary | Peer received | Durable result after recovery |
+| --- | --- | --- |
+| Permit transaction uncommitted | 0 | Canceled, released |
+| Send committed, peer received | 1 | Unknown, released on expiry |
+| First content written | 1 | Interrupted, released on expiry |
+| Terminal transaction uncommitted | 1 | Interrupted, no success marker, released on expiry |
+| Terminal committed, delivery transaction uncommitted | 1 | Delivery unknown, released on expiry |
+| Delivery committed, settlement uncommitted | 1 | Written, captured once |
+
+The six-case wallet moved from 500 available to 492 available, zero held and 8 spent. Two confirmed attempts accounted for 26 procurement units in total. Three unresolved procurement obligations remained pending. The [journal tests](../internal/journal/journal_test.go) separately force recovery deadlines without terminating a process.
+
+## Local load baseline
+
+These measurements are diagnostic samples from development on a Windows x64 workstation with an Intel Core i5-12600KF, 32 GiB RAM and PostgreSQL 17.10. The synthetic upstream waited 100 ms. The gateway had four Go execution threads per process. All cases used a single local host and a shared test key. Results include loopback HTTP and database contention.
+
+- A 180-pair alternating direct and proxied SSE run used an 8 KiB text payload. The P95 of paired first-output differences was 10.06 ms in the initial trial. This was measured before further changes to the admission transaction.
+- A second trial with a Go load client sent 1,600 requests per configuration at 64 concurrent clients. All completed. One replica delivered approximately 399 requests per second and two delivered 306. This workload did not show a throughput gain from adding a second process. Shared admission locks remained a bottleneck.
+- At 120 clients against two processes, 2,281 of 2,400 completed and 119 received HTTP 503. Returning to eight clients completed 160 of 160. The run ended with zero open receipts and 9,515 recorded captures matching 9,515 accepted synthetic calls.
+- A 90-second stream completed. A canceled client and a non-reading client each interrupted one upstream call, in about 0.08 and 10 seconds respectively. A subsequent ordinary call succeeded. A 1 MiB input passed. Declared 16 and 64 MiB inputs were rejected with HTTP 413.
+
+These are closed-loop local measurements, with different clients for the paired and concurrency runs. They do not establish an internet-facing throughput target, production latency or linear scaling.
+
+## Remaining gates
+
+The project supplies two synthetic connectors and policy composition fixtures. Automated replacement tests cannot establish that an unfamiliar external author can complete the same task without help. Independently authored packages, unrelated operators and production migrations need separate evidence.
+
+In an isolated experiment two legacy ingress builds both submitted a second request after removing a rejected output limit. Conflicting usage sources produced different accounting. Keeping only one upstream account did not preserve an end-to-end idempotency guarantee. A real delegation adapter must durably claim the intent, control every send, propagate cancellation, verify exact usage and reconcile the original retail record before any customer traffic is considered.

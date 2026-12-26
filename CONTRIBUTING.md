@@ -1,19 +1,33 @@
 # Contributing to Legato Gateway
 
-[English overview](README.md) · [中文介绍](README.zh-CN.md)
+[Overview](README.md) · [中文介绍](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Acceptance plan](docs/roadmap.md)
 
-The project is in design review. Feedback on the [architecture](docs/architecture.md) and [acceptance plan](docs/roadmap.md) is welcome in GitHub Issues. Please hold off on submitting code or provider packages during this stage.
+Contributions are licensed under [AGPL-3.0-only](LICENSE). Submit only material you have the right to license under these terms. Keep security reports private. Use synthetic examples. Never commit credentials, real site configurations, customer data, internal discussions or production traces.
 
-Contributions to this repository are licensed under the same [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). Only submit material you have the right to license under these terms.
+## Start with a failing example
 
-## Describe a routing problem
+Describe the observed decision, available evidence and expected behavior. Locate the owner in the [module map](docs/architecture.md#module-map). A count marked cumulative instead of incremental belongs in its package. A broken cumulative counter belongs in the meter with cross-package tests. When a unit is missing from the contract, propose a versioned capability change before interpreting it as an existing unit.
 
-A useful discussion starts with a concrete decision. Include the constraints, what the gateway could observe, what it should do, and the smallest example that distinguishes your proposed behavior from the current design.
+Keep ordinary provider changes outside the host. Use the [package guide](docs/packages.md) to author offline JSON. Repack changed declarations, inspect the semantic diff, and test them against the unchanged binary. Changing a path, terminal marker, usage interpretation or retry authorization requires a new version and explicit local approval.
 
-Use fictional providers and synthetic examples. Never include API keys, account identifiers, private endpoints, real prompts, customer records or raw production logs. Keep sensitive security issues out of public reports.
+## Local checks
 
-## Review a change
+Use Go 1.27.5, PostgreSQL 17 and a C compiler for the race detector. Set `LEGATO_TEST_DATABASE_URL` to a separate PostgreSQL URL whose database name starts with `test_`. The role must be able to create disposable databases. Each integration fixture creates and drops only its own randomly named database. No production database or external model is required.
 
-Identify which component owns the decision and which checks the host must enforce. Consider the outcome if the client disconnects, the upstream response is ambiguous, or a second worker tries to recover the same operation.
+```sh
+gofmt -w cmd internal engineering
+go mod tidy -diff
+go mod verify
+go vet ./...
+go test -race -count=1 -shuffle=on ./...
+go build ./cmd/legato
+git diff --check
+```
 
-Please flag any change that would require a host rebuild for an ordinary provider update.
+Without the test URL the PostgreSQL cases **skip**. CI supplies it. Run `go test -v ./internal/gateway ./internal/journal ./internal/ledger` to see which integration checks ran. Linux CI pins the linter and secret scanner in [engineering/lint.sh](engineering/lint.sh). [Boundary tests](engineering/boundaries_test.go) check the linked module graph, imports, native protocol literals, SQL write ownership and reproducible package bytes. They complement review of actual semantics.
+
+For changed behavior cover success, failure and a competing or interrupted request where applicable. Financial changes need fixed-unit and concurrency tests. Streaming changes need a terminal write observer. Administrative changes need stale-revision and cross-key tests. Document the inverse operation and what old receipts mean under the new code.
+
+## Releases
+
+The [checks workflow](.github/workflows/checks.yml) runs the database suite, lints and a non-root image smoke test. The [release workflow](.github/workflows/release.yml) assembles archives on `release/**` branches and manual runs. Publication requires a pushed version tag matching [VERSION](VERSION). Build with a clean checkout. Confirm the exact image contains the Linux archive executable and inspect the checksum manifest. Publish only verified capabilities and record omissions in the release notes.

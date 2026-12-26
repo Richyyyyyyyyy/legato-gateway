@@ -1,0 +1,95 @@
+# Author a package or a policy
+
+[Quick start](quickstart.md) · [Operator guide](operations.md) · [Verification](verification.md)
+
+The first contract, `legato/v1`, supports bounded request and response mapping within one protocol. Packages contain no executables, network locations, credentials, scripts, or dependencies fetched at runtime. Start with the [chat protocol](../examples/packages/chat.json) and one of its connectors, [Alpha](../examples/packages/alpha.json) or [Beta](../examples/packages/beta.json).
+
+## Connect another endpoint
+
+1. Copy `examples/packages/beta.json` to a new file. Give it a new `name`, `author`, `version` and `license`. Change `spec.path` and the optional response envelope or credential header. Keep only supported capabilities.
+2. Pack against the original protocol. Choose a new output file. The command refuses to overwrite an existing archive.
+
+```sh
+legato pack -protocol examples/packages/chat.json -connector my-connector.json -out my-connector.legato
+```
+
+3. Give the operator the archive, checksum, original declarations and synthetic input and response samples. The operator reviews the change and pins the full SHA-256 digest alongside the relative file in `archives`. A package cannot approve itself.
+4. Add a target using that connector's name and the correct public model. Locally bind the endpoint and credential reference. Run `legato check -config site.json`, then exercise the new site against synthetic traffic in a separate database before [activating it](operations.md#publish-and-roll-back).
+
+A single archive is one strict UTF-8 JSON document of at most 128 KiB. It carries `format`, `protocol`, `protocol_sha256`, `connector` and `connector_sha256`. Use the CLI to produce the exact serialization. The connector digest includes the protocol digest. Reusing a published name and version with different content is rejected at activation, even if the new file has a valid pin. Updating a protocol also requires updating dependent connector versions.
+
+Two connectors can share one protocol digest. The protocol owns the public POST route. Removing one connector and its targets preserves the other route. Two different protocol digests cannot claim the same route or protocol name in one site. Omit the final unused protocol's models and grants when removing all of its archives.
+
+## Common fields
+
+Each section requires `name`, `author`, `license`, `version` and `spec`. Use ASCII letters or digits for the first character of an identifier and letters, digits, dots, underscores or hyphens thereafter. Identifiers have at most 96 characters. Use three unsigned version components, for example `1.2.0`. Use a license identifier you are entitled to publish.
+
+Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. The HTTP method is always POST.
+
+A field name starts with an ASCII letter or underscore and contains at most 64 letters, digits, underscores or hyphens. A selector is a dot-separated sequence of up to eight field names or a `0` selecting the first array element. No expressions or wildcards are evaluated.
+
+| Section | Field | Meaning |
+| --- | --- | --- |
+| Protocol | `path`, `auth` | Public route and a single credential header. The header name is `Authorization` or starts with `X-Api-`. Its prefix is empty or `Bearer ` with a trailing space. |
+| Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
+| Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
+| Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
+| Connector | `tools`, `streaming` | Booleans, off by default. The protocol must declare matching support. |
+| Connector | `decline` | Optional pre-execution refusal certificate described below. |
+
+### Request
+
+`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. `content_type` is `text` for a nonblank string or `array` for 1 to 1,024 text items. Array protocols must declare `items.actor` and `items.text` as distinct field names and `items.roles` as a finite list of allowed speaker values. Each item contains exactly the declared speaker and string content. Media and file parts are rejected. The host leaves message and tool order intact. Approve only same-protocol targets with compatible payload semantics. There is no tokenizer, tool execution, remote file fetching, continuation migration or nested schema translation.
+
+An omitted output limit uses `default_limit`, a positive integer. The final request always contains this limit and the target's native model. Both are re-read after mapping. Streaming uses a boolean flag. Optional `stream_flag` inserts a single nested true flag declared by `field` and `key`. An incoming override must exactly match it and requires streaming. `tools` must contain 1 to 32 nonempty objects when present. Only grant tool capability to peers that can safely interpret the approved tool definitions.
+
+`options` maps up to 16 additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+
+### Completion and streaming
+
+`response.model` is a top-level field in the completed object. Its value must match `target.native` and is rewritten to the public model. `response.result` must resolve to a non-null value. `response.finish` must resolve to a string in `response.success`. The host accepts one HTTP 200 response with the declared media type. Non-streaming responses are limited to 8 MiB.
+
+Choose exactly one streaming contract, or omit streaming.
+
+| Shape | Evidence required |
+| --- | --- |
+| [Literal end marker](../examples/packages/chat.json) | A JSON `chunk` containing an object, then an allowed finish value, any trailing usage frames, and exactly one forwarded literal `marker`. A finish indicator and the tail are withheld until the terminal transaction commits. |
+| [Named terminal event](../examples/packages/responses.json) | The JSON `event_field` is in the declared `events` list or equals `terminal`. A supplied SSE event name must agree. The terminal object inside `envelope` must satisfy the response contract. |
+
+The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
+
+For interleaved tool arguments a marker stream declares `tools.items`, a selector for an array, plus per-item `index`, `id` and `fragment` selectors. Indices start at zero and may interleave. Each call starts with a unique stable string ID. A later fragment cannot switch it. Arguments must assemble into complete JSON objects within 32 calls and 512 KiB of combined arguments. The client may see partial arguments before a failure. Never execute a partial call.
+
+### Usage
+
+`usage.unit` is `tokens`. `path` selects the usage object. Optional `alternate` selects another representation of the same measurement. If both occur they must agree. Within that object `input` and `output` are required selectors. A declared `cached` or `total` must be present as an integer. A missing count is never interpreted as zero. `cache_included` means input already includes cached reads. For example 100 total input with 80 cached and 2 output becomes 20 ordinary input, 80 cached and 2 output. The downstream protocol payload keeps its original counting convention.
+
+- `cumulative` counts must not decrease. Duplicate totals do not add to the bill. A progress sample alone is insufficient. The last phase must include usage at or after content completion.
+- `delta` requires an `event_id` selector for a stable string ID on each observation. Equal repeats count once. Conflicts or gaps in identity prevent automatic settlement. At most 4,096 distinct IDs are kept per stream.
+
+A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, suspends the affected target for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
+
+### Declines and retries
+
+A switch requires a connector declaration, a local `verified_decline_cost` approval and a policy allowing a second attempt. A declaration such as `{"status":429,"field":"error.code","equals":"not_started"}` requires exactly that status and the complete single-leaf JSON object `{"error":{"code":"not_started"}}`. Status must be 409, 429 or 503. The leaf must be a string. A generic HTTP error, extra evidence, a credential failure, or an uncertain transport result cannot qualify. Only configure this rule when the upstream contract guarantees no prior execution for that receipt.
+
+## Compose a policy
+
+A policy has an `id` and 1 to 8 ordered `rules`. A rule is a named branch, with a unique `id`. The compiler expands the four combinations of streaming and tools at activation. The first matching branch wins. The last branch must be `always`. Unreachable rules, duplicate identifiers and unknown fields fail compilation.
+
+| Field | Accepted values |
+| --- | --- |
+| `when` | `tools`, `text` (no tools), `stream` or `always` |
+| `order` | One to three distinct signals. `affinity` prefers the current session target. `priority` prefers lower integers. `cost` prefers the lower operator commitment ceiling. Final ties use ascending target ID. |
+| `attempts` | 1 or 2 total sends. A delegation always permits at most 1. |
+| `distinct_domain` | Optional boolean for two-attempt rules. A successor must be in another declared failure domain when true. |
+
+A policy cannot add candidates, alter the model, read secrets or override the host's decision to stop. A cost ceiling represents operator risk in test credits. It does not predict cache hits, actual upstream charges or the cheapest retail price.
+
+Run an offline prediction using [this scenario](../examples/preview.json).
+
+```sh
+legato preview -file examples/preview.json
+```
+
+The example selects `a` and permits `b` only on a verified refusal. Set `facts.tools` to `true` and observe a single attempt. Each synthetic candidate needs an ID, domain, priority and explicit cost. A nonempty `excluded` reason removes it from consideration. `legato replay` uses the same decision function with facts recorded during admission. A prediction does not establish how an untried upstream would have responded.
