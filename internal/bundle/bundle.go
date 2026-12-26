@@ -1,3 +1,5 @@
+// AGPL-3.0-only with the additional permission in /PLUGIN-EXCEPTION.md.
+
 // Package bundle verifies offline, data-only protocol and connector pairs.
 // Local approval pins the complete archive. Neither section can name a host,
 // executable, environment variable or file to load.

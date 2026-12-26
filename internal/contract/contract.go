@@ -1,3 +1,5 @@
+// AGPL-3.0-only with the additional permission in /PLUGIN-EXCEPTION.md.
+
 // Package contract provides wire-level identifiers and strict, bounded input.
 // Provider fields and business decisions belong to their respective packages.
 package contract
