@@ -1,0 +1,58 @@
+{
+  "format": "legato/v1",
+  "site": "lab",
+  "procurement_limit": 10000,
+  "timeout_seconds": 12,
+  "hold_seconds": 60,
+  "pending_limit": 128,
+  "archives": [
+    {"file": "packages/alpha.legato", "sha256": "e5ed5c2a449b1cdbcce562b69351fb6b0771c8719a88c3a397befc8e0d5a9143"},
+    {"file": "packages/beta.legato", "sha256": "f09cb2c962fcaa1c902ac9f3050c8a76e9d3f18ba26a0618cd304d60f59ce39b"}
+  ],
+  "models": [
+    {
+      "id": "sample", "protocol": "text.chat", "max_input": 6, "max_output": 256,
+      "retail": {"input": 1, "cached": 0, "output": 1}
+    }
+  ],
+  "targets": [
+    {
+      "id": "a", "model": "sample", "native": "alpha-text", "connector": "fixture.alpha",
+      "region": "lab", "failure_domain": "east", "priority": 1, "concurrency": 16,
+      "endpoint": {"origin": "http://127.0.0.1:59187", "local_ip": "127.0.0.1"},
+      "credential_env": "LEGATO_UPSTREAM_ALPHA",
+      "cost": {"input": 2, "cached": 1, "output": 1}, "verified_decline_cost": 2
+    },
+    {
+      "id": "b", "model": "sample", "native": "beta-text", "connector": "fixture.beta",
+      "region": "lab", "failure_domain": "west", "priority": 2, "concurrency": 16,
+      "endpoint": {"origin": "http://127.0.0.1:59187", "local_ip": "127.0.0.1"},
+      "credential_env": "LEGATO_UPSTREAM_BETA",
+      "cost": {"input": 1, "cached": 0, "output": 1}
+    }
+  ],
+  "policies": [
+    {"id": "once", "rules": [{"id": "stop", "when": "always", "order": ["priority"], "attempts": 1}]},
+    {"id": "economy", "rules": [{"id": "lowest", "when": "always", "order": ["cost"], "attempts": 1}]},
+    {"id": "session", "rules": [
+      {"id": "tools-once", "when": "tools", "order": ["priority"], "attempts": 1},
+      {"id": "prefer-warm", "when": "always", "order": ["affinity", "priority"], "attempts": 2, "distinct_domain": true}
+    ]}
+  ],
+  "keys": [
+    {
+      "id": "one", "mode": "standalone", "secret_env": "LEGATO_KEY_ONE",
+      "policy": "session", "regions": ["lab"], "models": ["sample"], "concurrency": 8,
+      "opening_credits": 100, "max_charge": 100
+    },
+    {
+      "id": "two", "mode": "standalone", "secret_env": "LEGATO_KEY_TWO",
+      "policy": "session", "regions": ["lab"], "models": ["sample"], "concurrency": 8,
+      "opening_credits": 100, "max_charge": 100
+    },
+    {
+      "id": "bridge", "mode": "delegated", "ingress": "service-a", "secret_env": "LEGATO_KEY_BRIDGE",
+      "policy": "session", "regions": ["lab"], "models": ["sample"], "concurrency": 8
+    }
+  ]
+}

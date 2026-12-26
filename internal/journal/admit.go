@@ -1,0 +1,213 @@
+// Package journal owns logical requests, their attempts and delivery evidence.
+// State transitions and the corresponding ledger commands share a transaction.
+// No method in this package performs an upstream call.
+package journal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"time"
+
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	ErrConflict = errors.New("idempotency conflict")
+	ErrReplay   = errors.New("request already admitted")
+	ErrCapacity = errors.New("capacity exhausted")
+	ErrNoRoute  = errors.New("no eligible target")
+	ErrLost     = errors.New("request transition no longer valid")
+)
+
+type Store struct {
+	DB      *database.Pools
+	Runtime *site.Runtime
+}
+
+type Intent struct {
+	Key         site.Key
+	Route       site.Ingress
+	Input       protocol.Input
+	Idempotency string
+	Session     string
+	Digest      string
+}
+
+// Ticket stays inside the coordinator. An attempt number alone never grants
+// permission to send. Transition preconditions are checked in PostgreSQL.
+type Ticket struct {
+	Request  string
+	Attempt  string
+	Version  int
+	Target   string
+	Deadline time.Time
+	Model    site.Model
+	Limit    int64
+}
+
+func newID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func fingerprint(parts ...string) string {
+	b, _ := json.Marshal(parts)
+	return contract.Digest(b)
+}
+
+func (i Intent) identity(siteID string) (scope, meaning string) {
+	identity := i.Idempotency
+	if identity == "" {
+		identity = newID()
+	}
+	if i.Key.Mode == site.Delegated {
+		scope = fingerprint("delegated", siteID, i.Key.Ingress, identity)
+	} else {
+		scope = fingerprint("standalone", siteID, i.Key.ID, i.Route.Path, identity)
+	}
+	meaning = fingerprint(i.Key.ID, i.Route.Path, i.Input.Model, i.Session, i.Digest)
+	return scope, meaning
+}
+
+func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
+	var ticket Ticket
+	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
+		return ticket, site.ErrDenied
+	}
+	m, bound, err := s.Runtime.Quote(i.Key, i.Route, i.Input)
+	if err != nil {
+		return ticket, err
+	}
+	scope, meaning := i.identity(s.Runtime.Site)
+	err = database.Tx(ctx, s.DB.Admission, func(tx pgx.Tx) error {
+		head, err := s.Runtime.Approved(ctx, tx)
+		if err != nil {
+			return err
+		}
+		existing, err := duplicate(ctx, tx, scope, meaning)
+		if err != nil {
+			ticket.Request = existing
+			return err
+		}
+		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
+			return err
+		}
+		selection, err := s.choose(ctx, tx, i, m, head)
+		if err != nil {
+			return err
+		}
+		d, facts, session := selection.decision, selection.facts, selection.affinity
+		ticket = Ticket{Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		var expires time.Time
+		err = tx.QueryRow(ctx, `INSERT INTO requests
+    (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
+     current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
+     now()+$16::interval,now()+$17::interval,now()+$16::interval+interval '5 seconds')
+    RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
+			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold).Scan(&ticket.Deadline, &expires)
+		if err != nil {
+			return err
+		}
+		if i.Key.Mode == site.Standalone {
+			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
+				return err
+			}
+		}
+		if err = s.plan(ctx, tx, ticket, facts, 1); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrCapacity
+		}
+		return err
+	})
+	return ticket, err
+}
+
+type selection struct {
+	affinity session
+	facts    policy.Facts
+	decision policy.Decision
+}
+
+func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, head site.Release) (selection, error) {
+	a, err := affinity(ctx, tx, i, head)
+	if err != nil {
+		return selection{}, err
+	}
+	blocked, err := site.Suspended(ctx, tx, head.Generation)
+	if err != nil {
+		return selection{}, err
+	}
+	facts, err := s.Runtime.Facts(i.Key, m, i.Input, a.target, blocked)
+	if err != nil {
+		return selection{}, err
+	}
+	d, err := s.Runtime.Policies[head.Bindings[i.Key.ID]].Decide(facts)
+	if err != nil {
+		return selection{}, err
+	}
+	if d.First == "" {
+		return selection{}, ErrNoRoute
+	}
+	return selection{a, facts, d}, nil
+}
+
+func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", scope); err != nil {
+		return "", err
+	}
+	var id, previous string
+	err := tx.QueryRow(ctx, "SELECT id,meaning FROM requests WHERE scope=$1", scope).Scan(&id, &previous)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if previous != meaning {
+		return "", ErrConflict
+	}
+	return id, ErrReplay
+}
+
+func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n int) error {
+	for _, c := range f.Candidates {
+		if c.ID == t.Target && c.Excluded == "" {
+			_, err := tx.Exec(ctx, `INSERT INTO attempts (id,request_id,number,target,state,max_cost,rates)
+    VALUES ($1,$2,$3,$4,'planned',$5,$6)`, t.Attempt, t.Request, n, t.Target, c.Cost, s.Runtime.Targets[t.Target].Cost)
+			return err
+		}
+	}
+	return ErrNoRoute
+}
+
+func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id); err != nil {
+		return err
+	}
+	sql := `SELECT count(*) FROM requests WHERE key_id=$1 AND (state IN ('planned','sent') OR delivery='pending')`
+	if kind == "target" {
+		sql = "SELECT count(*) FROM attempts WHERE target=$1 AND state='sent'"
+	}
+	var n int
+	if err := tx.QueryRow(ctx, sql, id).Scan(&n); err != nil {
+		return err
+	}
+	if n >= limit {
+		return ErrCapacity
+	}
+	return nil
+}

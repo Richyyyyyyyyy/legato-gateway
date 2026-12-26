@@ -1,0 +1,42 @@
+{
+  "format": "legato/v1",
+  "site": "example",
+  "procurement_limit": 0,
+  "archives": [
+    {"file": "packages/local-chat.legato", "sha256": "c92464edcaf20f2aa23cf2be7f99b47cc0df37dc61e0d12f2cf3d39287dc9bb7"},
+    {"file": "packages/local-responses.legato", "sha256": "b1b03d4eb465352a4e50752d8f46b5a272c9dda3ddf9186e362c3223e0511abb"}
+  ],
+  "models": [
+    {
+      "id": "chat", "protocol": "text.chat", "max_input": 4096, "max_output": 512,
+      "retail": {"input": 0, "cached": 0, "output": 0}
+    },
+    {
+      "id": "text", "protocol": "text.responses", "max_input": 4096, "max_output": 512,
+      "retail": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-chat", "connector": "local.chat", "model": "chat", "native": "local-demo",
+      "endpoint": {"origin": "http://127.0.0.1:59188", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 0, "cached": 0, "output": 0}
+    },
+    {
+      "id": "local-text", "connector": "local.responses", "model": "text", "native": "local-demo",
+      "endpoint": {"origin": "http://127.0.0.1:59188", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "policies": [
+    {"id": "default", "rules": [{"id": "only", "when": "always", "order": ["priority"], "attempts": 1}]}
+  ],
+  "keys": [
+    {
+      "id": "developer", "secret_env": "LEGATO_KEY_LOCAL", "mode": "standalone",
+      "models": ["chat", "text"], "regions": ["local"], "policy": "default", "concurrency": 2
+    }
+  ]
+}

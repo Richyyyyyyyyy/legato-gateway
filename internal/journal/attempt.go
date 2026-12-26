@@ -1,0 +1,163 @@
+package journal
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
+	"github.com/jackc/pgx/v5"
+)
+
+type active struct {
+	mode       string
+	generation int64
+	number     int
+	maxCost    int64
+	started    bool
+}
+
+// All transitions serialize on the logical request. Delayed work from a
+// predecessor must fail even if it belongs to the same process or destination.
+func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
+	var a active
+	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,r.output_started
+  FROM requests r JOIN attempts a ON a.id=r.current_id
+  WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
+   AND r.state=$5 AND a.state=$5 AND r.settlement='open'
+  FOR UPDATE OF r`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, ErrLost
+	}
+	return a, err
+}
+
+// Permit commits before the single POST. It is never reclaimed on timeout.
+func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
+	return database.Tx(ctx, s.DB.Admission, func(tx pgx.Tx) error {
+		head, err := s.Runtime.Approved(ctx, tx)
+		if err != nil {
+			return err
+		}
+		a, err := lock(ctx, tx, t, "planned")
+		if err != nil {
+			return err
+		}
+		if head.Generation != a.generation {
+			return site.ErrStale
+		}
+		if err = capacity(ctx, tx, "target", t.Target, s.Runtime.Targets[t.Target].Concurrency); err != nil {
+			return err
+		}
+		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE requests SET state='sent',updated_at=clock_timestamp()
+   WHERE id=$1 AND deadline>clock_timestamp() AND NOT output_started
+   AND NOT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=$3)`,
+			t.Request, a.generation, t.Target)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrLost
+		}
+		_, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2 WHERE id=$1`, t.Attempt, bodyDigest)
+		return err
+	})
+}
+
+func (s Store) Cancel(ctx context.Context, t Ticket) error {
+	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
+		if _, err := lock(ctx, tx, t, "planned"); err != nil {
+			return err
+		}
+		return terminate(ctx, tx, t, "canceled", "not_sent", 0)
+	})
+}
+
+func (s Store) Unknown(ctx context.Context, t Ticket, reason string, status int, suspend bool) error {
+	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
+		a, err := lock(ctx, tx, t, "sent")
+		if err != nil {
+			return err
+		}
+		if suspend {
+			if err = site.Suspend(ctx, tx, a.generation, t.Target, reason); err != nil {
+				return err
+			}
+		}
+		return terminate(ctx, tx, t, "unknown", reason, status)
+	})
+}
+
+func terminate(ctx context.Context, tx pgx.Tx, t Ticket, state, reason string, status int) error {
+	_, err := tx.Exec(ctx, `UPDATE attempts SET state=$2,reason=$3,status=nullif($4::int,0),finished_at=clock_timestamp()
+  WHERE id=$1`, t.Attempt, state, reason, status)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE requests SET state=$2,updated_at=clock_timestamp(),
+  delivery=CASE WHEN output_started THEN 'interrupted' ELSE 'none' END,
+  due_at=CASE WHEN $2='unknown' AND mode='standalone' THEN expires_at ELSE now() END
+  WHERE id=$1`, t.Request, state)
+	return err
+}
+
+var ErrUnverified = errors.New("no approved pre-execution rejection")
+
+// Decline requires both operator approval and an exact package match. Closing
+// the old permit and creating its optional successor is one atomic transition.
+func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, allowNext bool) (*Ticket, error) {
+	dep := s.Runtime.Targets[t.Target]
+	if dep.DeclineCost == nil || !dep.Spec.Declined(status, body) {
+		return nil, ErrUnverified
+	}
+	var next *Ticket
+	err := database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
+		a, err := lock(ctx, tx, t, "sent")
+		if err != nil {
+			return err
+		}
+		if a.started {
+			return ErrLost
+		}
+		if err = ledger.ConfirmCost(ctx, tx, t.Attempt, *dep.DeclineCost); err != nil {
+			return err
+		}
+		if err = terminate(ctx, tx, t, "declined", "verified_decline", status); err != nil {
+			return err
+		}
+		if !allowNext || a.mode == site.Delegated || a.number != 1 {
+			return nil
+		}
+		next, err = s.successor(ctx, tx, t)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, error) {
+	var d policy.Decision
+	var facts policy.Facts
+	var valid bool
+	err := tx.QueryRow(ctx, `SELECT decision,facts,deadline>clock_timestamp() FROM requests WHERE id=$1`, t.Request).Scan(&d, &facts, &valid)
+	if err != nil || !valid || d.OnDecline == "" {
+		return nil, err
+	}
+	next := t
+	next.Version++
+	next.Attempt = newID()
+	next.Target = d.OnDecline
+	if err = s.plan(ctx, tx, next, facts, 2); err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE requests SET state='planned',current_id=$2,version=$3,
+  due_at=deadline+interval '5 seconds',updated_at=clock_timestamp() WHERE id=$1`, next.Request, next.Attempt, next.Version)
+	return &next, err
+}
