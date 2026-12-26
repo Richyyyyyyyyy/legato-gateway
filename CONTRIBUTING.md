@@ -2,7 +2,21 @@
 
 [Overview](README.md) · [中文介绍](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Acceptance plan](docs/roadmap.md)
 
-Contributions are licensed under [AGPL-3.0-only](LICENSE). Submit only material you have the right to license under these terms. Keep security reports private. Use synthetic examples. Never commit credentials, real site configurations, customer data, internal discussions or production traces.
+Keep security reports private. Use synthetic examples. Never commit credentials, real site configurations, customer data, internal discussions or production traces.
+
+## Contributor agreement
+
+Before merging any external contribution, including documentation, obtain [CLA 1.0](CLA.md) from every rights holder. **Contributors keep copyright and permit proprietary commercial relicensing and transfer to a future operating company under the CLA.** The public grant includes the [plugin exception](PLUGIN-EXCEPTION.md). Reporting an issue or selling an independent plugin outside this repository requires no CLA.
+
+1. Open a PR. Identify co-authors by account and list third-party sources, licenses and affected paths. Use an email linked to your GitHub account for commits. Obtain any employer or entity authorization privately before signing.
+2. Read the agreement linked by [CLA Assistant](.github/workflows/cla.yml). Each external contributor signs once for this version by posting the exact line below as a new PR comment from their own account. The comment and account-linked record are public. Never post legal documents or private contact details.
+
+   > I have read and agree to the Legato Gateway CLA 1.0 for my current and future contributions.
+
+3. The bot checks PRs on opening, reopening and new pushes. It prompts unsigned committers and checks again on signature or a new comment containing only `recheck`. If an account is missing, correct the commit attribution and request another check.
+4. Before merge, verify the passing CLA check on the final revision, all authors including co-authors, entity authority and third-party licenses. Resolve missing or conflicting records before merge. Only the founder account is exempt from bot signing. A DCO sign-off or checkbox cannot substitute for the agreement.
+
+The bot stores public account-based records on `cla-signatures` in `signatures/cla-v1.json`. On first use it creates the branch from main and initializes the ledger. Preserve that branch and its original agreement. After deployment, make `cla-check` required on protected merge targets. For new terms, publish a new version with its own document, signing phrase and ledger. Earlier contributions need separate permission where existing grants are insufficient. See the [rights review](docs/licensing-review.md).
 
 ## Start with a failing example
 

@@ -1,0 +1,65 @@
+name: Legato CLA
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla-check:
+    if: >-
+      github.repository == 'Richyyyyyyyyy/legato-gateway' &&
+      (github.event_name == 'pull_request_target' ||
+       (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+        (github.event.comment.body == 'recheck' ||
+         github.event.comment.body == 'I have read and agree to the Legato Gateway CLA 1.0 for my current and future contributions.')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+    steps:
+      # Never check out or execute contributor code with this token.
+      - name: Initialize the signature ledger if missing
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          branch=cla-signatures
+          if ! gh api "$api/git/ref/heads/$branch" --silent; then
+            sha=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
+            gh api "$api/git/refs" -f ref="refs/heads/$branch" -f sha="$sha" --silent ||
+              gh api "$api/git/ref/heads/$branch" --silent
+          fi
+          file="$api/contents/signatures/cla-v1.json"
+          if ! gh api "$file?ref=$branch" --silent; then
+            gh api "$file" -X PUT -f branch="$branch" -f message="Initialize CLA 1.0 records" \
+              -f content="$(printf '%s' '{"signedContributors":[]}' | base64)" --silent ||
+              gh api "$file?ref=$branch" --silent
+          fi
+      - name: Check contributor signatures
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          branch: cla-signatures
+          path-to-signatures: signatures/cla-v1.json
+          path-to-document: https://github.com/Richyyyyyyyyy/legato-gateway/blob/cla-signatures/CLA.md
+          allowlist: Richyyyyyyyyy
+          lock-pullrequest-aftermerge: false
+          custom-pr-sign-comment: "I have read and agree to the Legato Gateway CLA 1.0 for my current and future contributions."
+          custom-notsigned-prcomment: |
+            Please read [Legato Gateway CLA 1.0](https://github.com/Richyyyyyyyyy/legato-gateway/blob/cla-signatures/CLA.md).
+            You retain ownership and permit paid closed-source licensing and future company succession.
+            Sign once for this version by posting the exact line below from your own GitHub account.
+            Your account and signature record will be public. Do not post private details.
+
+            > I have read and agree to the Legato Gateway CLA 1.0 for my current and future contributions.
+          custom-allsigned-prcomment: "CLA 1.0 signature check passed. Maintainers still review rights and third-party material."
