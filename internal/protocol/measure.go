@@ -60,6 +60,12 @@ func (c Connector) checkMeter(ingress UsageSpec) error {
 }
 
 func checkProjection(source, ingress UsageSpec) error {
+	if source.SummaryInput != "" && (source.SummaryInput != "exclusive_without_detail" ||
+		!ingress.CacheIncluded || source.CacheIncluded || source.Input == ingress.Input ||
+		source.Cached == ingress.Cached || source.CachedAlias == ingress.Cached ||
+		source.Total == "" || !source.TotalOptional) {
+		return errors.New("summary_input requires separate exclusive counters and an optional total")
+	}
 	if source.Total != ingress.Total {
 		return errors.New("keep the total selector and use total_optional for peers that omit it")
 	}
@@ -129,6 +135,66 @@ func (x Exchange) source() UsageSpec {
 	return x.Protocol.Usage
 }
 
+// A connector with its own measurement can receive extra public counters.
+// Check both locations before rewriting either. A shared input or total
+// selector is a single observation governed by the source convention.
+func (x Exchange) corroborates(o object, units meter.Units) bool {
+	u := x.Protocol.Usage
+	for _, path := range []string{u.Path, u.Alternate} {
+		if path == "" {
+			continue
+		}
+		raw := o.get(path)
+		if raw == nil || raw.Kind() == 'n' {
+			continue
+		}
+		original, err := parseObject(raw)
+		if err != nil || !x.matchesPublic(original, units) {
+			return false
+		}
+	}
+	return true
+}
+
+func optionalCount(o object, key string, want int64) bool {
+	raw := o.measurement(key)
+	if raw == nil {
+		return true
+	}
+	var n int64
+	return quantity(raw, &n) && n == want
+}
+
+func (x Exchange) matchesPublic(o object, units meter.Units) bool {
+	dst, src := x.Protocol.Usage, x.source()
+	if !dst.noWrites(o) || !optionalCount(o, dst.Output, units.Output) ||
+		!optionalCount(o, dst.Cached, units.Cached) || !optionalCount(o, dst.CachedAlias, units.Cached) {
+		return false
+	}
+	if src.Input == dst.Input || o.measurement(dst.Input) == nil {
+		return true
+	}
+	input := units.Input
+	if dst.CacheIncluded {
+		if src.SummaryInput == "exclusive_without_detail" && dst.undetailed(o) {
+			// This restricted summary must include a corroborating output.
+			return o.measurement(dst.Output) != nil && optionalCount(o, dst.Input, input)
+		}
+		input += units.Cached
+	}
+	return optionalCount(o, dst.Input, input)
+}
+
+func (u UsageSpec) undetailed(o object) bool {
+	detail, _, _ := strings.Cut(u.Cached, ".")
+	return o.measurement(u.Total) == nil && o[detail] == nil && o.measurement(u.CachedAlias) == nil
+}
+
+func (u UsageSpec) noWrites(o object) bool {
+	writes := UsageSpec{CacheWrite: u.CacheWrite, CacheWriteAlt: u.CacheWriteAlt}
+	return writes.readCache(o, &meter.Units{})
+}
+
 func (x Exchange) observe(o object, c *meter.Counter) bool {
 	if !x.source().observe(o, c) {
 		return false
@@ -137,6 +203,9 @@ func (x Exchange) observe(o object, c *meter.Counter) bool {
 		return true
 	}
 	dst := x.Protocol.Usage
+	if evidence := c.Evidence(); evidence.State == meter.Verified && dst != *x.Source && !x.corroborates(o, evidence.Units) {
+		c.Reject()
+	}
 	for _, path := range []string{dst.Path, dst.Alternate} {
 		if path == "" || o.get(path) == nil || o.get(path).Kind() == 'n' {
 			continue

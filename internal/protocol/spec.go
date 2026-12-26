@@ -64,9 +64,11 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
-	Marker string    `json:"marker,omitempty"`
-	Chunk  string    `json:"chunk,omitempty"`
-	Tools  *ToolSpec `json:"tools,omitempty"`
+	Phases *PhaseSpec `json:"phases,omitempty"`
+	Blocks *BlockSpec `json:"blocks,omitempty"`
+	Marker string     `json:"marker,omitempty"`
+	Chunk  string     `json:"chunk,omitempty"`
+	Tools  *ToolSpec  `json:"tools,omitempty"`
 
 	EventField string   `json:"event_field,omitempty"`
 	Events     []string `json:"events,omitempty"`
@@ -82,6 +84,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	SummaryInput       string `json:"summary_input,omitempty"`
 	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
 	TotalOptional      bool   `json:"total_optional,omitzero"`
 	CachedAlias        string `json:"cached_alias,omitempty"`
@@ -179,8 +182,11 @@ func (p Protocol) Validate() error {
 		if err := p.Stream.validate(); err != nil {
 			return err
 		}
+		if err := p.validatePhases(); err != nil {
+			return err
+		}
 	}
-	if err := p.Usage.validate(); err != nil {
+	if err := p.Usage.validateIngress(); err != nil {
 		return err
 	}
 	return p.validateSelectors()
@@ -244,6 +250,13 @@ func (s StreamSpec) validateEvents() error {
 		return errors.New("invalid named events or terminal envelope")
 	}
 	return nil
+}
+
+func (u UsageSpec) validateIngress() error {
+	if u.SummaryInput != "" {
+		return errors.New("summary_input is a connector-only observation rule")
+	}
+	return u.validate()
 }
 
 func (u UsageSpec) validate() error {

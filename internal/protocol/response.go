@@ -46,6 +46,9 @@ func (x Exchange) complete(o object) bool {
 	if result == nil || result.Kind() == 'n' || !slices.Contains(r.Success, stringValue(o.get(r.Finish))) {
 		return false
 	}
+	if stream := x.Protocol.Stream; stream != nil && stream.Blocks != nil && !stream.Blocks.validResult(result) {
+		return false
+	}
 	return x.model(o, true)
 }
 

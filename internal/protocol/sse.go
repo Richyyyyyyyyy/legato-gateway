@@ -79,6 +79,7 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
+	phase blockState
 	Exchange
 	spec       StreamSpec
 	counter    *meter.Counter
@@ -155,8 +156,23 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if !s.Protocol.accepts(o) {
 		return false, ErrInvalid
 	}
+	var terminal bool
+	if s.spec.Phases != nil {
+		terminal, err = s.phasedEvent(f.name, o)
+	} else {
+		terminal, err = s.observeEvent(f, o)
+	}
+	if err != nil {
+		return false, err
+	}
+	f.data, err = encode(o)
+	return terminal, err
+}
+
+func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
 	observed := s.observe(o, s.counter)
 	var terminal bool
+	var err error
 	if s.spec.Marker != "" {
 		if !o.oneResult(s.spec.Chunk, s.Protocol.Response.Finish) {
 			return false, ErrInvalid
@@ -171,8 +187,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if observed && (terminal || s.finished) {
 		s.finalUsage = true
 	}
-	f.data, err = encode(o)
-	return terminal, err
+	return terminal, nil
 }
 
 func (s *streamState) chunk(name string, o object, observed bool) error {
