@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.2.0 is for standalone evaluation with test credits and isolated service integration.** Customer billing migrations and production traffic require separate verification.
+**v0.2.1 is for standalone evaluation with test credits and isolated service integration.** Customer billing migrations and production traffic require separate verification.
+
+**Upgrading a protocol that declares `request.tools`?** Read the [tool output contract](docs/packages.md#tool-output-authorization) first. Repack the protocol and every sharing connector together, including text-only targets with `tools: false`. The previous Chat 1.0.1 archives lack the required output declaration.
 
 ## Try the policy studio
 

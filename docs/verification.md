@@ -4,6 +4,14 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## v0.2.1 output checks
+
+Two independent agents worked from the released v0.2.0 CLI, public documentation and synthetic examples. One installed a new connector with separate input and cache counters and a shared protocol. The other wrote a policy with different session premiums for streamed and non-streamed text. All 20 recorded decisions matched the policy replay. Changing one Key and restoring inheritance left its peer unchanged.
+
+The connector trial also exposed two output problems. A peer could volunteer tool calls to a plain text request. A completed standalone response could surface counts that the journal later rejected at the quote boundary. The revised Chat protocol declares complete tool output and an exclusive finish signal. The [gateway tests](../internal/gateway/tool_output_test.go) reject unsolicited actions, including case variants and invalid stream branches. Separate [delivery tests](../internal/gateway/usage_test.go) check that the final committed evidence controls the invoice shown to the caller. Independent usage deltas and phased opening counters keep their provisional meaning.
+
+The [visit budget test](../internal/protocol/path_checks_test.go) checks the 2,048-visit boundary. Each guard consumes visits even on shared paths. A separate [benchmark](../internal/protocol/guard_bench_test.go) measures 24 guards with shared paths. Run `go test ./internal/protocol -run '^$' -bench=Guarded -benchmem` to measure scanning and allocation on your hardware. These are in-process fixtures. They cannot establish an end-to-end service latency.
+
 ## v0.2.0 additions
 
 | Exercise | Observed result | Limit |
