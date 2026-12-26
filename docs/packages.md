@@ -71,7 +71,28 @@ Choose exactly one streaming contract, or omit streaming.
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
-For interleaved tool arguments a marker stream declares `tools.items`, a selector for an array, plus per-item `index`, `id` and `fragment` selectors. Indices start at zero and may interleave. Each call starts with a unique stable string ID. A later fragment cannot switch it. Arguments must assemble into complete JSON objects within 32 calls and 512 KiB of combined arguments. The client may see partial arguments before a failure. Never execute a partial call.
+### Tool output authorization
+
+An execution may return tool calls only when the request included valid tool definitions and the selected connector declared `tools: true`. This is a transport capability. The client still has to check names, arguments and its own execution permissions. Legato never executes a tool.
+
+A protocol exposing `request.tools` must declare `response.tools`. The [Chat example](../examples/packages/chat.json) uses the following response fields.
+
+```json
+{
+  "items": "choices.0.message.tool_calls",
+  "id": "id",
+  "arguments": "function.arguments",
+  "finish": "tool_calls"
+}
+```
+
+`items` is a direct child of the protocol's result selector. Both `id` and `arguments` are relative to each call. A complete list has 1–32 entries with distinct IDs up to 128 bytes and JSON object arguments encoded as strings. The combined argument limit is 512 KiB. `finish` must be a dedicated member of the protocol's successful finish values, with at least one other value for ordinary results. A tool finish requires calls and calls require that finish. Field names on protected selector and guard paths are exact. Case variants are rejected even when the correctly spelled field is also present.
+
+A streaming tool protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
+
+**Upgrade older tool profiles together.** Earlier profiles with `request.tools` but no corresponding output contract fail validation. Assign a new version to the protocol and to every connector that uses it, pack again, review and replace the pins together, then explicitly approve the new site. For the included Chat packages use version `1.1.0`. Protocols without tool support do not need this declaration.
+
+For interleaved tool arguments a marker stream declares `tools.items`, a selector for an array, plus per-item `index`, `id` and `fragment` selectors. Indices start at zero and may interleave. Each call starts with a unique stable string ID. A later fragment can omit the ID. An explicit ID must be a nonempty string matching the original. Arguments must assemble into complete JSON objects within 32 calls and 512 KiB of combined arguments. The client may see partial arguments before a failure. Never execute a partial call.
 
 ### Phased text streams
 
@@ -109,6 +130,8 @@ Publish a new protocol version and repack every dependent connector together. To
 - `delta` requires an `event_id` selector for a stable string ID on each observation. Equal repeats count once. Conflicts or gaps in identity prevent automatic settlement. At most 4,096 distinct IDs are kept per stream.
 
 A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, suspends the affected target for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
+
+Standalone clients still receive the completed content and end marker. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
 
 ### Verify a peer's counting convention
 

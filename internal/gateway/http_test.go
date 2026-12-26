@@ -31,11 +31,15 @@ type rig struct {
 
 func setup(t *testing.T) *rig {
 	t.Helper()
+	return setupConfig(t, testdb.Config(t))
+}
+
+func setupConfig(t *testing.T, c site.Config) *rig {
+	t.Helper()
 	db, dsn := testdb.New(t)
 	peer := &fixture.Peer{Alpha: testdb.Secret("LEGATO_UPSTREAM_ALPHA"), Beta: testdb.Secret("LEGATO_UPSTREAM_BETA")}
 	upstream := httptest.NewServer(peer)
 	t.Cleanup(upstream.Close)
-	c := testdb.Config(t)
 	for i := range c.Targets {
 		c.Targets[i].Endpoint.Origin = upstream.URL
 	}
@@ -219,16 +223,17 @@ func TestNegativeAdmissionAndPrivateStatus(t *testing.T) {
 // evidence here rules out an update performed only after the handler returns.
 type witness struct {
 	*httptest.ResponseRecorder
-	t       *testing.T
-	rig     *rig
-	checked bool
-	fail    bool
+	t        *testing.T
+	rig      *rig
+	evidence string
+	checked  bool
+	fail     bool
 }
 
 func (w *witness) Write(b []byte) (int, error) {
 	if bytes.Contains(b, []byte("stop")) {
 		receipt := w.rig.receipt(w.t, w.ResponseRecorder)
-		if receipt.State != "succeeded" || receipt.Delivery != "pending" || receipt.Evidence == nil || receipt.Evidence.State != "verified" || receipt.Settlement != "open" {
+		if receipt.State != "succeeded" || receipt.Delivery != "pending" || receipt.Evidence == nil || receipt.Evidence.State != w.evidence || receipt.Settlement != "open" {
 			w.t.Fatal("success before durable evidence", receipt)
 		}
 		w.checked = true
@@ -243,7 +248,7 @@ func TestTerminalOrdering(t *testing.T) {
 	r := setup(t)
 	for _, stream := range []bool{false, true} {
 		for _, fail := range []bool{false, true} {
-			w := &witness{ResponseRecorder: httptest.NewRecorder(), t: t, rig: r, fail: fail}
+			w := &witness{ResponseRecorder: httptest.NewRecorder(), t: t, rig: r, fail: fail, evidence: "verified"}
 			r.handler.ServeHTTP(w, req(t.Context(), "", "ONE", "", "normal", stream, false))
 			if !w.checked {
 				t.Fatal("no terminal", w.Code, w.Body.String())

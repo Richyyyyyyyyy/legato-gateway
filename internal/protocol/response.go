@@ -8,18 +8,22 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 )
 
-// Result holds the withheld terminal bytes, never an already delivered frame.
-type Result struct {
-	Final    []byte
-	Evidence meter.Evidence
+type Exchange struct {
+	AllowTools bool
+	Source     *UsageSpec
+	Protocol   Protocol
+	Envelope   string
+	Native     string
+	Public     string
 }
 
-type Exchange struct {
-	Source   *UsageSpec
-	Protocol Protocol
-	Envelope string
-	Native   string
-	Public   string
+// Exchange creates an output contract for one physical attempt. A shared
+// protocol cannot grant a connector or a caller extra capabilities.
+func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
+	return Exchange{
+		Protocol: p, Source: c.Usage, Envelope: c.Envelope,
+		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
+	}
 }
 
 func (x Exchange) Response(raw []byte) (Result, error) {
@@ -28,18 +32,25 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	o, err = o.unwrap(x.Envelope)
-	if err != nil || !x.Protocol.accepts(o) || !x.complete(o) {
+	if err != nil || !x.Protocol.accepts(o) || !x.validMeterFields(o) || !x.complete(o) {
 		return Result{}, ErrInvalid
 	}
 	counter := x.source().counter()
-	x.observe(o, counter)
+	observed := x.observe(o, counter)
 	body, err := encode(o)
-	return Result{body, counter.Evidence()}, err
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{final: body, Evidence: counter.Evidence()}
+	if observed {
+		result.track(x.Protocol.Usage, 0, len(body))
+	}
+	return result, nil
 }
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
-	if !o.oneResult(r.Result, r.Finish) {
+	if !o.oneResult(r.Result, r.Finish) || !x.validToolResult(o) {
 		return false
 	}
 	result := o.get(r.Result)
@@ -54,10 +65,14 @@ func (x Exchange) complete(o object) bool {
 
 func (x Exchange) model(o object, required bool) bool {
 	key := x.Protocol.Response.Model
-	if o[key] == nil {
+	raw, exact := o.exactField(key)
+	if !exact {
+		return false
+	}
+	if raw == nil {
 		return !required
 	}
-	if stringValue(o[key]) != x.Native {
+	if stringValue(raw) != x.Native {
 		return false
 	}
 	return o.set(key, x.Public) == nil

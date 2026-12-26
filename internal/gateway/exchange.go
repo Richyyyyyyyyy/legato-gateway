@@ -71,7 +71,7 @@ func (c *call) attempt() *journal.Ticket {
 	if response.StatusCode != http.StatusOK {
 		return c.refusal(response)
 	}
-	x := protocol.Exchange{Protocol: c.route, Source: dest.Spec.Usage, Envelope: dest.Spec.Envelope, Native: dest.Native, Public: c.input.Model}
+	x := c.route.Exchange(dest.Spec, c.input, dest.Native)
 	result, err := c.read(x, response)
 	if err != nil {
 		drift := errors.Is(err, protocol.ErrInvalid) || errors.Is(err, protocol.ErrIncomplete) || errors.Is(err, contract.ErrLimit)
@@ -155,7 +155,7 @@ func (c *call) complete(result protocol.Result) {
 	} else if c.ctx.Err() != nil {
 		c.interrupt("delivery_timeout")
 	} else {
-		written = c.write(result.Final) == nil
+		written = c.write(result.Final(e)) == nil
 		if !written && !c.started {
 			failure(c.w, http.StatusServiceUnavailable, "delivery_failed")
 		}

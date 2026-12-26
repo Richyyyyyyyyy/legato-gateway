@@ -15,21 +15,45 @@ import (
 var ErrIncomplete = errors.New("stream ended without terminal evidence")
 
 type frame struct {
-	name string
-	data []byte
+	name     string
+	data     []byte
+	observed bool
 }
 
-func (f frame) bytes() []byte {
-	var b bytes.Buffer
+func (f frame) appendTo(dst []byte) ([]byte, int) {
+	dst = slices.Grow(dst, len(f.name)+len(f.data)+len("event: \ndata: \n\n"))
 	if f.name != "" {
-		b.WriteString("event: ")
-		b.WriteString(f.name)
-		b.WriteByte('\n')
+		dst = append(dst, "event: "...)
+		dst = append(dst, f.name...)
+		dst = append(dst, '\n')
 	}
-	b.WriteString("data: ")
-	b.Write(f.data)
-	b.WriteString("\n\n")
-	return b.Bytes()
+	dst = append(dst, "data: "...)
+	start := len(dst)
+	dst = append(dst, f.data...)
+	return append(dst, '\n', '\n'), start
+}
+
+func (r *Result) hold(f frame, u UsageSpec) error {
+	var start int
+	r.final, start = f.appendTo(r.final)
+	if len(r.final) > 2*MaxFrame {
+		return contract.ErrLimit
+	}
+	if f.observed {
+		r.track(u, start, len(f.data))
+	}
+	return nil
+}
+
+// Cumulative progress has no independent meaning as an invoice. Delta
+// events and phased openings carry information the client needs to keep.
+func (f frame) progress(u UsageSpec) []byte {
+	if f.observed && u.Mode == "cumulative" {
+		paths := usagePaths{u.Path, u.Alternate}
+		f.data = withoutUsage(f.data, paths.locations(nil, f.data, 0))
+	}
+	wire, _ := f.appendTo(nil)
+	return wire
 }
 
 // readFrame joins physical lines before JSON decoding, so UTF-8 and event
@@ -86,16 +110,16 @@ type streamState struct {
 	tools      calls
 	finished   bool
 	finalUsage bool
-	tail       bytes.Buffer
 }
 
 // Stream emits only irreversible content. The caller must commit the returned
-// result before writing Final, which includes any early success indicator.
+// result before calling Final, which includes any early success indicator.
 func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error) {
 	if x.Protocol.Stream == nil {
 		return Result{}, ErrInvalid
 	}
 	s := streamState{Exchange: x, spec: *x.Protocol.Stream, counter: x.source().counter()}
+	var result Result
 	r := bufio.NewScanner(io.LimitReader(src, MaxStream))
 	r.Buffer(make([]byte, 8192), MaxFrame+1)
 	for range MaxFrames {
@@ -111,18 +135,18 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 			return Result{}, err
 		}
 		if terminal || s.finished {
-			if s.tail.Len()+len(f.data) > MaxFrame*2 {
-				return Result{}, contract.ErrLimit
+			if err = result.hold(f, x.Protocol.Usage); err != nil {
+				return Result{}, err
 			}
-			s.tail.Write(f.bytes())
-		} else if err = emit(f.bytes()); err != nil {
+		} else if err = emit(f.progress(x.Protocol.Usage)); err != nil {
 			return Result{}, err
 		}
 		if terminal {
 			if !s.tools.complete() {
 				return Result{}, ErrIncomplete
 			}
-			return Result{s.tail.Bytes(), s.evidence()}, nil
+			result.Evidence = s.evidence()
+			return result, nil
 		}
 	}
 	return Result{}, contract.ErrLimit
@@ -153,12 +177,13 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !s.Protocol.accepts(o) {
+	if !s.Protocol.accepts(o) || !s.validMeterFields(o) || !s.spec.exactEvent(o) {
 		return false, ErrInvalid
 	}
 	var terminal bool
 	if s.spec.Phases != nil {
 		terminal, err = s.phasedEvent(f.name, o)
+		f.observed = s.finalUsage && !terminal
 	} else {
 		terminal, err = s.observeEvent(f, o)
 	}
@@ -169,22 +194,31 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	return terminal, err
 }
 
+func (spec StreamSpec) exactEvent(o object) bool {
+	if spec.Marker != "" {
+		return true
+	}
+	_, kind := o.exactField(spec.EventField)
+	_, envelope := o.exactField(spec.Envelope)
+	return kind && envelope
+}
+
 func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
-	observed := s.observe(o, s.counter)
+	f.observed = s.observe(o, s.counter)
 	var terminal bool
 	var err error
 	if s.spec.Marker != "" {
 		if !o.oneResult(s.spec.Chunk, s.Protocol.Response.Finish) {
 			return false, ErrInvalid
 		}
-		err = s.chunk(f.name, o, observed)
+		err = s.chunk(f.name, o, f.observed)
 	} else {
 		terminal, err = s.event(f, o)
 	}
 	if err != nil {
 		return false, err
 	}
-	if observed && (terminal || s.finished) {
+	if f.observed && (terminal || s.finished) {
 		s.finalUsage = true
 	}
 	return terminal, nil
@@ -193,6 +227,9 @@ func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
 func (s *streamState) chunk(name string, o object, observed bool) error {
 	if name != "" || !s.model(o, false) {
 		return ErrInvalid
+	}
+	if err := s.checkToolFrame(o); err != nil {
+		return err
 	}
 	finish := o.get(s.Protocol.Response.Finish)
 	chunk := o.get(s.spec.Chunk)
@@ -204,13 +241,6 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	}
 	if s.finished || chunk.Kind() != '{' {
 		return ErrInvalid
-	}
-	if t := s.spec.Tools; t != nil {
-		if items := o.get(t.Items); items != nil && items.Kind() != 'n' {
-			if err := s.tools.append(*t, items); err != nil {
-				return err
-			}
-		}
 	}
 	if finish != nil && finish.Kind() != 'n' {
 		if !slices.Contains(s.Protocol.Response.Success, stringValue(finish)) {

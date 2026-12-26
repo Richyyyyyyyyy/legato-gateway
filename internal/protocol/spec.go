@@ -56,11 +56,12 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	Guards  []Guard  `json:"guards,omitempty"`
-	Model   string   `json:"model"`
-	Result  string   `json:"result"`
-	Finish  string   `json:"finish"`
-	Success []string `json:"success"`
+	Tools   *ToolOutput `json:"tools,omitempty"`
+	Guards  []Guard     `json:"guards,omitempty"`
+	Model   string      `json:"model"`
+	Result  string      `json:"result"`
+	Finish  string      `json:"finish"`
+	Success []string    `json:"success"`
 }
 
 type StreamSpec struct {
@@ -134,7 +135,7 @@ func pathOK(s string) bool {
 
 func selector(s string) bool {
 	parts := strings.Split(s, ".")
-	if len(parts) > 8 {
+	if len(parts) > 8 || parts[0] == "0" {
 		return false
 	}
 	for _, p := range parts {

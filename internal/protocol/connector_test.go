@@ -82,11 +82,12 @@ func TestConnectorMustReconcileExclusiveCacheOnBothWires(t *testing.T) {
 		t.Fatal(err, stream)
 	}
 	for _, r := range []Result{jsonReply, stream} {
-		if bytes.Contains(r.Final, []byte("private")) {
+		wire := r.Final(r.Evidence)
+		if bytes.Contains(wire, []byte("private")) {
 			t.Fatal("unapproved metadata exposed")
 		}
-		if !bytes.Contains(r.Final, []byte(`"in":15`)) || !bytes.Contains(r.Final, []byte(`"total":18`)) {
-			t.Fatal("did not restore public counting convention", string(r.Final))
+		if !bytes.Contains(wire, []byte(`"in":15`)) || !bytes.Contains(wire, []byte(`"total":18`)) {
+			t.Fatal("did not restore public counting convention", string(wire))
 		}
 		retail := meter.Rates{Input: 5, Cached: 1, Output: 9}
 		if n, err := retail.Cost(r.Evidence.Units); err != nil || n != 78 {

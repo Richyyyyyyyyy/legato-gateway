@@ -18,7 +18,7 @@ func parseObject(raw []byte) (object, error) {
 	if jsontext.Value(raw).Kind() != '{' {
 		return nil, ErrInvalid
 	}
-	d := jsontext.NewDecoder(bytes.NewReader(raw))
+	d := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	for n := 0; ; n++ {
 		if n >= 131072 || d.StackDepth() > 64 {
 			return nil, ErrInvalid
@@ -37,53 +37,72 @@ func parseObject(raw []byte) (object, error) {
 	return o, nil
 }
 
+// A client may match a declared wire name case-insensitively. Reject
+// shadows, even when the exact key is also present in the same object.
+func (o object) exactField(name string) (jsontext.Value, bool) {
+	for field := range o {
+		if field != name && strings.EqualFold(field, name) {
+			return nil, false
+		}
+	}
+	return o[name], true
+}
+
 // Selectors can address object fields and the first item of an array only.
 // Input has already passed strict parsing. A missing field stays distinct from null.
 func (o object) get(path string) jsontext.Value {
 	head, tail, more := strings.Cut(path, ".")
 	v := o[head]
-	for more {
-		head, tail, more = strings.Cut(tail, ".")
+	if !more {
+		return v
+	}
+	v, _ = locate(v, tail)
+	return v
+}
+
+// locate returns the selected value and its byte offset within a validated
+// document. A decoder may buffer input, so offsets use its logical position.
+func locate(v jsontext.Value, path string) (jsontext.Value, int) {
+	offset := 0
+	for part := range strings.SplitSeq(path, ".") {
 		if len(v) == 0 {
-			return nil
+			return nil, 0
 		}
-		d := jsontext.NewDecoder(bytes.NewReader(v))
+		d := jsontext.NewDecoder(bytes.NewBuffer(v))
 		t, err := d.ReadToken()
 		if err != nil {
-			return nil
+			return nil, 0
 		}
-		switch t.Kind() {
-		case '[':
-			if head != "0" {
-				return nil
+		if t.Kind() == '{' {
+			if part == "0" || !seekField(d, part) {
+				return nil, 0
 			}
-			v, err = d.ReadValue()
-			if err != nil {
-				return nil
-			}
-		case '{':
-			v = nil
-			for d.PeekKind() == '"' {
-				k, err := d.ReadToken()
-				if err != nil {
-					return nil
-				}
-				if k.String() == head {
-					v, err = d.ReadValue()
-					if err != nil {
-						return nil
-					}
-					break
-				}
-				if d.SkipValue() != nil {
-					return nil
-				}
-			}
-		default:
-			return nil
+		} else if t.Kind() != '[' || part != "0" {
+			return nil, 0
+		}
+		v, err = d.ReadValue()
+		if err != nil {
+			return nil, 0
+		}
+		offset += int(d.InputOffset()) - len(v)
+	}
+	return v, offset
+}
+
+func seekField(d *jsontext.Decoder, field string) bool {
+	for d.PeekKind() == '"' {
+		k, err := d.ReadToken()
+		if err != nil {
+			return false
+		}
+		if k.String() == field {
+			return true
+		}
+		if d.SkipValue() != nil {
+			return false
 		}
 	}
-	return v
+	return false
 }
 
 func stringValue(v jsontext.Value) string {
@@ -98,7 +117,11 @@ func (o object) unwrap(field string) (object, error) {
 	if field == "" {
 		return o, nil
 	}
-	return parseObject(o[field])
+	raw, exact := o.exactField(field)
+	if !exact {
+		return nil, ErrInvalid
+	}
+	return parseObject(raw)
 }
 
 func (o object) set(field string, v any) error {

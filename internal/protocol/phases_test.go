@@ -57,8 +57,9 @@ func TestPhasedCommitBoundary(t *testing.T) {
 	if err != nil || !strings.Contains(live, "钟") || !strings.Contains(live, `"m":"test"`) || strings.Contains(live, "done") || strings.Contains(live, `"kind":"end"`) {
 		t.Fatal(live, err)
 	}
-	if strings.Contains(live+string(r.Final), "secret") || !bytes.Contains(r.Final, []byte(`"kind":"done"`)) || !bytes.Contains(r.Final, []byte(`"kind":"end"`)) {
-		t.Fatal(string(r.Final))
+	wire := r.Final(r.Evidence)
+	if strings.Contains(live+string(wire), "secret") || !bytes.Contains(wire, []byte(`"kind":"done"`)) || !bytes.Contains(wire, []byte(`"kind":"end"`)) {
+		t.Fatal(string(wire))
 	}
 	if r.Evidence != (meter.Evidence{State: meter.Verified, Units: meter.Units{Input: 20, Cached: 80, Output: 2}}) {
 		t.Fatal(r.Evidence)
@@ -100,8 +101,8 @@ func TestPhasedSequenceIsClosed(t *testing.T) {
 				frames = append(frames, phaseEnd)
 			}
 			result, live, err := playPhases(x, frames...)
-			if err == nil || result.Final != nil || strings.Contains(live, "secret") || strings.Contains(live, `"kind":"done"`) {
-				t.Fatal(err, live, string(result.Final))
+			if err == nil || result.Final(result.Evidence) != nil || strings.Contains(live, "secret") || strings.Contains(live, `"kind":"done"`) {
+				t.Fatal(err, live, string(result.Final(result.Evidence)))
 			}
 		})
 	}
@@ -126,8 +127,8 @@ func TestPhasedEvidence(t *testing.T) {
 	} {
 		t.Run(label, func(t *testing.T) {
 			result, live, err := playPhases(x, tc.start, openBlock, word, closeBlock, tc.delta, phaseEnd)
-			if err != nil || result.Evidence.State != tc.state || strings.Contains(live+string(result.Final), "secret") {
-				t.Fatal(err, result.Evidence, live, string(result.Final))
+			if err != nil || result.Evidence.State != tc.state || strings.Contains(live+string(result.Final(result.Evidence)), "secret") {
+				t.Fatal(err, result.Evidence, live, string(result.Final(result.Evidence)))
 			}
 		})
 	}
@@ -147,8 +148,8 @@ func TestPhaseSourceProjection(t *testing.T) {
 		{done, meter.Conflict},
 	} {
 		result, live, err := playPhases(x, begin, openBlock, word, closeBlock, tc.last, phaseEnd)
-		if err != nil || result.Evidence.State != tc.state || strings.Contains(live+string(result.Final), "secret") {
-			t.Fatal(err, result.Evidence, live, string(result.Final))
+		if err != nil || result.Evidence.State != tc.state || strings.Contains(live+string(result.Final(result.Evidence)), "secret") {
+			t.Fatal(err, result.Evidence, live, string(result.Final(result.Evidence)))
 		}
 	}
 }

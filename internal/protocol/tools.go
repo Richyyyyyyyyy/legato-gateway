@@ -16,8 +16,9 @@ type call struct {
 }
 
 type calls struct {
-	items [maxCalls]*call
-	size  int
+	started bool
+	items   [maxCalls]*call
+	size    int
 }
 
 func (c *calls) append(spec ToolSpec, items jsontext.Value) error {
@@ -28,6 +29,10 @@ func (c *calls) append(spec ToolSpec, items jsontext.Value) error {
 	if _, err := d.ReadToken(); err != nil {
 		return ErrInvalid
 	}
+	if d.PeekKind() == ']' {
+		return ErrInvalid
+	}
+	c.started = true
 	for n := 0; d.PeekKind() != ']'; n++ {
 		if n >= maxCalls {
 			return contract.ErrLimit
@@ -39,6 +44,9 @@ func (c *calls) append(spec ToolSpec, items jsontext.Value) error {
 		o, err := parseObject(raw)
 		if err != nil {
 			return err
+		}
+		if !o.oneResult(spec.Index, spec.ID, spec.Fragment) {
+			return ErrInvalid
 		}
 		if err = c.fragment(spec, o); err != nil {
 			return err
@@ -52,20 +60,8 @@ func (c *calls) fragment(spec ToolSpec, o object) error {
 	if !quantity(o.get(spec.Index), &index) || index >= maxCalls {
 		return ErrInvalid
 	}
-	id := stringValue(o.get(spec.ID))
-	entry := c.items[index]
+	entry := c.resolve(index, o.get(spec.ID))
 	if entry == nil {
-		if id == "" || len(id) > 128 {
-			return ErrInvalid
-		}
-		for _, other := range c.items {
-			if other != nil && other.id == id {
-				return ErrInvalid
-			}
-		}
-		entry = &call{id: id}
-		c.items[index] = entry
-	} else if id != "" && entry.id != id {
 		return ErrInvalid
 	}
 	if raw := o.get(spec.Fragment); raw != nil {
@@ -80,6 +76,31 @@ func (c *calls) fragment(spec ToolSpec, o object) error {
 		entry.args.WriteString(fragment)
 	}
 	return nil
+}
+
+// Only a genuinely omitted ID can inherit the first fragment's identity.
+func (c *calls) resolve(index int64, raw jsontext.Value) *call {
+	entry := c.items[index]
+	if raw == nil {
+		return entry
+	}
+	id := stringValue(raw)
+	if id == "" || len(id) > 128 {
+		return nil
+	}
+	if entry != nil {
+		if entry.id != id {
+			return nil
+		}
+		return entry
+	}
+	for _, other := range c.items {
+		if other != nil && other.id == id {
+			return nil
+		}
+	}
+	c.items[index] = &call{id: id}
+	return c.items[index]
 }
 
 func (c *calls) complete() bool {

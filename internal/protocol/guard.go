@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"errors"
 	"slices"
@@ -18,8 +17,10 @@ type Guard struct {
 	Absent bool     `json:"absent,omitzero"`
 }
 
+const maxGuards = 24
+
 func validateGuards(guards []Guard) error {
-	if len(guards) > 24 {
+	if len(guards) > maxGuards {
 		return errors.New("at most 24 response guards")
 	}
 	seen := map[string]bool{}
@@ -42,24 +43,19 @@ func validateGuards(guards []Guard) error {
 }
 
 func (p Protocol) accepts(o object) bool {
-	remaining := 2048
-	for _, guard := range p.Response.Guards {
-		head, tail, more := strings.Cut(guard.Path, ".")
-		value := o[head]
-		if value == nil {
-			continue
-		}
-		if !more {
-			if !guard.allows(value) {
-				return false
-			}
-			continue
-		}
-		if !guard.match(value, tail, &remaining) {
-			return false
-		}
+	guards := p.Response.Guards
+	if len(guards) == 0 {
+		return true
 	}
-	return true
+	if len(guards) > maxGuards {
+		return false
+	}
+	var checks [maxGuards]pathCheck
+	for i := range guards {
+		checks[i] = checkPath(guards[i].Path, &guards[i])
+	}
+	remaining := 2048
+	return pathChecks(checks[:len(guards)]).root(o, &remaining)
 }
 
 func (g Guard) allows(raw jsontext.Value) bool {
@@ -67,44 +63,4 @@ func (g Guard) allows(raw jsontext.Value) bool {
 		return raw == nil || raw.Kind() == 'n'
 	}
 	return slices.Contains(g.Values, stringValue(raw))
-}
-
-func (g Guard) match(v jsontext.Value, path string, remaining *int) bool {
-	*remaining--
-	if *remaining < 0 {
-		return false
-	}
-	head, tail, more := strings.Cut(path, ".")
-	if head == "*" {
-		return g.array(v, tail, remaining)
-	}
-	obj, err := parseObject(v)
-	if err != nil {
-		return false
-	}
-	next := obj[head]
-	if !more {
-		return g.allows(next)
-	}
-	if next == nil {
-		return true
-	}
-	return g.match(next, tail, remaining)
-}
-
-func (g Guard) array(v jsontext.Value, tail string, remaining *int) bool {
-	if v.Kind() != '[' || tail == "" {
-		return false
-	}
-	d := jsontext.NewDecoder(bytes.NewReader(v))
-	if _, err := d.ReadToken(); err != nil {
-		return false
-	}
-	for d.PeekKind() != ']' {
-		value, err := d.ReadValue()
-		if err != nil || !g.match(value, tail, remaining) {
-			return false
-		}
-	}
-	return true
 }

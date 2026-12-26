@@ -28,6 +28,9 @@ func disjoint(paths []string) bool {
 }
 
 func (p Protocol) validateSelectors() error {
+	if err := p.validateToolOutput(); err != nil {
+		return err
+	}
 	protected := []string{p.Response.Model, p.Response.Finish, p.Response.Result}
 	usage := []string{p.Usage.Path, p.Usage.Alternate}
 	if !disjoint(usage) {
@@ -64,26 +67,39 @@ func (p Protocol) validateSelectors() error {
 // An absent optional measurement may have an alternate source. A malformed
 // intermediate object is present but invalid, so it must block that fallback.
 func (o object) measurement(path string) jsontext.Value {
+	raw, exact := o.checkedMeasurement(path)
+	if !exact {
+		return jsontext.Value("null")
+	}
+	return raw
+}
+
+// Distinguish an ambiguous wire name from a bad count. A bad count can be
+// withheld, but shadow fields cannot be safely projected to another decoder.
+// Unlike result selectors, an indexed measurement may have unrelated siblings.
+func (o object) checkedMeasurement(path string) (jsontext.Value, bool) {
 	if path == "" {
-		return nil
+		return nil, true
 	}
 	first, rest, nested := strings.Cut(path, ".")
-	raw := o[first]
-	for nested && raw != nil {
+	raw, exact := o.exactField(first)
+	for exact && nested && raw != nil {
 		head, tail, more := strings.Cut(rest, ".")
 		switch {
 		case raw.Kind() == '{' && head != "0":
 			fields, err := parseObject(raw)
 			if err != nil {
-				return jsontext.Value("null")
+				return nil, false
 			}
-			raw = fields[head]
+			raw, exact = fields.exactField(head)
 		case raw.Kind() == '[' && head == "0":
 			raw = object{"x": raw}.get("x.0")
+		case head == "0" && raw.Kind() == '{':
+			return nil, false
 		default:
-			return jsontext.Value("null")
+			return jsontext.Value("null"), true
 		}
 		rest, nested = tail, more
 	}
-	return raw
+	return raw, exact
 }

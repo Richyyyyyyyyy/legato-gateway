@@ -83,7 +83,7 @@ func checkProjection(source, ingress UsageSpec) error {
 func (t MeterTest) check(x Exchange) error {
 	source := x.source()
 	o, err := parseObject(t.Observation)
-	if err != nil || t.Expected == nil {
+	if err != nil || t.Expected == nil || !x.validMeterFields(o) {
 		return errors.New("meter_test requires observation and expected units")
 	}
 	if source.Cached != "" && t.Expected.Cached <= 0 {
