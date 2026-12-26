@@ -3,39 +3,56 @@ package protocol
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"strings"
 )
 
-// v1 selectors inspect at most one result. Check every array traversed by
-// an index, including the arrays in a named progress event's envelope.
+// v1 selectors inspect at most one result. A second item or a case variant
+// could otherwise make a downstream decoder see a different result.
 func (o object) oneResult(paths ...string) bool {
 	for _, path := range paths {
-		parts := strings.Split(path, ".")
-		for i, part := range parts {
-			if part != "0" {
-				continue
-			}
-			if i == 0 || !singleOrEmpty(o.get(strings.Join(parts[:i], "."))) {
-				return false
-			}
+		if !o.unambiguous(path) {
+			return false
 		}
 	}
 	return true
 }
 
-func singleOrEmpty(raw jsontext.Value) bool {
-	if raw == nil {
-		return true
-	}
-	if raw.Kind() != '[' {
+func (o object) unambiguous(path string) bool {
+	head, tail, more := strings.Cut(path, ".")
+	if head == "0" {
 		return false
+	}
+	raw, ok := o.exactField(head)
+	for ok && more && raw != nil {
+		head, tail, more = strings.Cut(tail, ".")
+		if head == "0" {
+			raw, ok = onlyElement(raw)
+			continue
+		}
+		var nested object
+		if raw.Kind() != '{' || json.Unmarshal(raw, &nested) != nil {
+			return false
+		}
+		raw, ok = nested.exactField(head)
+	}
+	return ok
+}
+
+func onlyElement(raw jsontext.Value) (jsontext.Value, bool) {
+	if raw.Kind() != '[' {
+		return nil, false
 	}
 	reader := jsontext.NewDecoder(bytes.NewReader(raw))
 	if _, err := reader.ReadToken(); err != nil {
-		return false
+		return nil, false
 	}
 	if reader.PeekKind() == ']' {
-		return true
+		return nil, true
 	}
-	return reader.SkipValue() == nil && reader.PeekKind() == ']'
+	start := reader.InputOffset()
+	if reader.SkipValue() != nil {
+		return nil, false
+	}
+	return raw[start:reader.InputOffset()], reader.PeekKind() == ']'
 }

@@ -15,11 +15,21 @@ type Result struct {
 }
 
 type Exchange struct {
-	Source   *UsageSpec
-	Protocol Protocol
-	Envelope string
-	Native   string
-	Public   string
+	AllowTools bool
+	Source     *UsageSpec
+	Protocol   Protocol
+	Envelope   string
+	Native     string
+	Public     string
+}
+
+// Exchange creates an output contract for one physical attempt. A shared
+// protocol cannot grant a connector or a caller extra capabilities.
+func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
+	return Exchange{
+		Protocol: p, Source: c.Usage, Envelope: c.Envelope,
+		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
+	}
 }
 
 func (x Exchange) Response(raw []byte) (Result, error) {
@@ -39,7 +49,7 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
-	if !o.oneResult(r.Result, r.Finish) {
+	if !o.oneResult(r.Result, r.Finish) || !x.validToolResult(o) {
 		return false
 	}
 	result := o.get(r.Result)
@@ -54,10 +64,14 @@ func (x Exchange) complete(o object) bool {
 
 func (x Exchange) model(o object, required bool) bool {
 	key := x.Protocol.Response.Model
-	if o[key] == nil {
+	raw, exact := o.exactField(key)
+	if !exact {
+		return false
+	}
+	if raw == nil {
 		return !required
 	}
-	if stringValue(o[key]) != x.Native {
+	if stringValue(raw) != x.Native {
 		return false
 	}
 	return o.set(key, x.Public) == nil

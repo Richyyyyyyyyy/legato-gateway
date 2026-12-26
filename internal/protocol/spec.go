@@ -56,11 +56,12 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	Guards  []Guard  `json:"guards,omitempty"`
-	Model   string   `json:"model"`
-	Result  string   `json:"result"`
-	Finish  string   `json:"finish"`
-	Success []string `json:"success"`
+	Tools   *ToolOutput `json:"tools,omitempty"`
+	Guards  []Guard     `json:"guards,omitempty"`
+	Model   string      `json:"model"`
+	Result  string      `json:"result"`
+	Finish  string      `json:"finish"`
+	Success []string    `json:"success"`
 }
 
 type StreamSpec struct {

@@ -45,7 +45,10 @@ func (p Protocol) accepts(o object) bool {
 	remaining := 2048
 	for _, guard := range p.Response.Guards {
 		head, tail, more := strings.Cut(guard.Path, ".")
-		value := o[head]
+		value, exact := o.exactField(head)
+		if !exact {
+			return false
+		}
 		if value == nil {
 			continue
 		}
@@ -82,7 +85,10 @@ func (g Guard) match(v jsontext.Value, path string, remaining *int) bool {
 	if err != nil {
 		return false
 	}
-	next := obj[head]
+	next, exact := obj.exactField(head)
+	if !exact {
+		return false
+	}
 	if !more {
 		return g.allows(next)
 	}

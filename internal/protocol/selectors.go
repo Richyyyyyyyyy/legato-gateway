@@ -28,6 +28,9 @@ func disjoint(paths []string) bool {
 }
 
 func (p Protocol) validateSelectors() error {
+	if err := p.validateToolOutput(); err != nil {
+		return err
+	}
 	protected := []string{p.Response.Model, p.Response.Finish, p.Response.Result}
 	usage := []string{p.Usage.Path, p.Usage.Alternate}
 	if !disjoint(usage) {

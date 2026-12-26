@@ -194,6 +194,9 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	if name != "" || !s.model(o, false) {
 		return ErrInvalid
 	}
+	if err := s.checkToolFrame(o); err != nil {
+		return err
+	}
 	finish := o.get(s.Protocol.Response.Finish)
 	chunk := o.get(s.spec.Chunk)
 	if chunk == nil {
@@ -204,13 +207,6 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	}
 	if s.finished || chunk.Kind() != '{' {
 		return ErrInvalid
-	}
-	if t := s.spec.Tools; t != nil {
-		if items := o.get(t.Items); items != nil && items.Kind() != 'n' {
-			if err := s.tools.append(*t, items); err != nil {
-				return err
-			}
-		}
 	}
 	if finish != nil && finish.Kind() != 'n' {
 		if !slices.Contains(s.Protocol.Response.Success, stringValue(finish)) {

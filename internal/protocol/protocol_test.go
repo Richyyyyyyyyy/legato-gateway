@@ -14,15 +14,25 @@ import (
 func sample() Exchange {
 	return Exchange{Public: "test", Native: "native", Protocol: Protocol{
 		Path: "/ask", Auth: Header{"Authorization", "Bearer "},
-		Request:  RequestSpec{Model: "m", Content: "text", ContentType: "text", Limit: "limit", DefaultLimit: 8, Stream: "live", Tools: "functions", StreamFlag: &Flag{"extra", "count"}},
+		Request:  RequestSpec{Model: "m", Content: "text", ContentType: "text", Limit: "limit", DefaultLimit: 8, Stream: "live", StreamFlag: &Flag{"extra", "count"}},
 		Response: ResponseSpec{Model: "m", Result: "answer", Finish: "status", Success: []string{"ok"}},
-		Stream:   &StreamSpec{Marker: "[end]", Chunk: "piece", Tools: &ToolSpec{"piece.calls", "i", "name", "args"}},
+		Stream:   &StreamSpec{Marker: "[end]", Chunk: "piece"},
 		Usage:    UsageSpec{Path: "count", Alternate: "final.count", Input: "in", Output: "out", Cached: "details.read", CacheIncluded: true, Unit: "tokens", Mode: "cumulative"},
 	}}
 }
 
-func TestSemanticBoundary(t *testing.T) {
+func toolSample() Exchange {
 	x := sample()
+	x.AllowTools = true
+	x.Protocol.Request.Tools = "functions"
+	x.Protocol.Response.Success = []string{"ok", "invoked"}
+	x.Protocol.Response.Tools = &ToolOutput{Items: "answer.calls", ID: "name", Arguments: "args", Finish: "invoked"}
+	x.Protocol.Stream.Tools = &ToolSpec{"piece.calls", "i", "name", "args"}
+	return x
+}
+
+func TestSemanticBoundary(t *testing.T) {
+	x := toolSample()
 	if err := x.Protocol.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +82,7 @@ const content = "data: {\"piece\":{\"text\":\"你好\"}}\r\n\r\n"
 const finish = "data: {\"piece\":{},\"status\":\"ok\"}\n\n"
 const usage = "data: {\"count\":{\"in\":100000,\"details\":{\"read\":80000},\"out\":2000}}\n\n"
 const end = "data: [end]\n\n"
+const toolFinish = "data: {\"piece\":{},\"status\":\"invoked\"}\n\n"
 const callsStart = `data: {"piece":{"calls":[{"i":0,"name":"a","args":"{\"x\":"},{"i":1,"name":"b","args":"{"}]}}
 
 `
@@ -81,15 +92,15 @@ const callsEnd = `data: {"piece":{"calls":[{"i":1,"args":"}"},{"i":0,"args":"1}"
 
 func TestWithholdSuccessAndDeduplicate(t *testing.T) {
 	var sent bytes.Buffer
-	stream := ": ping\n\n" + content + callsStart + callsEnd + finish + usage + usage + end + end
-	result, err := sample().Stream(iotest.OneByteReader(strings.NewReader(stream)), func(b []byte) error { _, e := sent.Write(b); return e })
+	stream := ": ping\n\n" + content + callsStart + callsEnd + toolFinish + usage + usage + end + end
+	result, err := toolSample().Stream(iotest.OneByteReader(strings.NewReader(stream)), func(b []byte) error { _, e := sent.Write(b); return e })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(sent.String(), "你好") || strings.Contains(sent.String(), "ok") || strings.Contains(sent.String(), "[end]") {
+	if !strings.Contains(sent.String(), "你好") || strings.Contains(sent.String(), "invoked") || strings.Contains(sent.String(), "[end]") {
 		t.Fatal(sent.String())
 	}
-	if !bytes.Contains(result.Final, []byte("ok")) || bytes.Count(result.Final, []byte("[end]")) != 1 {
+	if !bytes.Contains(result.Final, []byte("invoked")) || bytes.Count(result.Final, []byte("[end]")) != 1 {
 		t.Fatal(string(result.Final))
 	}
 	if result.Evidence != (meter.Evidence{State: meter.Verified, Units: meter.Units{Input: 20000, Cached: 80000, Output: 2000}}) {
@@ -99,13 +110,13 @@ func TestWithholdSuccessAndDeduplicate(t *testing.T) {
 
 func TestIncompleteStream(t *testing.T) {
 	for _, data := range []string{
-		"", end, content + finish, content + end, callsStart + finish + end,
-		callsStart + strings.Replace(callsEnd, `"i":1`, `"i":1,"name":"other"`, 1) + finish + end,
+		"", end, content + finish, content + end, callsStart + toolFinish + end,
+		callsStart + strings.Replace(callsEnd, `"i":1`, `"i":1,"name":"other"`, 1) + toolFinish + end,
 		content + "event: new\ndata: {}\n\n" + end,
 		content + finish + content + end, content + finish + end[:len(end)-1],
 		"data: " + strings.Repeat("x", MaxFrame) + "\n\n",
 	} {
-		result, err := sample().Stream(strings.NewReader(data), func(b []byte) error {
+		result, err := toolSample().Stream(strings.NewReader(data), func(b []byte) error {
 			if bytes.Contains(b, []byte("[end]")) || bytes.Contains(b, []byte("ok")) {
 				t.Fatal("premature success")
 			}

@@ -37,6 +37,17 @@ func parseObject(raw []byte) (object, error) {
 	return o, nil
 }
 
+// A client may match a declared wire name case-insensitively. Reject
+// shadows, even when the exact key is also present in the same object.
+func (o object) exactField(name string) (jsontext.Value, bool) {
+	for field := range o {
+		if field != name && strings.EqualFold(field, name) {
+			return nil, false
+		}
+	}
+	return o[name], true
+}
+
 // Selectors can address object fields and the first item of an array only.
 // Input has already passed strict parsing. A missing field stays distinct from null.
 func (o object) get(path string) jsontext.Value {
