@@ -142,7 +142,7 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 				}
 			}
 		}
-		return ledger.ConfigureBudget(ctx, tx, r.Budget)
+		return ledger.ConfigureBudget(ctx, tx, r.Budget, r.procurement)
 	}, nil)
 }
 

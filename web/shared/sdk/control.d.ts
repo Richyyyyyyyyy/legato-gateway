@@ -479,6 +479,11 @@ export interface components {
                 ceiling: string;
                 pending: string;
                 confirmed: string;
+                pool: string;
+                currency: string;
+                scale: number;
+                permits: string;
+                attempt_limit: string;
             };
             pending: number;
             pending_limit: number;

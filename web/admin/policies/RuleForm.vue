@@ -246,7 +246,7 @@ function updateStrategy(rule: Rule, next: NonNullable<Rule['strategy']>) {
                 </div>
               </div>
               <label v-if="rule.order.includes('affinity')">
-                沿用会话允许多花的测试点数
+                沿用会话允许多花的采购单位数
                 <input
                   type="number"
                   inputmode="numeric"

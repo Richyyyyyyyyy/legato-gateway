@@ -69,7 +69,16 @@ const resources: Resources = {
     max_input: '8000',
     max_output: '1000',
   })),
-  procurement: { ceiling: '9007199254740993', pending: '18931', confirmed: '91127' },
+  procurement: {
+    ceiling: '9007199254740993',
+    pending: '18931',
+    confirmed: '91127',
+    pool: 'default',
+    currency: 'TEST',
+    scale: 0,
+    permits: '17',
+    attempt_limit: '0',
+  },
   pending: 17,
   pending_limit: 200,
 }
@@ -196,6 +205,7 @@ export async function site(page: Page, audience: Session['audience']) {
     { ...once, id: 'fixed', name: '固定委托线路' },
   ]
   const api = {
+    resources: structuredClone(resources),
     state,
     policies,
     previews: [] as (Schema['Replay'] | Schema['Scenario'])[],
@@ -267,7 +277,7 @@ export async function site(page: Page, audience: Session['audience']) {
       return send({ key: b.key, policy: b.policy, revision: session.revision })
     }
     if (!admin) throw new Error('Unexpected user endpoint ' + path)
-    if (path === 'resources') return send(resources)
+    if (path === 'resources') return send(api.resources)
     if (path === 'policies') return send({ items: policies })
     if (path === 'scopes') return send(state.current)
     if (path === 'publications') return send({ items: state.publications })

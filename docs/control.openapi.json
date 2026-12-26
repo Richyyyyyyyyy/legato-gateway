@@ -1711,12 +1711,38 @@
               "confirmed": {
                 "type": "string",
                 "pattern": "^(0|[1-9][0-9]{0,18})$"
+              },
+              "pool": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,47}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^(TEST|[A-Z]{3})$"
+              },
+              "scale": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 12
+              },
+              "permits": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,18})$"
+              },
+              "attempt_limit": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,18})$"
               }
             },
             "required": [
               "ceiling",
               "pending",
-              "confirmed"
+              "confirmed",
+              "pool",
+              "currency",
+              "scale",
+              "permits",
+              "attempt_limit"
             ]
           },
           "pending": {

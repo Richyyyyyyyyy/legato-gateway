@@ -39,11 +39,34 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
 | `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
-| `procurement_limit` | Site-wide cumulative limit in test credits, default zero. Reapplying a site does not reset confirmed costs or unknown obligations. |
+| `procurement_limit` | Site-wide cumulative limit in procurement units, default zero. Confirmed costs, unknown obligations and issued permits survive reapproval. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
 | `hold_seconds` | Default 600. Must exceed the request timeout by at least 5 seconds, at most 86,400. An unresolved standalone hold is released at expiry. |
 | `pending_limit` | Maximum open receipts, including unresolved holds. Default 1,024, range 1 to 100,000. New admissions stop at the limit. Recovery retains its own database pool. |
 | `valid_until` | Optional RFC 3339 UTC timestamp. Expired grants stop new admissions and sends. Renew by approving a new file. Keep clocks synchronized. |
+
+### Cumulative procurement terms
+
+Omit `procurement_terms` to keep the default test-credit pool without a separate attempt cap. For a bounded approval, include both `valid_until` and the complete terms. This example permits at most six sends across all keys and replicas, with up to 0.50 USD of total commitments. It does not grant a connection or authorize spending by itself.
+
+```json
+{
+  "valid_until": "2030-01-01T00:00:00Z",
+  "procurement_limit": 50000000,
+  "procurement_terms": {
+    "pool": "sample-pool",
+    "currency": "USD",
+    "scale": 8,
+    "attempt_limit": "6"
+  }
+}
+```
+
+Choose a pool name of up to 48 lowercase letters, digits or hyphens, starting with a letter. A three-letter uppercase currency label uses 1 to 12 decimal places. `TEST` has scale zero. Define every target cost, refusal fee and policy premium in the same integer unit. At scale 8, one unit is 0.00000001 of the currency. No exchange rates or currency conversions are applied. Retail wallets still use test credits. The attempt limit is a positive decimal string. Even a zero-cost permit counts.
+
+Use one database per purchasing pool. Approve a new ceiling or cumulative permit count with `apply`. The grant cannot change the pool, currency or scale, remove an existing count limit, or reduce a limit below outstanding use. An obligation retains its admission limits and UTC booking month. The month is for attribution only. A new month does not replenish the budget or clear pending costs.
+
+Stop and drain older writers before migrating. Existing installations stay on `default` with `TEST` units, all prior obligations count, and the unrecorded historical limits stay unknown. For rollback restore the previous program with a matched, reconciled backup offline. Never resume spending from a stale snapshot.
 
 ### Identities and secrets
 

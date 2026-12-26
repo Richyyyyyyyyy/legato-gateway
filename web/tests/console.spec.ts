@@ -87,6 +87,23 @@ test('user can change only an authorized standalone preset', async ({ page }) =>
   await click(page, '刷新')
   await expect(page.getByRole('alert')).toContainText('凭证无效')
 })
+test('an approved purchasing pool displays exact decimal units and cumulative permits', async ({ page }) => {
+  const { api, login } = await site(page, 'admin')
+  Object.assign(api.resources.procurement, {
+    pool: 'contract-a',
+    currency: 'USD',
+    scale: 8,
+    attempt_limit: '30',
+  })
+  await login()
+  await click(page, '连接与模型')
+  await expect(page.getByText('90,071,992.54740993')).toBeVisible()
+  await expect(page.getByText('已发许可 17 / 30 · contract-a')).toBeVisible()
+  await expect(page.getByText('1 个采购单位 = 0.00000001 USD')).toBeVisible()
+  await expect(page.getByText('已确认 0.00091127 · 待确认 0.00018931')).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expect(page.getByText('90,071,992.54740993')).toBeVisible()
+})
 test('diagnostic record, resources and historical comparison', async ({ page }) => {
   const { api, login } = await site(page, 'admin')
   await login()
@@ -211,8 +228,9 @@ test('branch editing, JSON rejection, draft and separate approval', async ({ pag
   await page.getByRole('button', { name: /编辑第 1 条条件/ }).click()
   await click(page, '删除第 1 条规则')
   await page.getByRole('button', { name: /编辑第 2 条排序/ }).click()
-  await page.getByLabel('沿用会话允许多花的测试点数').fill('25')
+  await page.getByLabel('沿用会话允许多花的采购单位数').fill('25')
   await click(page, '完成编辑')
+  await expect(page.getByText(/沿用会话最多多花 25 个采购单位/)).toBeVisible()
   await click(page, '保存草稿')
   await expect(page.getByText(/已校验并保存草稿/)).toBeVisible()
   expect(api.drafts[0].policy.rules[1].max_affinity_premium).toBe(25)

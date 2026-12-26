@@ -4,7 +4,7 @@ import { ListFilter, Search, Network, KeyRound, Layers3, Server } from '@lucide/
 import type { Resources } from '../shared/sdk/types'
 import type { Snapshot } from '../shared/useSession'
 import { explain, type Client } from '../shared/sdk/client'
-import { count, modeName } from '../shared/format'
+import { count, modeName, purchaseAmount } from '../shared/format'
 const props = defineProps<{ keysOnly: boolean; api: Client; data: Snapshot }>()
 defineEmits<{ inspect: [id: string]; edit: [id: string] }>()
 const inventory = shallowRef<Resources>()
@@ -115,14 +115,23 @@ watch(() => props.data, load, { immediate: true })
       <section class="panel pad tight">
         <h3 class="row">
           <Layers3 />
-          采购上限 · 测试点数
+          采购上限 ·
+          {{ inventory.procurement.currency === 'TEST' ? '测试点数' : inventory.procurement.currency }}
         </h3>
         <strong :class="{ large: inventory.procurement.ceiling.length > 12 }">
-          {{ count(inventory.procurement.ceiling) }}
+          {{ purchaseAmount(inventory.procurement.ceiling, inventory.procurement.scale) }}
         </strong>
         <small>
-          已确认 {{ count(inventory.procurement.confirmed) }} · 待确认
-          {{ count(inventory.procurement.pending) }}
+          已确认 {{ purchaseAmount(inventory.procurement.confirmed, inventory.procurement.scale) }} · 待确认
+          {{ purchaseAmount(inventory.procurement.pending, inventory.procurement.scale) }}
+        </small>
+        <small v-if="inventory.procurement.attempt_limit !== '0'">
+          已发许可 {{ count(inventory.procurement.permits) }} /
+          {{ count(inventory.procurement.attempt_limit) }} · {{ inventory.procurement.pool }}
+        </small>
+        <small v-if="inventory.procurement.scale">
+          1 个采购单位 = {{ purchaseAmount('1', inventory.procurement.scale) }}
+          {{ inventory.procurement.currency }}
         </small>
       </section>
     </div>

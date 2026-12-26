@@ -38,7 +38,7 @@ const sections = [
     id: 'resources',
     title: '连接与模型',
     icon: Network,
-    summary: '核对连接、区域与并发上限，查看测试采购额度',
+    summary: '核对连接、区域与并发上限，核对采购额度及用量',
   },
   { id: 'keys', title: 'Key 授权', icon: KeyRound, summary: '核对授权范围、当前策略和测试点数' },
   {

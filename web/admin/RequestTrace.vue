@@ -106,9 +106,9 @@ function jump(index: number) {
         <dt>用量证据</dt>
         <dd>{{ stateText(attempt.evidence?.state ?? 'absent') }}</dd>
         <dt>采购上限</dt>
-        <dd>{{ count(attempt.max_cost) }} 测试点</dd>
+        <dd>{{ count(attempt.max_cost) }} 个采购单位</dd>
         <dt>确认采购</dt>
-        <dd>{{ attempt.cost == null ? '暂无记录' : count(attempt.cost) + ' 测试点' }}</dd>
+        <dd>{{ attempt.cost == null ? '暂无记录' : count(attempt.cost) + ' 个采购单位' }}</dd>
       </dl>
     </li>
   </ol>

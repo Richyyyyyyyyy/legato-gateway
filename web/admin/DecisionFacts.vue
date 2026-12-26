@@ -19,7 +19,7 @@ defineProps<{ facts: Facts }>()
             <th>候选</th>
             <th>故障域</th>
             <th>优先级</th>
-            <th>采购上限（点）</th>
+            <th>采购上限（采购单位）</th>
             <th>资格</th>
           </tr>
         </thead>
@@ -28,7 +28,7 @@ defineProps<{ facts: Facts }>()
             <td data-label="候选">{{ c.id }}</td>
             <td data-label="故障域">{{ c.domain }}</td>
             <td data-label="优先级">{{ c.priority }}</td>
-            <td data-label="采购上限（点）">{{ count(c.cost) }}</td>
+            <td data-label="采购上限（采购单位）">{{ count(c.cost) }}</td>
             <td>
               <span :class="['tag', c.excluded ? 'warn' : 'ok']">
                 {{ c.excluded ? reason(c.excluded) : '符合条件' }}

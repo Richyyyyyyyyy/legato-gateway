@@ -20,7 +20,7 @@ func TestRetailAndProcurement(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := tx(func(tr pgx.Tx) error {
-		if err := ledger.ConfigureBudget(ctx, tr, 10); err != nil {
+		if err := ledger.ConfigureBudget(ctx, tr, 10, ledger.Terms{}); err != nil {
 			return err
 		}
 		if err := ledger.Initialize(ctx, tr, "a", 100); err != nil {
