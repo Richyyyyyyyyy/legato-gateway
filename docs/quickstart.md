@@ -10,15 +10,19 @@ Download the archive for your OS and CPU and `SHA256SUMS` from the [release page
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf legato-v0.1.0-linux-amd64.tar.gz
-cd legato-v0.1.0-linux-amd64
+tar -xzf legato-v0.2.0-linux-amd64.tar.gz
+cd legato-v0.2.0-linux-amd64
 ./legato version
 ./legato preview -file examples/preview.json
 ```
 
 The prediction chooses `a` with `b` available only after a verified refusal. Change `facts.tools` to `true` in a copy of the file. The prediction now stops after one attempt. Preview has no database or credential dependency.
 
-A source checkout with Go 1.27.5 can produce the two executables with `go build -o legato ./cmd/legato` and `go build -o tools/legato-simulator ./engineering/cmd/simulator`.
+A source checkout with Go 1.27.5 can produce the gateway and simulator with `go build -o legato ./cmd/legato` and `go build -o tools/legato-simulator ./engineering/cmd/simulator`.
+
+## Try the web clients
+
+With a local test PostgreSQL database, run the [Studio tutorial](studio.md). It uses two independent origins, temporary access and a synthetic peer. This exercise is separate from the manual gateway setup below.
 
 ## Run the synthetic example
 
@@ -116,8 +120,8 @@ The included profiles support a restricted text subset. They require the declare
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
 
 ```sh
-docker load -i legato-v0.1.0-image-linux-amd64.tar.gz
-docker run --rm legato-gateway:v0.1.0-amd64 version
+docker load -i legato-v0.2.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.2.0-amd64 version
 ```
 
 On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
@@ -126,7 +130,7 @@ On Linux the following runs the local inference example with the same host loopb
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
   --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
-  legato-gateway:v0.1.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+  legato-gateway:v0.2.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
 ```
 
 The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.

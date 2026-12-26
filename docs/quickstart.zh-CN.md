@@ -9,17 +9,21 @@
 从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.1.0-windows-amd64.zip'
+$file = 'legato-v0.2.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.1.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.2.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
 
 预演会优先选择 `a`。只有拿到明确未执行的拒绝回执，才允许选择 `b`。复制一份示例，把 `facts.tools` 改成 `true` 再试，结果会变成最多一次。整个过程无需连接数据库或上游。
+
+## 体验管理端和用户端
+
+如已准备本地 PostgreSQL 测试库，请先试[本地策略工作台](studio.zh-CN.md)。工具包附带两套页面、临时授权和模拟请求。以下手动启动网关的步骤可以单独完成。
 
 ## 启动模拟上游和网关
 

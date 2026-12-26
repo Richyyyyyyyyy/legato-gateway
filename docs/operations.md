@@ -8,7 +8,7 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 `legato serve -config site.json` listens on `127.0.0.1:8080` by default. `-listen` overrides that address. The container command binds `:8080` so choose the host port mapping explicitly. An empty start with no `-config` exposes health checks, claims no inference route and contacts no upstream. Use `legato apply` with the current revision to approve a populated site, then restart with the populated file.
 
-`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
+`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
 
 | Command or endpoint | Access and behavior |
 | --- | --- |
@@ -37,6 +37,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | `models` | Up to 256 public model IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. Explicit binding asserts compatibility. Similar names do not imply equivalence. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
+| `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
 | `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
 | `procurement_limit` | Site-wide cumulative limit in test credits, default zero. Reapplying a site does not reset confirmed costs or unknown obligations. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
@@ -47,7 +48,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 ### Identities and secrets
 
 - A standalone key owns one test wallet. `opening_credits` initializes it once. Editing the opening value is rejected. `max_charge` limits each logical request. Both default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
-- A delegated key authenticates a registered test service. It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
+- A delegated key authenticates a registered test service. For new integrations, set `strict_delegation`, enumerate `targets` and use the [complete delegation contract](delegation.md). It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
 - Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.
 - Concurrency limits apply per key and per target across replicas and range from 1 to 1,024. Each process also rejects work above 64 simultaneous HTTP handlers. There is no unbounded waiting queue.
 

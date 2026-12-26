@@ -4,6 +4,8 @@
 
 Run `legato control` separately from inference. It serves only the management API on a loopback IP. The process needs the approved site, its original environment and a database already migrated by the matching binary. It neither bootstraps a site nor serves static files.
 
+For a complete example with local web clients, see [Studio](studio.md) or [中文演示](studio.zh-CN.md). For a separate deployment, follow the [web hosting guide](../web/README.md#hosting).
+
 ## Try the two audiences
 
 From a source checkout, build the binary and run the [synthetic example](quickstart.md#run-the-synthetic-example). Keep that terminal's environment. The [example grants](../internal/control/testdata/access.json) target site `lab`, generation `1`. Check the generation before starting.
