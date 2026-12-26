@@ -51,6 +51,7 @@ type Model struct {
 }
 
 type Target struct {
+	ProxyEnv    string          `json:"proxy_env,omitempty"`
 	Signals     *policy.Signals `json:"signals,omitempty"`
 	ID          string          `json:"id"`
 	Model       string          `json:"model"`
@@ -300,6 +301,7 @@ func (r *Runtime) hasProtocol(name string) bool {
 
 var (
 	keyRef    = regexp.MustCompile(`^LEGATO_KEY_[A-Z0-9_]{1,64}$`)
+	proxyRef  = regexp.MustCompile(`^LEGATO_PROXY_[A-Z0-9_]{1,64}$`)
 	targetRef = regexp.MustCompile(`^LEGATO_UPSTREAM_[A-Z0-9_]{1,64}$`)
 	token     = regexp.MustCompile(`^[A-Za-z0-9._~-]{32,256}$`)
 )
@@ -318,7 +320,11 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	if err := t.validateResources(a.Connector.Spec); err != nil {
 		return err
 	}
-	s, err := egress.New(t.Endpoint, a.Connector.Spec, secret(t.Credential))
+	proxy := secret(t.ProxyEnv)
+	if t.ProxyEnv != "" && proxy == "" {
+		return errors.New("missing approved proxy endpoint")
+	}
+	s, err := egress.New(t.Endpoint, a.Connector.Spec, egress.Binding{Credential: secret(t.Credential), Proxy: proxy})
 	if err != nil {
 		return err
 	}
@@ -332,6 +338,13 @@ func (t Target) validateResources(spec protocol.Connector) error {
 	}
 	if t.DeclineCost != nil && (*t.DeclineCost < 0 || *t.DeclineCost > ledger.MaxCredits || spec.Decline == nil) {
 		return errors.New("decline charge requires explicit rejection evidence")
+	}
+	return t.validateReferences(spec)
+}
+
+func (t Target) validateReferences(spec protocol.Connector) error {
+	if t.ProxyEnv != "" && !proxyRef.MatchString(t.ProxyEnv) {
+		return errors.New("invalid proxy_env reference")
 	}
 	if t.Credential != "" && !targetRef.MatchString(t.Credential) {
 		return errors.New("invalid credential reference")

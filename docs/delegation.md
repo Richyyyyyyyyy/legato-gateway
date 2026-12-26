@@ -20,6 +20,8 @@ On a pre-authorized model route, send the original validated JSON and the config
 
 Treat an ingress identifier as one trust domain. The trusted ingress and delegation ID form the unique scope. Subject, deadline, operation, caller binding and body are immutable facts. A duplicate returns HTTP 409. A changed intent cannot retrieve the original request ID through that submission. The first trial permits one physical attempt with no client-provided session, personal state or model fallback. No operational authorization is inferred from a subject hash. A missing acknowledgment is an unknown result.
 
+The delegated adapter preserves HTTP 400, 413, 422, 429, 503 and 504 for unverified upstream failures. It accepts a single integer `Retry-After` from 0 to 3,600 seconds on 429 or 503. Response bodies, account headers and credentials are not relayed. This changes only the returned error class. A status or delay alone never permits another send.
+
 ## Control requests
 
 Authenticate with the same bearer credential. The endpoints below use the delegation ID, independent of the model request's public ID.

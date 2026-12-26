@@ -25,6 +25,7 @@ type Endpoint struct {
 }
 
 type Sender struct {
+	proxied       bool
 	url           string
 	transport     *http.Transport
 	auth          *protocol.Header
@@ -122,7 +123,15 @@ func dial(pin netip.Addr) func(context.Context, string, string) (net.Conn, error
 	}
 }
 
-func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
+// Binding values are resolved locally. A package can request a credential
+// slot, but it cannot supply an endpoint or choose an egress proxy.
+type Binding struct {
+	Credential string
+	Proxy      string
+}
+
+func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
+	secret := binding.Credential
 	u, pin, err := e.validate()
 	if err != nil {
 		return nil, err
@@ -139,10 +148,16 @@ func New(e Endpoint, c protocol.Connector, secret string) (*Sender, error) {
 		TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 60 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second,
 	}
+	if binding.Proxy != "" {
+		tr.DialContext, err = approvedProxy(binding.Proxy, u, pin)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// HTTP/1 only. One non-replayable POST per durable permit.
 	tr.Protocols = new(http.Protocols)
 	tr.Protocols.SetHTTP1(true)
-	return &Sender{url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}, nil
+	return &Sender{proxied: binding.Proxy != "", url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}, nil
 }
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
@@ -178,5 +193,15 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attem
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)
 	}
 	// RoundTrip never follows a redirect. The caller receives no incoming headers.
-	return s.transport.RoundTrip(req)
+	if !s.proxied {
+		return s.transport.RoundTrip(req)
+	}
+	// net/http may detach the context of a dial for future connection reuse.
+	// A relay exchanging credentials must instead stop with this exact intent.
+	tr := s.transport.Clone()
+	tr.DisableKeepAlives = true
+	tr.DialContext = func(_ context.Context, network, address string) (net.Conn, error) {
+		return s.transport.DialContext(req.Context(), network, address)
+	}
+	return tr.RoundTrip(req)
 }

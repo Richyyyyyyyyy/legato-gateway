@@ -95,7 +95,7 @@ func (c *call) refusal(res *http.Response) *journal.Ticket {
 			next, err := c.store.Decline(ctx, c.ticket, res.StatusCode, b, c.ctx.Err() == nil)
 			if err == nil {
 				if next == nil {
-					failure(c.w, 502, "upstream_declined")
+					c.upstreamFailure(res, "upstream_declined")
 				}
 				return next
 			}
@@ -106,7 +106,10 @@ func (c *call) refusal(res *http.Response) *journal.Ticket {
 			}
 		}
 	}
-	c.unknown("unverified_response", res.StatusCode, false)
+	ctx, cancel := c.finish()
+	defer cancel()
+	c.note("unknown", c.store.Unknown(ctx, c.ticket, "unverified_response", res.StatusCode, false))
+	c.upstreamFailure(res, "upstream_unconfirmed")
 	return nil
 }
 

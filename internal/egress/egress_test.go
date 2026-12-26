@@ -12,7 +12,7 @@ import (
 
 func TestDestinationBoundary(t *testing.T) {
 	for _, origin := range []string{"http://example.com", "https://127.0.0.1", "https://[::ffff:192.168.0.2]", "https://169.254.169.254", "https://user@host", "https://host/path", "https://host:0", "https://host?x=y"} {
-		if _, err := New(Endpoint{Origin: origin}, protocol.Connector{}, ""); err == nil {
+		if _, err := New(Endpoint{Origin: origin}, protocol.Connector{}, Binding{}); err == nil {
 			t.Fatal(origin)
 		}
 	}
@@ -21,7 +21,7 @@ func TestDestinationBoundary(t *testing.T) {
 			t.Fatal(ip)
 		}
 	}
-	if _, err := New(Endpoint{"http://127.0.0.1", "127.0.0.2"}, protocol.Connector{}, ""); err == nil {
+	if _, err := New(Endpoint{"http://127.0.0.1", "127.0.0.2"}, protocol.Connector{}, Binding{}); err == nil {
 		t.Fatal("mismatched pin")
 	}
 }
@@ -38,7 +38,7 @@ func TestNoRedirectOrReplay(t *testing.T) {
 	}))
 	defer peer.Close()
 	c := protocol.Connector{Path: "/ask", Auth: &protocol.Header{Name: "X-Api-Key"}}
-	s, err := New(Endpoint{peer.URL, "127.0.0.1"}, c, "synthetic")
+	s, err := New(Endpoint{peer.URL, "127.0.0.1"}, c, Binding{Credential: "synthetic"})
 	if err != nil {
 		t.Fatal(err)
 	}
