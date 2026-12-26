@@ -69,6 +69,7 @@ func Compile(d Document) (Plan, error) {
 			return p, fmt.Errorf("rule %d: invalid or repeated id", i)
 		}
 		ids[r.ID] = true
+		r.Order = slices.Clone(r.Order)
 		if err := r.validate(); err != nil {
 			return p, fmt.Errorf("rule %s: %w", r.ID, err)
 		}
@@ -138,7 +139,7 @@ func (p Plan) Decide(f Facts) (Decision, error) {
 		return Decision{}, errors.New("candidate limit exceeded")
 	}
 	rule := p.cases[f.index()]
-	d := Decision{Policy: p.id, Rule: rule.ID, Order: rule.Order}
+	d := Decision{Policy: p.id, Rule: rule.ID, Order: slices.Clone(rule.Order)}
 	first, ok := rule.best(f, "", "")
 	if !ok {
 		d.Stop = "no_eligible_target"

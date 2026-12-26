@@ -19,7 +19,7 @@ import (
 const module = "github.com/Richyyyyyyyyy/legato-gateway"
 
 var imports = map[string]string{
-	"cmd/legato":        "bundle contract database gateway journal site",
+	"cmd/legato":        "bundle contract database gateway journal ledger policy site",
 	"internal/contract": "",
 	"internal/database": "",
 	"internal/meter":    "",

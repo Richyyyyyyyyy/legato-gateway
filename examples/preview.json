@@ -1,0 +1,21 @@
+{
+  "format": "legato/v1",
+  "policy": {
+    "id": "session",
+    "rules": [
+      {"id": "tools-once", "when": "tools", "order": ["priority"], "attempts": 1},
+      {"id": "prefer-warm", "when": "always", "order": ["affinity", "priority"], "attempts": 2, "distinct_domain": true}
+    ]
+  },
+  "facts": {
+    "tools": false,
+    "stream": false,
+    "delegated": false,
+    "affinity": "a",
+    "candidates": [
+      {"id": "b", "domain": "west", "priority": 1, "cost": 10},
+      {"id": "a", "domain": "east", "priority": 2, "cost": 16},
+      {"id": "c", "domain": "west", "priority": 0, "cost": 5, "excluded": "region"}
+    ]
+  }
+}

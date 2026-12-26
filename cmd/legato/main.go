@@ -45,10 +45,14 @@ func run(ctx context.Context, args []string) error {
 		rand.Read(secret[:])
 		fmt.Println(base64.RawURLEncoding.EncodeToString(secret[:]))
 		return nil
+	case "preview":
+		return preview(args[1:])
 	case "pack":
 		return pack(args[1:])
 	case "serve":
 		return serve(ctx, args[1:])
+	case "balance", "export":
+		return wallet(ctx, args)
 	case "trace", "replay":
 		return inspect(ctx, args)
 	case "check", "apply", "bind", "head":
@@ -61,8 +65,11 @@ func run(ctx context.Context, args []string) error {
 const usage = `Legato Gateway
 
   serve [-config FILE] [-listen IP:PORT]     run the API and receipt worker
+  balance -key ID                            inspect a standalone wallet
+  export -key ID                             stream its journal to stdout as CSV
   trace -id REQUEST_ID                      read an operator receipt
   replay -id REQUEST_ID -config FILE -policy ID
+  preview -file SCENARIO                     simulate a policy without credentials
   keygen                                      print a new model API key
   pack -protocol FILE -connector FILE -out FILE
   check -config FILE                         compile a local site without network access
