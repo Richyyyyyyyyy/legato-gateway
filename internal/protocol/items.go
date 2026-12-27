@@ -54,7 +54,9 @@ func validObjects(v jsontext.Value, maximum int, accept func(object) bool) bool 
 	if v.Kind() != '[' {
 		return false
 	}
-	d := jsontext.NewDecoder(bytes.NewReader(v))
+	// Decode directly from this complete, read-only array. Each item is
+	// consumed before the next decoder operation.
+	d := jsontext.NewDecoder(bytes.NewBuffer(v))
 	if _, err := d.ReadToken(); err != nil {
 		return false
 	}
