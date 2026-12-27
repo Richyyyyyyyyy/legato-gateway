@@ -26,6 +26,24 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Shared upstream capacity
+
+Use `capacity_pools` when multiple targets consume one upstream concurrency allowance. For example, add the following property to a site and set `"capacity_pool": "paired"` on both targets. Keep each target's own `concurrency`.
+
+```json
+{
+  "capacity_pools": [{"id": "paired", "concurrency": 1}]
+}
+```
+
+Set the same stable pool ID on every target using the allowance, including replacements, aliases and distinct protocols. Targets do not inherit membership from a connector, region, URL, proxy or failure domain. Verify the assignment and exclude concurrent use outside this database before relying on the limit.
+
+A pool constrains dispatch after selection. A full pool blocks a new permit without buying another attempt. It does not grant a fallback or change ranking inputs. Lowering a limit blocks further claims until enough work has ended. It does not interrupt already authorized work.
+
+- A permit stores its original pool. A completed upstream response or a verified refusal releases the slot. Pending delivery can still occupy a customer slot.
+- A lost outcome stays in the pool, even after customer funds are released, supplier cost is recorded or the original target is retired. Do not change IDs to make capacity appear free. Reassigning an outstanding target between pools or removing its pool fails publication.
+- Unpooled targets retain their existing in-flight limit. Adding a pool to a previously unpooled target also requires its previous sends to be resolved. Review unknown outcomes before migrating.
+
 ## Shared test wallets
 
 Use an explicit wallet when multiple standalone Keys spend the same test credits. For example, on a fresh site add this property to the site object.
@@ -58,7 +76,7 @@ Watch the number and age of due receipts alongside completion latency. A faster 
 
 ## Upgrade an existing site
 
-**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Before migration, back up the database and stop all older writers. After migration v0.3.3 will refuse the newer migration history. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
+**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. After migration v0.3.3 will refuse the newer migration history. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
 The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
@@ -79,6 +97,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
 | `models` | Up to 256 internal IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. An optional `public_name` selects the [caller-facing name](#model-names) for that protocol. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
+| `capacity_pools` | Up to 256 optional [shared upstream limits](#shared-upstream-capacity). Each target can reference one `capacity_pool`. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
 | `wallets` | Up to 4,096 explicit [shared test wallets](#shared-test-wallets), each with its own opening amount and concurrency. |

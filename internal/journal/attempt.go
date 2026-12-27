@@ -52,7 +52,8 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if len(scope) == 0 {
 			return site.ErrStale
 		}
-		if err = capacity(ctx, tx, "target", t.Target, s.Runtime.Targets[t.Target].Concurrency); err != nil {
+		target := s.Runtime.Targets[t.Target]
+		if err = s.dispatchCapacity(ctx, tx, target); err != nil {
 			return err
 		}
 		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
@@ -66,9 +67,9 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 			t.Request, a.generation, scope).Exec(expectOne(ErrLost))
 		// Check the database clock after all capacity and budget lock waits.
 		// The transaction rolls back the commitment if this last fence loses.
-		batch.Queue(`UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
+		batch.Queue(`UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2,capacity_pool=nullif($6::text,'')
    WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz,$5::timestamptz)`,
-			t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline()).Exec(expectOne(site.ErrStale))
+			t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline(), string(target.CapacityPool)).Exec(expectOne(site.ErrStale))
 		return tx.SendBatch(ctx, &batch).Close()
 	})
 }

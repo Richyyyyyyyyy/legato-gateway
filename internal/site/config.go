@@ -28,21 +28,22 @@ const (
 )
 
 type Config struct {
-	ValidUntil  time.Time         `json:"valid_until,omitzero"`
-	Procurement ledger.Terms      `json:"procurement_terms,omitzero"`
-	Format      string            `json:"format"`
-	Site        string            `json:"site"`
-	Budget      int64             `json:"procurement_limit"`
-	Timeout     int               `json:"timeout_seconds"`
-	Hold        int               `json:"hold_seconds"`
-	Pending     int               `json:"pending_limit"`
-	Archives    []Lock            `json:"archives"`
-	Models      []Model           `json:"models"`
-	Targets     []Target          `json:"targets"`
-	Policies    []policy.Document `json:"policies"`
-	Groups      []Group           `json:"groups,omitempty"`
-	Keys        []Key             `json:"keys"`
-	Wallets     []Wallet          `json:"wallets,omitempty"`
+	ValidUntil    time.Time         `json:"valid_until,omitzero"`
+	Procurement   ledger.Terms      `json:"procurement_terms,omitzero"`
+	Format        string            `json:"format"`
+	Site          string            `json:"site"`
+	Budget        int64             `json:"procurement_limit"`
+	Timeout       int               `json:"timeout_seconds"`
+	Hold          int               `json:"hold_seconds"`
+	Pending       int               `json:"pending_limit"`
+	Archives      []Lock            `json:"archives"`
+	Models        []Model           `json:"models"`
+	Targets       []Target          `json:"targets"`
+	Policies      []policy.Document `json:"policies"`
+	Groups        []Group           `json:"groups,omitempty"`
+	Keys          []Key             `json:"keys"`
+	CapacityPools []CapacityPool    `json:"capacity_pools,omitempty"`
+	Wallets       []Wallet          `json:"wallets,omitempty"`
 }
 
 type Model struct {
@@ -55,20 +56,21 @@ type Model struct {
 }
 
 type Target struct {
-	ProxyEnv    string          `json:"proxy_env,omitempty"`
-	Signals     *policy.Signals `json:"signals,omitempty"`
-	ID          string          `json:"id"`
-	Model       string          `json:"model"`
-	Connector   string          `json:"connector"`
-	Native      string          `json:"native"`
-	Region      string          `json:"region"`
-	Domain      string          `json:"failure_domain"`
-	Priority    int             `json:"priority"`
-	Concurrency int             `json:"concurrency"`
-	Endpoint    egress.Endpoint `json:"endpoint"`
-	Credential  string          `json:"credential_env,omitempty"`
-	Cost        *meter.Rates    `json:"cost"`
-	DeclineCost *int64          `json:"verified_decline_cost,omitempty"`
+	CapacityPool OptionalID      `json:"capacity_pool,omitzero"`
+	ProxyEnv     string          `json:"proxy_env,omitempty"`
+	Signals      *policy.Signals `json:"signals,omitempty"`
+	ID           string          `json:"id"`
+	Model        string          `json:"model"`
+	Connector    string          `json:"connector"`
+	Native       string          `json:"native"`
+	Region       string          `json:"region"`
+	Domain       string          `json:"failure_domain"`
+	Priority     int             `json:"priority"`
+	Concurrency  int             `json:"concurrency"`
+	Endpoint     egress.Endpoint `json:"endpoint"`
+	Credential   string          `json:"credential_env,omitempty"`
+	Cost         *meter.Rates    `json:"cost"`
+	DeclineCost  *int64          `json:"verified_decline_cost,omitempty"`
 }
 
 type Key struct {
@@ -107,26 +109,27 @@ type Runtime struct {
 	modelTargets     map[string][]string
 	names            map[modelName]string
 
-	minimum     int64
-	validUntil  time.Time
-	procurement ledger.Terms
-	Site        string
-	Fingerprint string
-	Budget      int64
-	Timeout     time.Duration
-	Hold        time.Duration
-	Pending     int
-	Artifacts   []bundle.Artifact
-	Routes      map[string]Ingress
-	Models      map[string]Model
-	Targets     map[string]Deployment
-	Policies    map[string]policy.Plan
-	Groups      map[string]Group
-	online      *planCache
-	Keys        map[string]Key
-	Wallets     map[string]Wallet
-	auth        map[[32]byte]string
-	outbound    map[[32]byte]bool
+	minimum       int64
+	validUntil    time.Time
+	procurement   ledger.Terms
+	Site          string
+	Fingerprint   string
+	Budget        int64
+	Timeout       time.Duration
+	Hold          time.Duration
+	Pending       int
+	Artifacts     []bundle.Artifact
+	Routes        map[string]Ingress
+	Models        map[string]Model
+	Targets       map[string]Deployment
+	Policies      map[string]policy.Plan
+	Groups        map[string]Group
+	online        *planCache
+	Keys          map[string]Key
+	CapacityPools map[string]CapacityPool
+	Wallets       map[string]Wallet
+	auth          map[[32]byte]string
+	outbound      map[[32]byte]bool
 }
 
 func (r *Runtime) Authenticate(secret string) (Key, bool) {
@@ -194,6 +197,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	if err = r.catalog(c.Models, c.Policies); err != nil {
+		return nil, err
+	}
+	if err = r.configureCapacity(c); err != nil {
 		return nil, err
 	}
 	if err = r.configureWallets(c.Wallets); err != nil {
