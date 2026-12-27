@@ -42,6 +42,7 @@ type Config struct {
 	Policies    []policy.Document `json:"policies"`
 	Groups      []Group           `json:"groups,omitempty"`
 	Keys        []Key             `json:"keys"`
+	Wallets     []Wallet          `json:"wallets,omitempty"`
 }
 
 type Model struct {
@@ -71,6 +72,7 @@ type Target struct {
 }
 
 type Key struct {
+	Wallet               OptionalID  `json:"wallet,omitzero"`
 	Group                string      `json:"group,omitempty"`
 	RequireDispatchGrant bool        `json:"require_dispatch_grant,omitzero"`
 	TrialSuccessor       bool        `json:"trial_successor,omitzero"`
@@ -122,6 +124,7 @@ type Runtime struct {
 	Groups      map[string]Group
 	online      *planCache
 	Keys        map[string]Key
+	Wallets     map[string]Wallet
 	auth        map[[32]byte]string
 	outbound    map[[32]byte]bool
 }
@@ -193,6 +196,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	if err = r.catalog(c.Models, c.Policies); err != nil {
 		return nil, err
 	}
+	if err = r.configureWallets(c.Wallets); err != nil {
+		return nil, err
+	}
 	if err = r.configureGroups(c.Groups); err != nil {
 		return nil, err
 	}
@@ -260,7 +266,7 @@ func (c Config) checkLimits() error {
 	if c.Procurement != (ledger.Terms{}) && (!c.Procurement.Valid() || c.ValidUntil.IsZero()) {
 		return errors.New("a bounded procurement pool requires valid terms and valid_until")
 	}
-	if len(c.Targets) > policy.MaxCandidates || len(c.Archives) > 64 || len(c.Models) > 256 || len(c.Keys) > 4096 || len(c.Policies) > 128 {
+	if len(c.Targets) > policy.MaxCandidates || len(c.Archives) > 64 || len(c.Models) > 256 || len(c.Keys) > 4096 || len(c.Wallets) > 4096 || len(c.Policies) > 128 {
 		return errors.New("site resource limit exceeded")
 	}
 	return nil
@@ -437,7 +443,6 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 }
 
 func (k Key) validateAuthority() error {
-
 	if k.Concurrency < 1 || k.Concurrency > 1024 || len(k.Models) == 0 || len(k.Regions) == 0 {
 		return errors.New("invalid concurrency or missing grants")
 	}

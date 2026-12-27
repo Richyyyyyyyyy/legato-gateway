@@ -8,8 +8,25 @@ import (
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
+
+func TestKeyAccessDoesNotDiscloseSharedFunds(t *testing.T) {
+	c := testdb.Config(t)
+	c.Wallets = []site.Wallet{{ID: "group-funds", Credits: 4444, Concurrency: 2}}
+	for n := range 2 {
+		c.Keys[n].Wallet = "group-funds"
+		c.Keys[n].Credits = 0
+	}
+	r := setupSite(t, c)
+	for _, env := range []string{ownerEnv, adminEnv} {
+		keys := r.call(t, env, "keys", "", 200)
+		if !strings.Contains(keys, `"one"`) || strings.Contains(keys, "balance") || strings.Contains(keys, "group-funds") || strings.Contains(keys, "4444") {
+			t.Fatal(keys)
+		}
+	}
+}
 
 func TestModelNamesFollowTheAudience(t *testing.T) {
 	c := testdb.Config(t)

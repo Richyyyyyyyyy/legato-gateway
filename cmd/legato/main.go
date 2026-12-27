@@ -71,8 +71,8 @@ const usage = `Legato Gateway
   serve [-config FILE] [-listen IP:PORT]     run the API and receipt worker
   control -config FILE -access FILE [-listen IP:PORT]
                                               run the management API
-  balance -key ID                            inspect a standalone wallet
-  export -key ID                             stream its journal to stdout as CSV
+  balance (-key ID | -wallet ID)             inspect a standalone wallet
+  export (-key ID | -wallet ID)              stream its journal to stdout as CSV
   obligation -attempt ATTEMPT_ID              inspect a purchasing commitment
   record-statement -file FILE                 book one verified final supplier amount
   trace -id REQUEST_ID                      read an operator receipt

@@ -149,9 +149,22 @@ func (i Intent) bindGrant(d policy.Decision) *grantBinding {
 	return &grantBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: generation, dispatch: i.DispatchGeneration != 0}
 }
 
+// Resolve the authenticated ID against this replica's approved snapshot.
+// Never take a wallet, a charge ceiling or a concurrency limit from a copy
+// that may have been prepared against a different binding.
+func (s Store) approvedIntent(i Intent) (Intent, bool) {
+	k, ok := s.Runtime.Keys[i.Key.ID]
+	if !ok || k.Mode != i.Key.Mode || k.Wallet != i.Key.Wallet || k.Concurrency != i.Key.Concurrency || k.MaxCharge != i.Key.MaxCharge || k.Ingress != i.Key.Ingress {
+		return Intent{}, false
+	}
+	i.Key = k
+	return i, i.validAuthority()
+}
+
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	var ticket Ticket
-	if !i.validAuthority() {
+	i, ok := s.approvedIntent(i)
+	if !ok {
 		return ticket, site.ErrDenied
 	}
 	m, bound, err := s.Runtime.Quote(i.Key, i.Route, i.Input)
@@ -170,7 +183,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return s.fenceRefusal(ctx, tx, i, head, &ticket, err)
 		}
 		d, facts, session := selection.decision, selection.facts, selection.affinity
-		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
+		if err = s.admissionCapacity(ctx, tx, i.Key); err != nil {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
@@ -199,7 +212,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 				return err
 			}
 			batch = pgx.Batch{}
-			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
+			if err = ledger.Reserve(ctx, tx, i.Key.WalletID(), ticket.Request, bound, expires); err != nil {
 				return err
 			}
 		}
@@ -326,10 +339,29 @@ func (s Store) queueAttempt(batch *pgx.Batch, t Ticket, f policy.Facts, n int) e
 // Serialize a scope only after planning and before acquiring ledger rows.
 // Otherwise a burst of new arrivals queues on the same wallet as settlement.
 // The fresh READ COMMITTED count excludes this not-yet-active claim.
+func (s Store) admissionCapacity(ctx context.Context, tx pgx.Tx, k site.Key) error {
+	if k.Wallet != "" {
+		w := s.Runtime.Wallets[string(k.Wallet)]
+		if err := capacity(ctx, tx, "wallet", k.WalletID(), w.Concurrency); err != nil {
+			return err
+		}
+	}
+	return capacity(ctx, tx, "key", k.ID, k.Concurrency)
+}
+
 func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
-	sql := `SELECT count(*) FROM requests WHERE key_id=$1 AND (state IN ('planned','sent') OR delivery='pending')`
-	if kind == "target" {
+	const active = `(state IN ('planned','sent') OR delivery='pending')`
+	var sql string
+	switch kind {
+	case "key":
+		sql = `SELECT count(*) FROM requests WHERE key_id=$1 AND ` + active
+	case "wallet":
+		// Include work admitted by a retired Key in a previous generation.
+		sql = `SELECT count(*) FROM requests JOIN key_wallets USING(key_id) WHERE shared_wallet=$1 AND ` + active
+	case "target":
 		sql = "SELECT count(*) FROM attempts WHERE target=$1 AND state='sent'"
+	default:
+		return ErrCapacity
 	}
 	var n int
 	var batch pgx.Batch

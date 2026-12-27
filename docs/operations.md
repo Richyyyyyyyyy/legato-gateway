@@ -18,13 +18,29 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 | `legato head -config FILE` | Print the approved site, revision, resource generation, fingerprint and policy bindings. |
 | `legato trace -id ID` | Read the logical request, candidate exclusions, selected rule, attempts, evidence, delivery and settlement. |
 | `legato replay -id ID -config FILE -policy POLICY` | Apply another compiled policy to the original frozen decision inputs. It reports a prediction and never invokes a model. |
-| `legato balance -key ID`, `legato export -key ID` | Read one standalone wallet or stream its movements as CSV under a read-only snapshot. |
+| `legato balance -key ID`, `legato export -key ID` | Read a dedicated test wallet or stream its movements as CSV. Use `-wallet ID` instead of `-key ID` for an explicitly shared wallet. Both views use a read-only snapshot. |
 | `GET /livez` | HTTP process is responsive. |
 | `GET /readyz` | Database is reachable and the local release is current. Readiness does not certify model availability or spendable budget. |
 | `GET /_legato/models` | With a bearer key, list its configured public model grants. |
 | `GET /_legato/requests/ID` | With the same bearer key, return the caller's receipt. Another key sees HTTP 404. No prompts, answers, costs of procurement or other keys' history are returned. |
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
+
+## Shared test wallets
+
+Use an explicit wallet when multiple standalone Keys spend the same test credits. For example, on a fresh site add this property to the site object.
+
+```json
+{
+  "wallets": [{"id": "team", "opening_credits": 100, "concurrency": 2}]
+}
+```
+
+On each participating standalone Key, replace `opening_credits` with `"wallet": "team"`. Keep the per-Key `max_charge`, model list, concurrency and other grants. The two slots apply across member Keys and replicas. A logical request occupies a slot while planned, sent or awaiting the downstream write. Removing a Key cannot release its in-flight work. A second approved attempt keeps the original reservation.
+
+Wallet membership is permanent for a Key ID. Removing and later restoring a member cannot move it to another wallet, make it a dedicated Key or turn it into a delegation. Use fresh Key IDs for new members. Publishing a site never transfers existing credits. Changing the opening amount fails. Keep a stable wallet ID even if its membership becomes empty.
+
+An operator can inspect the aggregate with `legato balance -wallet team` and `legato export -wallet team`. Key views omit the aggregate. Membership gives no access to another Key's receipts, sessions or policies. A policy group alone does not share funds. These are nonnegative integer test credits with no currency conversion, deposit or debt import.
 
 ## Model names
 
@@ -42,7 +58,7 @@ Watch the number and age of due receipts alongside completion latency. A faster 
 
 ## Upgrade an existing site
 
-**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Before migration, back up the database and stop all older writers. After migration v0.3.3 will refuse the newer migration history. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
+**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Before migration, back up the database and stop all older writers. After migration v0.3.3 will refuse the newer migration history. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
 The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
@@ -65,6 +81,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
+| `wallets` | Up to 4,096 explicit [shared test wallets](#shared-test-wallets), each with its own opening amount and concurrency. |
 | `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
 | `procurement_limit` | Site-wide cumulative limit in procurement units, default zero. Confirmed costs, unknown obligations and issued permits survive reapproval. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
@@ -97,7 +114,7 @@ Stop and drain older writers before migrating. Existing installations stay on `d
 
 ### Identities and secrets
 
-- A standalone key owns one test wallet. `opening_credits` initializes it once. Editing the opening value is rejected. `max_charge` limits each logical request. Both default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
+- A standalone Key has a dedicated test wallet by default. `opening_credits` initializes it once. Omit the field when referencing a shared wallet. `max_charge` limits each logical request. Both amounts default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
 - A delegated key authenticates a registered test service. For new integrations, set `strict_delegation`, enumerate `targets` and use the [complete delegation contract](delegation.md). It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
 - Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.
 - Concurrency limits apply per key and per target across replicas and range from 1 to 1,024. Each process also rejects work above 64 simultaneous HTTP handlers. There is no unbounded waiting queue.
