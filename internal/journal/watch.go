@@ -37,11 +37,7 @@ func (s Store) RecheckDispatch(ctx context.Context, t Ticket) (bool, error) {
 		return false, site.ErrStale
 	}
 	var suspended bool
-	err := database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
-		head, err := s.Runtime.Grant(ctx, tx, "")
-		if err != nil {
-			return err
-		}
+	err := s.Runtime.WithGrant(ctx, s.DB.Finish, "", func(tx pgx.Tx, head site.Release) error {
 		var batch pgx.Batch
 		s.Runtime.GuardPermit(&batch, t.Target)
 		batch.Queue(`SELECT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=ANY($3::text[]))

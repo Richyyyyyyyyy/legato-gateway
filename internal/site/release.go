@@ -8,6 +8,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
@@ -28,6 +29,22 @@ type Release struct {
 // precede or follow the transaction that fixes the request's release.
 func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
 	var h Release
+	var batch pgx.Batch
+	queueCurrent(&batch, key, &h)
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
+		return Release{}, err
+	}
+	return h, nil
+}
+
+func releaseRead(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnpublished
+	}
+	return err
+}
+
+func queueCurrent(batch *pgx.Batch, key *string, h *Release) {
 	var scopes any
 	if key == nil {
 		scopes = &h.scopes
@@ -35,10 +52,9 @@ func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
 	// Waiting for a publication can move the head to a revision that was
 	// invisible to the locking statement's snapshot. Keep the lock but read
 	// the release in a fresh READ COMMITTED statement in the same batch.
-	var batch pgx.Batch
 	var locked int64
 	batch.Queue("SELECT revision FROM active_release WHERE singleton FOR SHARE").
-		QueryRow(func(row pgx.Row) error { return row.Scan(&locked) })
+		QueryRow(func(row pgx.Row) error { return releaseRead(row.Scan(&locked)) })
 	batch.Queue(`SELECT r.site,r.revision,r.generation,r.fingerprint,
    CASE WHEN $1::text IS NULL THEN r.bindings
         WHEN $1='' THEN '{}'::jsonb
@@ -46,26 +62,32 @@ func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
    CASE WHEN $1 IS NULL THEN r.scopes END
   FROM active_release h JOIN releases r USING(revision)
   WHERE h.singleton`, key).QueryRow(func(row pgx.Row) error {
-		return row.Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings, scopes)
+		if err := row.Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings, scopes); err != nil {
+			return releaseRead(err)
+		}
+		if h.Revision != locked {
+			return ErrStale
+		}
+		return nil
 	})
-	err := tx.SendBatch(ctx, &batch).Close()
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Release{}, ErrUnpublished
-	}
-	if err == nil && h.Revision != locked {
-		return Release{}, ErrStale
-	}
-	return h, err
+}
+
+// WithGrant batches BEGIN with the same two release reads as Grant.
+// Validate before taking any request, budget or connector lock.
+func (r *Runtime) WithGrant(ctx context.Context, pool *pgxpool.Pool, key string, fn func(pgx.Tx, Release) error) error {
+	var h Release
+	return database.TxBatch(ctx, pool, func(b *pgx.Batch) { queueCurrent(b, &key, &h) }, func(tx pgx.Tx) error {
+		if err := r.checkGrant(h, &key); err != nil {
+			return err
+		}
+		return fn(tx, h)
+	})
 }
 
 // Grant projects only the referenced binding on the hot path. An empty key
 // checks generation and liveness without decoding every key in the site.
 func (r *Runtime) Grant(ctx context.Context, tx pgx.Tx, key string) (Release, error) {
-	h, err := r.approved(ctx, tx, &key)
-	if err == nil && key != "" && h.Bindings[key] == "" {
-		return Release{}, ErrStale
-	}
-	return h, err
+	return r.approved(ctx, tx, &key)
 }
 
 func (r *Runtime) approved(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
@@ -73,10 +95,17 @@ func (r *Runtime) approved(ctx context.Context, tx pgx.Tx, key *string) (Release
 	if err != nil {
 		return h, err
 	}
-	if h.Fingerprint != r.Fingerprint || !r.validAt(h.Revision) {
-		return Release{}, ErrStale
+	if err = r.checkGrant(h, key); err != nil {
+		return Release{}, err
 	}
 	return h, nil
+}
+
+func (r *Runtime) checkGrant(h Release, key *string) error {
+	if h.Fingerprint != r.Fingerprint || !r.validAt(h.Revision) || (key != nil && *key != "" && h.Bindings[*key] == "") {
+		return ErrStale
+	}
+	return nil
 }
 
 func (r *Runtime) publish(ctx context.Context, db *database.Pools, expect int64, edit func(pgx.Tx, *Release) error, finish func(pgx.Tx) error) (Release, error) {

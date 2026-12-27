@@ -159,11 +159,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		return ticket, err
 	}
 	scope, meaning := i.identity(s.Runtime.Site)
-	err = database.Tx(ctx, s.DB.Admission, func(tx pgx.Tx) error {
-		head, err := s.Runtime.Grant(ctx, tx, i.Key.ID)
-		if err != nil {
-			return err
-		}
+	err = s.Runtime.WithGrant(ctx, s.DB.Admission, i.Key.ID, func(tx pgx.Tx, head site.Release) error {
 		existing, err := i.bindScope(ctx, tx, scope, meaning)
 		if err != nil {
 			ticket.Request = existing
