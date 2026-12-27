@@ -101,19 +101,19 @@ func (x Exchange) validToolResult(o object) bool {
 
 // This runs on every marker frame, including a usage-only tail. A complete
 // call in the JSON branch cannot bypass fragment validation in a stream.
-func (s *streamState) checkToolFrame(o object) error {
+func (s *streamState) checkToolFrame(o object, cursor *pathCursor, finish jsontext.Value) error {
 	t := s.Protocol.Response.Tools
 	if t == nil {
 		return nil
 	}
-	if !o.oneResult(t.Items) || hasValue(o.get(t.Items)) {
+	if !o.oneResult(t.Items) || hasValue(o.getWith(t.Items, cursor)) {
 		return ErrInvalid
 	}
 	spec := s.spec.Tools
 	if spec == nil || !o.oneResult(spec.Items) {
 		return ErrInvalid
 	}
-	if items := o.get(spec.Items); hasValue(items) {
+	if items := o.getWith(spec.Items, cursor); hasValue(items) {
 		if !s.AllowTools {
 			return ErrInvalid
 		}
@@ -121,7 +121,6 @@ func (s *streamState) checkToolFrame(o object) error {
 			return err
 		}
 	}
-	finish := o.get(s.Protocol.Response.Finish)
 	if hasValue(finish) && (stringValue(finish) == t.Finish) != s.tools.started {
 		return ErrInvalid
 	}

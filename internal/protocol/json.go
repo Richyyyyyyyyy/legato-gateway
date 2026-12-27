@@ -51,24 +51,45 @@ func (o object) exactField(name string) (jsontext.Value, bool) {
 // Selectors can address object fields and the first item of an array only.
 // Input has already passed strict parsing. A missing field stays distinct from null.
 func (o object) get(path string) jsontext.Value {
+	return o.getWith(path, nil)
+}
+
+func (o object) getWith(path string, c *pathCursor) jsontext.Value {
 	head, tail, more := strings.Cut(path, ".")
 	v := o[head]
 	if !more {
 		return v
 	}
-	v, _ = locate(v, tail)
+	if c == nil {
+		c = new(pathCursor)
+	}
+	v, _ = c.locate(v, tail)
 	return v
 }
 
 // locate returns the selected value and its byte offset within a validated
 // document. A decoder may buffer input, so offsets use its logical position.
 func locate(v jsontext.Value, path string) (jsontext.Value, int) {
+	var c pathCursor
+	return c.locate(v, path)
+}
+
+// A cursor is local to a single lookup or frame. Nothing is pooled across
+// messages. Each Reset starts a fresh strict decode.
+type pathCursor struct {
+	buf bytes.Buffer
+	dec jsontext.Decoder
+}
+
+func (c *pathCursor) locate(v jsontext.Value, path string) (jsontext.Value, int) {
 	offset := 0
 	for part := range strings.SplitSeq(path, ".") {
 		if len(v) == 0 {
 			return nil, 0
 		}
-		d := jsontext.NewDecoder(bytes.NewBuffer(v))
+		c.buf = *bytes.NewBuffer(v)
+		d := &c.dec
+		d.Reset(&c.buf)
 		t, err := d.ReadToken()
 		if err != nil {
 			return nil, 0
@@ -80,11 +101,19 @@ func locate(v jsontext.Value, path string) (jsontext.Value, int) {
 		} else if t.Kind() != '[' || part != "0" {
 			return nil, 0
 		}
-		v, err = d.ReadValue()
+		partValue, err := d.ReadValue()
 		if err != nil {
 			return nil, 0
 		}
-		offset += int(d.InputOffset()) - len(v)
+		// ReadValue is borrowed until the next decoder operation. Return a
+		// capped subslice of the original validated bytes, never decoder memory.
+		end := int(d.InputOffset())
+		start := end - len(partValue)
+		if start < 0 || end > len(v) {
+			return nil, 0
+		}
+		offset += start
+		v = v[start:end:end]
 	}
 	return v, offset
 }
