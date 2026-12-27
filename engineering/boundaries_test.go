@@ -99,7 +99,7 @@ func TestHostOwnership(t *testing.T) {
 		"control": "control_operations control_drafts",
 		"site":    "releases active_release artifacts suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
-		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts",
+		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
 	}
 	for _, root := range []string{"../internal", "../cmd/legato"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

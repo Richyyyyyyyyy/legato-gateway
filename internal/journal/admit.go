@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -18,6 +19,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -34,27 +36,33 @@ type Store struct {
 }
 
 type Intent struct {
-	Deadline    time.Time
-	Subject     string
-	Key         site.Key
-	Route       site.Ingress
-	Input       protocol.Input
-	Idempotency string
-	Session     string
-	Digest      string
+	DispatchGeneration int64
+	RefusalReceipt     string
+	TrialGeneration    int64
+	Deadline           time.Time
+	Subject            string
+	Key                site.Key
+	Route              site.Ingress
+	Input              protocol.Input
+	Idempotency        string
+	Session            string
+	Digest             string
 }
 
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
-	session  string
-	Request  string
-	Attempt  string
-	Version  int
-	Target   string
-	Deadline time.Time
-	Model    site.Model
-	Limit    int64
+	Refusal    string `json:"-"`
+	grant      *grantBinding
+	grantUntil time.Time
+	session    string
+	Request    string
+	Attempt    string
+	Version    int
+	Target     string
+	Deadline   time.Time
+	Model      site.Model
+	Limit      int64
 }
 
 // OutboundSession is an opaque, target-scoped hint. A request without a
@@ -92,12 +100,58 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 	if i.Subject != "" {
 		meaning = fingerprint(meaning, i.Subject, i.Deadline.UTC().Format(time.RFC3339))
 	}
+	if i.TrialGeneration != 0 {
+		meaning = fingerprint(meaning, "trial", strconv.FormatInt(i.TrialGeneration, 10))
+	}
+	if i.DispatchGeneration != 0 {
+		meaning = fingerprint(meaning, "dispatch", strconv.FormatInt(i.DispatchGeneration, 10))
+	}
+	if i.RefusalReceipt != "" {
+		meaning = fingerprint(meaning, "refusal", i.RefusalReceipt)
+	}
 	return scope, meaning
+}
+
+func (i Intent) validReceiptBinding() bool {
+	if i.Key.RequireDispatchGrant && i.DispatchGeneration == 0 {
+		return false
+	}
+	if i.DispatchGeneration != 0 && (i.DispatchGeneration < 0 || i.RefusalReceipt == "") {
+		return false
+	}
+	if i.RefusalReceipt != "" && (i.Key.Mode != site.Delegated || !i.Key.StrictDelegation || i.TrialGeneration != 0 || i.Subject == "" || i.Deadline.IsZero()) {
+		return false
+	}
+	return true
+}
+
+func (i Intent) validAuthority() bool {
+	if !i.validReceiptBinding() {
+		return false
+	}
+	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
+		return false
+	}
+	if i.TrialGeneration != 0 && (i.TrialGeneration < 0 || !i.Key.TrialSuccessor || !i.Key.StrictDelegation || i.Key.Mode != site.Delegated) {
+		return false
+	}
+	return true
+}
+
+func (i Intent) bindGrant(d policy.Decision) *grantBinding {
+	generation := i.DispatchGeneration
+	if generation == 0 {
+		if i.TrialGeneration == 0 || d.OnDecline == "" {
+			return nil
+		}
+		generation = i.TrialGeneration
+	}
+	return &grantBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: generation, dispatch: i.DispatchGeneration != 0}
 }
 
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	var ticket Ticket
-	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
+	if !i.validAuthority() {
 		return ticket, site.ErrDenied
 	}
 	m, bound, err := s.Runtime.Quote(i.Key, i.Route, i.Input)
@@ -110,46 +164,59 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err != nil {
 			return err
 		}
-		existing, err := duplicate(ctx, tx, scope, meaning, i.Key.Mode == site.Delegated)
+		existing, err := i.bindScope(ctx, tx, scope, meaning)
 		if err != nil {
 			ticket.Request = existing
 			return err
 		}
 		selection, err := s.choose(ctx, tx, i, m, head)
 		if err != nil {
-			return err
+			return s.fenceRefusal(ctx, tx, i, head, &ticket, err)
 		}
 		d, facts, session := selection.decision, selection.facts, selection.affinity
 		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		ticket.grant = i.bindGrant(d)
+		// Keep each statement's snapshot and order. All writes are provisional
+		// until the final workload check and transaction commit succeed.
+		var batch pgx.Batch
 		var expires time.Time
-		err = tx.QueryRow(ctx, `INSERT INTO requests
+		batch.Queue(`INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
      current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
      least(now()+$16::interval,$18::timestamptz),now()+$17::interval,
      least(now()+$16::interval,$18::timestamptz)+interval '5 seconds')
     RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
-			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).Scan(&ticket.Deadline, &expires)
-		if err != nil {
-			return err
-		}
-		if err = s.plan(ctx, tx, ticket, facts, 1); err != nil {
+			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail,
+			s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).
+			QueryRow(func(row pgx.Row) error { return row.Scan(&ticket.Deadline, &expires) })
+		if err = s.queueAttempt(&batch, ticket, facts, 1); err != nil {
 			return err
 		}
 		if i.Key.Mode == site.Standalone {
+			// Reservation depends on the database expiry and must still precede
+			// the shared workload row. Delegations never enter this branch.
+			if err = tx.SendBatch(ctx, &batch).Close(); err != nil {
+				return err
+			}
+			batch = pgx.Batch{}
 			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
 				return err
 			}
 		}
-		tag, err := tx.Exec(ctx, "UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending)
-		if err == nil && tag.RowsAffected() != 1 {
-			return ErrCapacity
-		}
-		return err
+		batch.Queue("UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending).
+			Exec(expectOne(ErrCapacity))
+		return tx.SendBatch(ctx, &batch).Close()
 	})
+	if ticket.Refusal != "" {
+		if err != nil {
+			return Ticket{}, err
+		}
+		return ticket, ErrNoRoute
+	}
 	return ticket, err
 }
 
@@ -176,6 +243,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
+	facts.TrialGeneration = i.TrialGeneration
 	d, err := plan.Decide(facts)
 	if err != nil {
 		return selection{}, err
@@ -195,11 +263,11 @@ func (i Intent) authorizedUntil() *time.Time {
 
 // Batch the trip, keeping the lock and reads in separate statements. Under
 // READ COMMITTED each read must see commits made while waiting for the lock.
-func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated bool) (string, error) {
+func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
 	var batch pgx.Batch
 	batch.Queue(lockScopeSQL, scope)
 	var canceled, found bool
-	if delegated {
+	if i.Key.Mode == site.Delegated {
 		batch.Queue("SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&canceled) })
 	}
@@ -212,11 +280,22 @@ func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated 
 		found = err == nil
 		return err
 	})
+	// Any replay, cancellation or later admission error rolls back this binding.
+	reserved := i.RefusalReceipt == ""
+	if !reserved {
+		batch.Queue(bindReceiptSQL, scope, i.Key.ID, i.RefusalReceipt).Exec(func(tag pgconn.CommandTag) error {
+			reserved = tag.RowsAffected() == 1
+			return nil
+		})
+	}
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return "", err
 	}
 	if canceled {
 		return "", ErrCanceled
+	}
+	if !found && !reserved {
+		return "", ErrConflict
 	}
 	if !found {
 		return "", nil
@@ -227,12 +306,21 @@ func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated 
 	return id, ErrReplay
 }
 
-func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n int) error {
+func expectOne(missed error) func(pgconn.CommandTag) error {
+	return func(tag pgconn.CommandTag) error {
+		if tag.RowsAffected() != 1 {
+			return missed
+		}
+		return nil
+	}
+}
+
+func (s Store) queueAttempt(batch *pgx.Batch, t Ticket, f policy.Facts, n int) error {
 	for _, c := range f.Candidates {
 		if c.ID == t.Target && c.Excluded == "" {
-			_, err := tx.Exec(ctx, `INSERT INTO attempts (id,request_id,number,target,state,max_cost,rates)
-    VALUES ($1,$2,$3,$4,'planned',$5,$6)`, t.Attempt, t.Request, n, t.Target, c.Cost, s.Runtime.Targets[t.Target].Cost)
-			return err
+			batch.Queue(`INSERT INTO attempts (id,request_id,number,target,state,max_cost,rates)
+    VALUES ($1,$2,$3,$4,'planned',$5,$6)`, t.Attempt, t.Request, n, t.Target, c.Cost, s.Runtime.Targets[t.Target].Cost).Exec(expectOne(ErrLost))
+			return nil
 		}
 	}
 	return ErrNoRoute

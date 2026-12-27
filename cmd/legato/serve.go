@@ -20,7 +20,7 @@ func serve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	path := fs.String("config", "", "local site file (default empty catalog)")
 	addr := fs.String("listen", "127.0.0.1:8080", "HTTP listen address")
-	approved := fs.Bool("approved-only", false, "require an applied release and skip migrations")
+	approved := fs.Bool("approved-only", false, "require an applied release and verify migrations without applying them")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -39,6 +39,9 @@ func serve(ctx context.Context, args []string) error {
 	defer db.Close()
 	var head site.Release
 	if *approved {
+		if err = db.VerifySchema(ctx); err != nil {
+			return err
+		}
 		head, err = rt.Head(ctx, db)
 	} else {
 		if err = db.Migrate(ctx); err != nil {

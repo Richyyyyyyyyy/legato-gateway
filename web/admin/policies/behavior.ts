@@ -86,7 +86,7 @@ export function describe(rule: Rule) {
   if (rule.strategy?.mode === 'weighted') return '从评分靠前的 ' + rule.strategy.top_k + ' 条线路中选择。'
   if (rule.strategy?.mode === 'least_loaded') return '先考虑已有会话，再比较线路优先级、负载和空闲时间。'
   if (rule.max_affinity_premium != null)
-    return '沿用会话最多多花 ' + rule.max_affinity_premium + ' 个测试点，超出时取消会话优先。'
+    return '沿用会话最多多花 ' + rule.max_affinity_premium + ' 个采购单位，超出时取消会话优先。'
   if (rule.order.length > 1) return '按顺序比较，上一项相同时再看下一项。'
   return '仅从授权且满足请求条件的线路中选择。'
 }

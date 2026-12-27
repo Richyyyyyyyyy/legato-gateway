@@ -9,6 +9,25 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
+func TestDispatchGrantRequiresStrictSingleAttempt(t *testing.T) {
+	var k site.Key
+	if contract.Decode([]byte(`{"require_dispatch_grant":null}`), &k) == nil {
+		t.Fatal("null disabled dispatch control")
+	}
+	for _, trial := range []bool{true, false} {
+		cfg := testdb.Config(t)
+		service := &cfg.Keys[2]
+		service.RequireDispatchGrant = true
+		service.StrictDelegation = trial
+		service.TrialSuccessor = trial
+		service.Targets = site.TargetGrant{"a", "b"}
+		if r, err := site.Compile(cfg, testdb.Examples, testdb.Secret); err == nil {
+			r.Close()
+			t.Fatal("incompatible approval accepted", trial)
+		}
+	}
+}
+
 func TestTargetPoolIsHardAuthorization(t *testing.T) {
 	for _, v := range []string{"[]", "null", `["a",null]`} {
 		var k site.Key

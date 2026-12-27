@@ -30,6 +30,7 @@ const (
 
 type Handler struct {
 	active      flights
+	grants      grantWaiters
 	serviceGate chan struct{}
 	store       journal.Store
 	gate        chan struct{}
@@ -85,7 +86,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
-	route, ok := h.store.Runtime.Routes[r.URL.Path]
+	path, dispatch := strings.CutPrefix(r.URL.Path, dispatchPrefix)
+	route, ok := h.store.Runtime.Routes[path]
 	if !ok || r.Method != http.MethodPost {
 		failure(w, 404, "unknown_operation")
 		return
@@ -100,7 +102,14 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if dispatch != (intent.DispatchGeneration != 0) || (dispatch || intent.TrialGeneration != 0) && !directExchange(r) {
+		respondError(w, site.ErrDenied)
+		return
+	}
 	ticket, err := h.store.Admit(r.Context(), intent)
+	if errors.Is(err, journal.ErrNoRoute) && ticket.Refusal != "" {
+		w.Header().Set("Legato-Refusal-Id", ticket.Refusal)
+	}
 	if errors.Is(err, journal.ErrReplay) {
 		w.Header().Set(HeaderID, ticket.Request)
 		w.Header().Set("Location", statusPath+ticket.Request)
@@ -122,7 +131,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		untrack := h.active.track(ticket.Request, cancel)
 		defer untrack()
 	}
-	c := call{store: h.store, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
 	c.run()
 }
 

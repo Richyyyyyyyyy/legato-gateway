@@ -75,6 +75,15 @@ const selectedRule = computed(() => {
   const p = parsed.value.policy
   return p?.rules.find((r) => r.id === result.value?.decision.rule) ?? p?.rules.at(-1)
 })
+const attemptSummary = computed(() => {
+  const preview = result.value
+  if (preview?.facts.delegated) {
+    if (preview.facts.trial_generation && preview.decision.on_decline)
+      return '隔离演练中，首次请求明确未受理且入口再次授权后，可切换一次。'
+    return '委托请求只发送一次。'
+  }
+  return selectedRule.value?.attempts === 2 ? '明确未受理且通过复核后可切换一次。' : '只尝试一次。'
+})
 watch(dirty, (value) => emit('dirty', value))
 watch(
   raw,
@@ -223,13 +232,7 @@ function reload() {
     </div>
     <p v-if="selectedRule" class="lede">
       <b>{{ result ? '当前样本' : '默认路径' }}</b>
-      · {{ firstChoice(selectedRule) }}，{{
-        result?.facts.delegated
-          ? '委托请求只发送一次。'
-          : selectedRule.attempts === 2
-            ? '明确未受理且通过复核后可切换一次。'
-            : '只尝试一次。'
-      }}{{ describe(selectedRule) }}
+      · {{ firstChoice(selectedRule) }}，{{ attemptSummary }}{{ describe(selectedRule) }}
     </p>
     <small v-if="modified && !result">编辑后请先试跑。批准会创建新策略，发布时再选择生效范围。</small>
   </section>

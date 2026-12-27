@@ -8,7 +8,7 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 `legato serve -config site.json` listens on `127.0.0.1:8080` by default. `-listen` overrides that address. The container command binds `:8080` so choose the host port mapping explicitly. An empty start with no `-config` exposes health checks, claims no inference route and contacts no upstream. Use `legato apply` with the current revision to approve a populated site, then restart with the populated file.
 
-`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
+`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The role needs read access to `legato.migrations`. The `serve -approved-only`, `control`, `bind` and `record-statement` commands check the migration names and digests without applying changes. A missing, older, edited or newer migration history stops these writers. This startup check cannot fence a running process or verify the contents of every table. Drain older writers before any upgrade. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
 
 | Command or endpoint | Access and behavior |
 | --- | --- |
@@ -26,6 +26,17 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Upgrade an existing site
+
+The procedure below covers v0.2.1 to v0.3.0. For older installations first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+
+1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
+2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
+3. Run `legato check -config CURRENT` and `legato head -config CURRENT` with the currently approved file. To upgrade the schema without changing that approval, start one isolated `legato serve -config CURRENT -listen 127.0.0.1:0` with the new binary and migration privileges. Wait for readiness, then stop that instance. Normal startup migrates the database and retains an existing matching release. Migrations 008–010 retain existing obligations in the original test pool, add supplier statements and reserve historical ingress receipt numbers.
+4. Only if you intend to approve new resources, check the replacement file and use `legato apply -config NEW -expect REV` with the observed revision. **A full apply resets scope overrides and per-key bindings to the file defaults and permits reviewed targets again.** Review suspended targets first. The migration commits separately from publication. If publication fails, inspect the current schema and revision before retrying the administrative operation.
+5. Confirm the active revision, bindings, obligations, unresolved attempts and receipt assignments. Start matching replicas with `-approved-only` and check `/readyz`. Run an isolated request before accepting new traffic. A legacy pool cannot be relabelled with another currency or reset by a new month.
+6. A policy rollback creates a new revision. A binary rollback needs a compatible schema and reconciled records. Never delete a migration or a cancellation fence. If a restore is necessary, keep it offline until every later permit, liability and receipt is accounted for. An older approved-only binary can skip migration checks.
+
 ## Configure the site
 
 Use [the synthetic example](../examples/fixture.json) or [the local inference example](../examples/local.json) as a starting point. Keep the actual site file outside the repository. JSON names are case-sensitive. Unknown fields and duplicate members are rejected.
@@ -39,11 +50,34 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
 | `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
-| `procurement_limit` | Site-wide cumulative limit in test credits, default zero. Reapplying a site does not reset confirmed costs or unknown obligations. |
+| `procurement_limit` | Site-wide cumulative limit in procurement units, default zero. Confirmed costs, unknown obligations and issued permits survive reapproval. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
 | `hold_seconds` | Default 600. Must exceed the request timeout by at least 5 seconds, at most 86,400. An unresolved standalone hold is released at expiry. |
 | `pending_limit` | Maximum open receipts, including unresolved holds. Default 1,024, range 1 to 100,000. New admissions stop at the limit. Recovery retains its own database pool. |
 | `valid_until` | Optional RFC 3339 UTC timestamp. Expired grants stop new admissions and sends. Renew by approving a new file. Keep clocks synchronized. |
+
+### Cumulative procurement terms
+
+Omit `procurement_terms` to keep the default test-credit pool without a separate attempt cap. For a bounded approval, include both `valid_until` and the complete terms. This example permits at most six sends across all keys and replicas, with up to 0.50 USD of total commitments. It does not grant a connection or authorize spending by itself.
+
+```json
+{
+  "valid_until": "2030-01-01T00:00:00Z",
+  "procurement_limit": 50000000,
+  "procurement_terms": {
+    "pool": "sample-pool",
+    "currency": "USD",
+    "scale": 8,
+    "attempt_limit": "6"
+  }
+}
+```
+
+Choose a pool name of up to 48 lowercase letters, digits or hyphens, starting with a letter. A three-letter uppercase currency label uses 1 to 12 decimal places. `TEST` has scale zero. Define every target cost, refusal fee and policy premium in the same integer unit. At scale 8, one unit is 0.00000001 of the currency. No exchange rates or currency conversions are applied. Retail wallets still use test credits. The attempt limit is a positive decimal string. Even a zero-cost permit counts.
+
+Use one database per purchasing pool. Approve a new ceiling or cumulative permit count with `apply`. The grant cannot change the pool, currency or scale, remove an existing count limit, or reduce a limit below outstanding use. An obligation retains its admission limits and UTC booking month. The month is for attribution only. A new month does not replenish the budget or clear pending costs.
+
+Stop and drain older writers before migrating. Existing installations stay on `default` with `TEST` units, all prior obligations count, and the unrecorded historical limits stay unknown. For rollback restore the previous program with a matched, reconciled backup offline. Never resume spending from a stale snapshot.
 
 ### Identities and secrets
 
@@ -56,9 +90,16 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 
 A public origin is an exact HTTPS scheme, host and optional port. No credentials, paths, trailing slash or query are accepted. Local HTTP requires a `local_ip` pin to one loopback or private address. When an origin uses a name and a local pin, Legato dials that address and keeps the original name for Host and TLS verification. No process proxy variables or redirects are used. To require an operator-managed relay, set the target's `proxy_env` to a `LEGATO_PROXY_` variable. Its value is a `socks5://` URL with a numeric host and an explicit port. Specify an authenticated URL for a public proxy. If credentials are configured the only permitted method is username/password. Unauthenticated connections require a private or loopback relay. Keep this hop on a trusted or separately protected network because SOCKS credentials are not encrypted by the protocol. See [RFC 1929](https://www.rfc-editor.org/rfc/rfc1929#section-3). Only omitting `proxy_env` allows direct egress. Explicit null, blank and unresolved references are rejected. Only public HTTPS destinations are eligible. The gateway validates DNS answers before handing the proxy a numeric public address. TLS still checks the approved origin. Missing configuration and connection failures never fall back to direct egress. Enforce network restrictions at the deployment boundary as well.
 
+Two optional fields in a target's `endpoint` narrow this approval. Omitting both preserves existing endpoint fingerprints.
+
+- `approved_ips` is a nonempty array of distinct numeric public IP strings. Omit `local_ip` when using it. A numeric origin must be listed. For a hostname the gateway keeps the original Host and TLS name. Direct connections check each resolved socket address before connecting. A relay connection requires every current DNS answer to be approved before the gateway sends a numeric destination to the relay. The list never substitutes for DNS.
+- `proxy_address` requires `proxy_env`. Supply only a numeric address and port, such as `127.0.0.1:1080` or `[::1]:1080`. Both must match the resolved SOCKS binding. Keep any credentials in that binding.
+
+Explicit null and empty values are rejected. Before approval, check that neither the destinations nor the relay lead back to ingress or other forbidden routes. Address checks cannot verify a relay's onward routing. To change or remove a restriction, [approve a new site revision](#publish-and-roll-back). Existing receipts keep their original meaning.
+
 Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage the target is suspended and automatic retail capture is blocked.
 
-The retail reservation equals the model's input ceiling times its higher input rate plus the requested output limit times its output rate. Each attempt claims the analogous procurement amount or its approved decline fee, whichever is larger. Trusted usage settles the operator commitment independently of client delivery. Missing usage and unknown execution retain unconfirmed procurement risk. An operator can inspect these records in `trace`. This version has no automatic adjustment from supplier invoices.
+The retail reservation equals the model's input ceiling times its higher input rate plus the requested output limit times its output rate. Each attempt claims the analogous procurement amount or its approved decline fee, whichever is larger. Trusted usage settles the operator commitment independently of client delivery. Missing usage and unknown execution retain unconfirmed procurement risk. An operator can inspect these records in `trace`. An operator may [record a verified final supplier statement](procurement.md) after an attempt ends. A variance can stop purchasing. It cannot change retail settlement.
 
 ### Offline approval
 

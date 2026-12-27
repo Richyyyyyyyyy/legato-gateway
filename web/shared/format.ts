@@ -2,6 +2,11 @@ const group = new Intl.NumberFormat('zh-CN')
 export function count(value?: string | bigint | number | null) {
   return value == null ? '—' : group.format(BigInt(value))
 }
+export function purchaseAmount(units: string, scale: number) {
+  if (!scale) return count(units)
+  const padded = units.padStart(scale + 1, '0')
+  return count(padded.slice(0, -scale)) + '.' + padded.slice(-scale)
+}
 export function ratio(part: string, all: string) {
   if (BigInt(all) === 0n) return '—'
   return (Number((BigInt(part) * 1000n + BigInt(all) / 2n) / BigInt(all)) / 10).toFixed(1) + '%'

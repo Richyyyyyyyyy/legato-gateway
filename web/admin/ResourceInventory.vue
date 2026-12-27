@@ -4,7 +4,7 @@ import { ListFilter, Search, Network, KeyRound, Layers3, Server } from '@lucide/
 import type { Resources } from '../shared/sdk/types'
 import type { Snapshot } from '../shared/useSession'
 import { explain, type Client } from '../shared/sdk/client'
-import { count, modeName } from '../shared/format'
+import { count, modeName, purchaseAmount } from '../shared/format'
 const props = defineProps<{ keysOnly: boolean; api: Client; data: Snapshot }>()
 defineEmits<{ inspect: [id: string]; edit: [id: string] }>()
 const inventory = shallowRef<Resources>()
@@ -95,6 +95,14 @@ watch(() => props.data, load, { immediate: true })
   </div>
   <div class="empty panel" role="status" v-else-if="!inventory">正在读取资源…</div>
   <template v-else>
+    <p v-if="inventory.procurement.purchases_stopped" class="notice warn wrap" role="alert">
+      已暂停新增采购。供应商账单超过单笔上限或采购总额上限。请核对采购池
+      {{ inventory.procurement.pool }} 的账单和未决费用。
+      <span v-if="inventory.procurement.excess !== '0'">
+        累计单笔超额 {{ purchaseAmount(inventory.procurement.excess, inventory.procurement.scale) }}
+        {{ inventory.procurement.currency === 'TEST' ? '测试点数' : inventory.procurement.currency }}。
+      </span>
+    </p>
     <div class="grid3">
       <section class="panel pad tight">
         <h3 class="row">
@@ -115,14 +123,23 @@ watch(() => props.data, load, { immediate: true })
       <section class="panel pad tight">
         <h3 class="row">
           <Layers3 />
-          采购上限 · 测试点数
+          采购上限 ·
+          {{ inventory.procurement.currency === 'TEST' ? '测试点数' : inventory.procurement.currency }}
         </h3>
         <strong :class="{ large: inventory.procurement.ceiling.length > 12 }">
-          {{ count(inventory.procurement.ceiling) }}
+          {{ purchaseAmount(inventory.procurement.ceiling, inventory.procurement.scale) }}
         </strong>
         <small>
-          已确认 {{ count(inventory.procurement.confirmed) }} · 待确认
-          {{ count(inventory.procurement.pending) }}
+          已确认 {{ purchaseAmount(inventory.procurement.confirmed, inventory.procurement.scale) }} · 待确认
+          {{ purchaseAmount(inventory.procurement.pending, inventory.procurement.scale) }}
+        </small>
+        <small v-if="inventory.procurement.attempt_limit !== '0'">
+          已发许可 {{ count(inventory.procurement.permits) }} /
+          {{ count(inventory.procurement.attempt_limit) }} · {{ inventory.procurement.pool }}
+        </small>
+        <small v-if="inventory.procurement.scale">
+          1 个采购单位 = {{ purchaseAmount('1', inventory.procurement.scale) }}
+          {{ inventory.procurement.currency }}
         </small>
       </section>
     </div>
@@ -211,6 +228,9 @@ watch(() => props.data, load, { immediate: true })
 strong {
   font-size: 28px;
   line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+small {
   overflow-wrap: anywhere;
 }
 section.pad {

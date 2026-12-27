@@ -23,7 +23,7 @@ type active struct {
 // predecessor must fail even if it belongs to the same process or destination.
 func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
 	var a active
-	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,r.output_started
+	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none')
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
@@ -45,6 +45,9 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if err != nil {
 			return err
 		}
+		if a.mode == site.Delegated && a.number == 2 && (t.grantUntil.IsZero() || !t.WithinGrant()) {
+			return ErrLost
+		}
 		if head.Generation != a.generation {
 			return site.ErrStale
 		}
@@ -54,24 +57,17 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE requests SET state='sent',updated_at=clock_timestamp()
+		var batch pgx.Batch
+		batch.Queue(`UPDATE requests SET state='sent',updated_at=clock_timestamp()
    WHERE id=$1 AND deadline>clock_timestamp() AND NOT output_started
    AND NOT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=$3)`,
-			t.Request, a.generation, t.Target)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrLost
-		}
+			t.Request, a.generation, t.Target).Exec(expectOne(ErrLost))
 		// Check the database clock after all capacity and budget lock waits.
 		// The transaction rolls back the commitment if this last fence loses.
-		tag, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
-   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz)`, t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry())
-		if err == nil && tag.RowsAffected() != 1 {
-			return site.ErrStale
-		}
-		return err
+		batch.Queue(`UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
+   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz,$5::timestamptz)`,
+			t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline()).Exec(expectOne(site.ErrStale))
+		return tx.SendBatch(ctx, &batch).Close()
 	})
 }
 
@@ -136,7 +132,7 @@ func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, a
 		if err = terminate(ctx, tx, t, "declined", "verified_decline", status); err != nil {
 			return err
 		}
-		if !allowNext || a.mode == site.Delegated || a.number != 1 {
+		if !allowNext || a.number != 1 || a.mode == site.Delegated && !t.successorGranted() {
 			return nil
 		}
 		next, err = s.successor(ctx, tx, t)
@@ -148,11 +144,40 @@ func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, a
 	return next, nil
 }
 
+func (t Ticket) successorGranted() bool {
+	return t.grant != nil && !t.grant.dispatch && !t.grantUntil.IsZero() && t.WithinGrant()
+}
+
+// WithholdDispatch is called only by the permit owner before entering the
+// transport. A lost worker cannot prove non-dispatch and recovery stays unknown.
+// Keep the spent permit and its timestamp. Close only the monetary commitment.
+func (s Store) WithholdDispatch(ctx context.Context, c Challenge) error {
+	if !c.Dispatch() {
+		return ErrLost
+	}
+	t := c.ticket
+	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
+		a, err := lock(ctx, tx, t, "sent")
+		if err != nil {
+			return err
+		}
+		if a.mode != site.Delegated || a.number != 1 || a.started {
+			return ErrLost
+		}
+		if err = ledger.ConfirmCost(ctx, tx, t.Attempt, 0); err != nil {
+			return err
+		}
+		return terminate(ctx, tx, t, "declined", "dispatch_withheld", 0)
+	})
+}
+
 func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, error) {
 	var d policy.Decision
 	var facts policy.Facts
 	var valid bool
-	err := tx.QueryRow(ctx, `SELECT decision,facts,deadline>clock_timestamp() FROM requests WHERE id=$1`, t.Request).Scan(&d, &facts, &valid)
+	err := tx.QueryRow(ctx, `SELECT decision,facts,least(deadline,$2::timestamptz)>clock_timestamp()
+        AND NOT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=requests.scope)
+        FROM requests WHERE id=$1`, t.Request, t.GrantDeadline()).Scan(&d, &facts, &valid)
 	if err != nil || !valid || d.OnDecline == "" {
 		return nil, err
 	}
@@ -160,10 +185,11 @@ func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, err
 	next.Version++
 	next.Attempt = newID()
 	next.Target = d.OnDecline
-	if err = s.plan(ctx, tx, next, facts, 2); err != nil {
+	var batch pgx.Batch
+	if err = s.queueAttempt(&batch, next, facts, 2); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE requests SET state='planned',current_id=$2,version=$3,
-  due_at=deadline+interval '5 seconds',updated_at=clock_timestamp() WHERE id=$1`, next.Request, next.Attempt, next.Version)
-	return &next, err
+	batch.Queue(`UPDATE requests SET state='planned',current_id=$2,version=$3,
+  due_at=deadline+interval '5 seconds',updated_at=clock_timestamp() WHERE id=$1`, next.Request, next.Attempt, next.Version).Exec(expectOne(ErrLost))
+	return &next, tx.SendBatch(ctx, &batch).Close()
 }

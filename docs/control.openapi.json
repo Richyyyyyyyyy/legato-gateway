@@ -1381,6 +1381,11 @@
           "previous": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "trial_generation": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Ingress generation recorded for a loopback-only successor exercise. A conditional decision is not a grant."
           }
         },
         "required": [
@@ -1710,13 +1715,50 @@
               },
               "confirmed": {
                 "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,37})$"
+              },
+              "pool": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,47}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^(TEST|[A-Z]{3})$"
+              },
+              "scale": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 12
+              },
+              "permits": {
+                "type": "string",
                 "pattern": "^(0|[1-9][0-9]{0,18})$"
+              },
+              "attempt_limit": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,18})$"
+              },
+              "excess": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,37})$",
+                "description": "Sum of final supplier amounts above their individual commitments, in pool units."
+              },
+              "purchases_stopped": {
+                "type": "boolean",
+                "description": "Sticky stop after an excess charge or a correction above the pool ceiling."
               }
             },
             "required": [
               "ceiling",
               "pending",
-              "confirmed"
+              "confirmed",
+              "pool",
+              "currency",
+              "scale",
+              "permits",
+              "attempt_limit",
+              "excess",
+              "purchases_stopped"
             ]
           },
           "pending": {

@@ -27,7 +27,7 @@ func TestCancelDuringMethodNegotiation(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		res, _ := sender.Send(ctx, []byte("{}"), false, "", "")
+		res, _ := sender.Send(ctx, []byte("{}"), false, "", "", nil)
 		if res != nil {
 			_ = res.Body.Close()
 		}

@@ -25,13 +25,13 @@ func TestProxyCannotResolveAForbiddenOrigin(t *testing.T) {
 		"http://127.0.0.1:1234", "socks5://localhost:1234", "socks5://198.51.100.2:443",
 		"socks5://127.0.0.1:1080/path", "socks5://127.0.0.1:1080#x", "socks5://user@127.0.0.1:1234",
 	} {
-		if _, err := approvedProxy(raw, u, netip.Addr{}); err == nil {
+		if _, err := approvedProxy(raw, u, netip.Addr{}, "", nil); err == nil {
 			t.Fatal("accepted", raw)
 		}
 	}
 	target := new(fakeProxy)
 	ips := []netip.Addr{netip.MustParseAddr("93.184.216.34"), netip.MustParseAddr("169.254.169.254")}
-	d := publicDial(target, u, func(context.Context, string, string) ([]netip.Addr, error) { return ips, nil })
+	d := publicDial(target, u, func(context.Context, string, string) ([]netip.Addr, error) { return ips, nil }, nil)
 	if _, err := d(t.Context(), "tcp", "model.example:443"); !errors.Is(err, errDenied) || target.dialed != "" {
 		t.Fatal("mixed private DNS answer")
 	}
@@ -74,7 +74,7 @@ func TestPinnedSOCKSHandshake(t *testing.T) {
 		_, _ = c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
 	}()
 	u, _ := url.Parse("https://93.184.216.34")
-	d, err := approvedProxy("socks5://"+listener.Addr().String(), u, netip.Addr{})
+	d, err := approvedProxy("socks5://"+listener.Addr().String(), u, netip.Addr{}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

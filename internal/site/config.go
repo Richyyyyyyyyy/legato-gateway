@@ -28,19 +28,20 @@ const (
 )
 
 type Config struct {
-	ValidUntil time.Time         `json:"valid_until,omitzero"`
-	Format     string            `json:"format"`
-	Site       string            `json:"site"`
-	Budget     int64             `json:"procurement_limit"`
-	Timeout    int               `json:"timeout_seconds"`
-	Hold       int               `json:"hold_seconds"`
-	Pending    int               `json:"pending_limit"`
-	Archives   []Lock            `json:"archives"`
-	Models     []Model           `json:"models"`
-	Targets    []Target          `json:"targets"`
-	Policies   []policy.Document `json:"policies"`
-	Groups     []Group           `json:"groups,omitempty"`
-	Keys       []Key             `json:"keys"`
+	ValidUntil  time.Time         `json:"valid_until,omitzero"`
+	Procurement ledger.Terms      `json:"procurement_terms,omitzero"`
+	Format      string            `json:"format"`
+	Site        string            `json:"site"`
+	Budget      int64             `json:"procurement_limit"`
+	Timeout     int               `json:"timeout_seconds"`
+	Hold        int               `json:"hold_seconds"`
+	Pending     int               `json:"pending_limit"`
+	Archives    []Lock            `json:"archives"`
+	Models      []Model           `json:"models"`
+	Targets     []Target          `json:"targets"`
+	Policies    []policy.Document `json:"policies"`
+	Groups      []Group           `json:"groups,omitempty"`
+	Keys        []Key             `json:"keys"`
 }
 
 type Model struct {
@@ -69,19 +70,21 @@ type Target struct {
 }
 
 type Key struct {
-	Group            string      `json:"group,omitempty"`
-	StrictDelegation bool        `json:"strict_delegation,omitzero"`
-	Targets          TargetGrant `json:"targets,omitzero"`
-	ID               string      `json:"id"`
-	Secret           string      `json:"secret_env"`
-	Mode             string      `json:"mode"`
-	Ingress          string      `json:"ingress,omitempty"`
-	Models           []string    `json:"models"`
-	Regions          []string    `json:"regions"`
-	Policy           string      `json:"policy"`
-	Credits          int64       `json:"opening_credits,omitzero"`
-	MaxCharge        int64       `json:"max_charge,omitzero"`
-	Concurrency      int         `json:"concurrency"`
+	Group                string      `json:"group,omitempty"`
+	RequireDispatchGrant bool        `json:"require_dispatch_grant,omitzero"`
+	TrialSuccessor       bool        `json:"trial_successor,omitzero"`
+	StrictDelegation     bool        `json:"strict_delegation,omitzero"`
+	Targets              TargetGrant `json:"targets,omitzero"`
+	ID                   string      `json:"id"`
+	Secret               string      `json:"secret_env"`
+	Mode                 string      `json:"mode"`
+	Ingress              string      `json:"ingress,omitempty"`
+	Models               []string    `json:"models"`
+	Regions              []string    `json:"regions"`
+	Policy               string      `json:"policy"`
+	Credits              int64       `json:"opening_credits,omitzero"`
+	MaxCharge            int64       `json:"max_charge,omitzero"`
+	Concurrency          int         `json:"concurrency"`
 }
 
 type Ingress struct {
@@ -99,6 +102,7 @@ type Deployment struct {
 type Runtime struct {
 	minimum     int64
 	validUntil  time.Time
+	procurement ledger.Terms
 	Site        string
 	Fingerprint string
 	Budget      int64
@@ -169,8 +173,8 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	}
 	r := &Runtime{
 		online: &planCache{}, Groups: map[string]Group{}, outbound: map[[32]byte]bool{},
-		validUntil: c.ValidUntil,
-		Site:       c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
+		validUntil: c.ValidUntil, procurement: c.Procurement,
+		Site: c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
 		Routes: map[string]Ingress{}, Models: map[string]Model{}, Targets: map[string]Deployment{},
 		Policies: map[string]policy.Plan{}, Keys: map[string]Key{}, auth: map[[32]byte]string{},
 	}
@@ -234,13 +238,16 @@ func (c *Config) defaults() error {
 	if c.Timeout < 1 || c.Timeout > 600 || c.Hold < c.Timeout+5 || c.Hold > 86400 {
 		return errors.New("invalid timeout or hold duration")
 	}
+	return c.checkLimits()
+}
+
+func (c Config) checkLimits() error {
 	if c.Budget < 0 || c.Budget > ledger.MaxCredits || c.Pending < 1 || c.Pending > 100000 {
 		return errors.New("invalid budget or pending limit")
 	}
-	return c.checkSizes()
-}
-
-func (c Config) checkSizes() error {
+	if c.Procurement != (ledger.Terms{}) && (!c.Procurement.Valid() || c.ValidUntil.IsZero()) {
+		return errors.New("a bounded procurement pool requires valid terms and valid_until")
+	}
 	if len(c.Targets) > policy.MaxCandidates || len(c.Archives) > 64 || len(c.Models) > 256 || len(c.Keys) > 4096 || len(c.Policies) > 128 {
 		return errors.New("site resource limit exceeded")
 	}
@@ -415,6 +422,7 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 }
 
 func (k Key) validateAuthority() error {
+
 	if k.Concurrency < 1 || k.Concurrency > 1024 || len(k.Models) == 0 || len(k.Regions) == 0 {
 		return errors.New("invalid concurrency or missing grants")
 	}

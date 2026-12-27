@@ -22,6 +22,32 @@ Treat an ingress identifier as one trust domain. The trusted ingress and delegat
 
 The delegated adapter preserves HTTP 400, 413, 422, 429, 503 and 504 for unverified upstream failures. It accepts a single integer `Retry-After` from 0 to 3,600 seconds on 429 or 503. Response bodies, account headers and credentials are not relayed. This changes only the returned error class. A status or delay alone never permits another send.
 
+## Fresh approval before the first send
+
+Set `require_dispatch_grant: true` on a strict service key to forbid the ordinary submission path. This is an opt-in change to the site fingerprint. It cannot be combined with `trial_successor` on that key. An ingress may also request this exchange on an existing strict key. It authorizes one send only, including on a verified upstream refusal.
+
+Use direct HTTP/1.1 on loopback to the same replica for the inference and its grant. The ingress sends its only inference POST to `/_legato/dispatch` followed by the normal route, for example `/_legato/dispatch/v1/chat/completions`. Include the three strict headers above, the unique `Legato-Refusal-Receipt` described below and `Legato-Dispatch-Generation`, a positive canonical decimal int64. The generation and receipt are part of the immutable request. Never retry on the ordinary route. Older hosts do not recognize the reserved path.
+
+1. Legato waits for local capacity and commits the permit and procurement commitment. Before entering the outbound transport it sends a private HTTP 103 with `X-Legato-Request-Id` and a fresh `Legato-Dispatch-Challenge`. Neither is a model response.
+2. On that exact exchange the ingress locks the original intent, checks current authority including group membership, route generation and cancellation, and records a unique short-lived approval. On failure it withholds approval. No success header or model output may be forwarded at this point.
+3. Post the approval once to `/_legato/delegations/{id}/dispatch` with `request_id`, `generation` (decimal string), `challenge` and `expires_ms` (Unix milliseconds). The service identity, delegation, request, generation, operation and challenge must match. HTTP 204 confirms handoff only. Losing the grant response is ambiguous. Recover by status and receipt, never a new inference.
+4. Legato checks current local authorization and caps socket writes by the earliest grant expiry, request deadline and two seconds from challenge creation. Use synchronized clocks. Revocation after the ingress decision treats that approval as in flight. A stream already sent may finish. The grant neither extends the request timeout nor authorizes a successor.
+
+A live owner that receives no grant records `declined` with reason `dispatch_withheld` and no HTTP status from a provider. It has proof it never invoked the transport. The attempt still consumes a permit and its procurement cost closes at zero. The ingress confirms an ordinary interrupted, waived receipt on this admitted request. A crash or ambiguous network result cannot use this shortcut. Leave its procurement commitment pending until independently resolved.
+
+To roll back, stop new delegations and drain them with the current control endpoints. Do not remove the key requirement or reuse a historical approval to recover a stalled request. Preserve the ordinary receipt and all remaining commitments.
+
+## Optional loopback exercise
+
+The first trial and all existing keys remain single-attempt. For an isolated synthetic exercise only, a strict key can set `trial_successor: true`. Every target must have a loopback address pinned in `local_ip` and no proxy. Use direct HTTP/1.1 on loopback for both service calls, with the same authenticated owner and replica. The ingress must opt in per request with `Legato-Trial-Generation`, a positive canonical decimal int64 from its current registration. It must strip client-supplied control headers. The generation is part of the immutable intent. Keep production keys and first-customer trials on the default.
+
+1. A two-attempt text rule can select another eligible failure domain. Only an exact approved pre-execution refusal before any output can trigger a challenge. The gateway sends a private 103 with `X-Legato-Request-Id` and a fresh `Legato-Successor-Challenge`. Neither a status code alone nor an advance grant qualifies.
+2. The ingress must never forward this 103. It rechecks authorization and commits a unique grant on the original intent, serialized against cancellation and output. Cancellation first forbids a grant even if its notification is lost. A grant committed first is in flight. Send cancellation promptly and record the outcome.
+3. Send one authenticated JSON control `POST /_legato/delegations/{id}/successor` with `request_id`, `challenge`, `generation` (string) and `expires_ms` (Unix milliseconds). The grant expires within two seconds. The gateway also caps validity at two seconds from challenge creation and the request deadline. HTTP 204 acknowledges only handoff to the waiting request. It proves neither a model call nor a charge. Never retry this control or the original inference.
+4. Lost, expired, duplicate, misdirected or stale grants cannot create a new attempt. The gateway verifies the refusal again in the transition path. The second send still needs a fresh permit, available capacity and procurement budget. Cancellation after authorization is best effort. A timeout never proves non-execution.
+
+To withdraw, disable new trials at the ingress, advance its generation and drain existing work. Remove the key flag and apply the updated site configuration. Recovery never reconstructs a challenge or issues a successor. A historical conditional selection is not proof of a second send. Check the individual attempts and the ingress grant record.
+
 ## Control requests
 
 Authenticate with the same bearer credential. The endpoints below use the delegation ID, independent of the model request's public ID.
@@ -39,3 +65,13 @@ Authenticate with the same bearer credential. The endpoints below use the delega
 Receipt delivery values are `written`, `interrupted` and `unknown`. External settlement values are `captured`, `waived` and `unknown`. A capture requires verified upstream completion and external written delivery. The operator's trace keeps this acknowledgment separate from local evidence. No receipt posts a local customer charge.
 
 Never assume a 404 on a control query proves non-execution. Do not retry inference to recover the receipt. To withdraw a trial, fence new claims at the ingress, retain original intent mappings and leave the control route available for recovery. Change resource approvals only after draining existing work. Do not reopen an old direct pool for any unresolved intent.
+
+## Optional acknowledgement for a fenced refusal
+
+An authenticated strict ingress outside the successor trial may include a single `Legato-Refusal-Receipt` header with its unique receipt ID (32 lowercase hex characters). This ID is reserved for the delegation before dispatch, even on the ordinary success path. Use it for the ordinary receipt if the request was admitted. Reuse for a different delegation is a conflict. Clients without this header keep their original first-confirmation behavior. Migration 010 preserves all existing receipt assignments.
+
+On an explicit no-route decision under the admission lock, the host commits the original scope's cancellation fence and a refusal record together. Only that first HTTP 503 response carries `Legato-Refusal-Id` (64 lowercase hex characters). Keep this value private and durable at the ingress. It grants no authority by itself. A retry of the same inference cannot recover a lost proof.
+
+When no request ID, output or charge exists, POST to `/_legato/delegations/{id}/no-admission` using the original service identity. The JSON body has four required string fields. Use the original `receipt_id`, `delivery` set to `interrupted`, `settlement` set to `waived` and the refusal ID as `proof`. A committed HTTP 200 acknowledgement carries `kind` set to `no_admission`, the exact `delegation_id`, `receipt_id` and `proof_digest` (lowercase SHA-256 of the ASCII proof). Only a matching acknowledgement completes this operation. A lost acknowledgement can be retried with the same body and current authorization in the original approval generation. A service receipt ID can be confirmed on only one path. It cannot acknowledge both a refusal and an admitted request.
+
+A missing proof, expired grant, different owner or generation, conflicting receipt, or an unsupported endpoint leaves the original entry for investigation. No control call can create a refusal, cancel an existing request through this operation or issue a send. Preserve migration 010 and all fences through rollback. Drain old writers first. The migration check rejects a newer schema. An older binary started in approved-only mode may skip migration checks, so prevent old replicas from starting on the upgraded database.

@@ -9,13 +9,25 @@ import (
 
 var ErrBudget = errors.New("procurement budget exhausted")
 
-func ConfigureBudget(ctx context.Context, tx pgx.Tx, ceiling int64) error {
+func ConfigureBudget(ctx context.Context, tx pgx.Tx, ceiling int64, terms Terms) error {
 	if ceiling < 0 || ceiling > MaxCredits {
 		return ErrBudget
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO procurement(ceiling) VALUES ($1)
-  ON CONFLICT (singleton) DO UPDATE SET ceiling=excluded.ceiling
-  WHERE procurement.pending+procurement.confirmed<=excluded.ceiling`, ceiling)
+	if terms == (Terms{}) {
+		terms = Terms{Pool: "default", Currency: "TEST"}
+	} else if !terms.Valid() {
+		return errTerms
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO procurement(ceiling,pool,currency,unit_scale,attempt_limit)
+    VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (singleton) DO UPDATE SET ceiling=excluded.ceiling,attempt_limit=excluded.attempt_limit
+    WHERE (procurement.pool,procurement.currency,procurement.unit_scale) =
+          (excluded.pool,excluded.currency,excluded.unit_scale)
+      AND (procurement.pending+procurement.confirmed<=excluded.ceiling
+           OR procurement.stopped_at IS NOT NULL AND procurement.ceiling<=excluded.ceiling)
+      AND (excluded.attempt_limit>=procurement.permits AND excluded.attempt_limit>0
+           OR excluded.attempt_limit=0 AND procurement.attempt_limit=0)`,
+		ceiling, terms.Pool, terms.Currency, terms.Scale, terms.AttemptLimit)
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrBudget
 	}
@@ -29,10 +41,13 @@ func CommitCost(ctx context.Context, tx pgx.Tx, attempt string, maximum int64) e
 		return ErrBudget
 	}
 	tag, err := tx.Exec(ctx, `WITH funded AS (
-      UPDATE procurement SET pending=pending+$1
-      WHERE singleton AND ceiling-confirmed-pending>=$1 RETURNING singleton
+      UPDATE procurement SET pending=pending+$1,permits=permits+1
+      WHERE singleton AND stopped_at IS NULL AND ceiling-confirmed-pending>=$1
+        AND (attempt_limit=0 OR permits<attempt_limit)
+      RETURNING pool,currency,unit_scale,ceiling,attempt_limit
     )
-    INSERT INTO obligations(attempt_id,maximum) SELECT $2,$1 FROM funded`, maximum, attempt)
+    INSERT INTO obligations(attempt_id,maximum,pool,currency,unit_scale,approved_ceiling,approved_attempt_limit,created_at)
+      SELECT $2,$1,pool,currency,unit_scale,ceiling,attempt_limit,clock_timestamp() FROM funded`, maximum, attempt)
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrBudget
 	}

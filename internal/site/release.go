@@ -32,15 +32,28 @@ func current(ctx context.Context, tx pgx.Tx, key *string) (Release, error) {
 	if key == nil {
 		scopes = &h.scopes
 	}
-	err := tx.QueryRow(ctx, `SELECT r.site,r.revision,r.generation,r.fingerprint,
+	// Waiting for a publication can move the head to a revision that was
+	// invisible to the locking statement's snapshot. Keep the lock but read
+	// the release in a fresh READ COMMITTED statement in the same batch.
+	var batch pgx.Batch
+	var locked int64
+	batch.Queue("SELECT revision FROM active_release WHERE singleton FOR SHARE").
+		QueryRow(func(row pgx.Row) error { return row.Scan(&locked) })
+	batch.Queue(`SELECT r.site,r.revision,r.generation,r.fingerprint,
    CASE WHEN $1::text IS NULL THEN r.bindings
         WHEN $1='' THEN '{}'::jsonb
         ELSE jsonb_build_object($1,r.bindings->>$1) END,
    CASE WHEN $1 IS NULL THEN r.scopes END
   FROM active_release h JOIN releases r USING(revision)
-  WHERE h.singleton FOR SHARE OF h`, key).Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings, scopes)
+  WHERE h.singleton`, key).QueryRow(func(row pgx.Row) error {
+		return row.Scan(&h.Site, &h.Revision, &h.Generation, &h.Fingerprint, &h.Bindings, scopes)
+	})
+	err := tx.SendBatch(ctx, &batch).Close()
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Release{}, ErrUnpublished
+	}
+	if err == nil && h.Revision != locked {
+		return Release{}, ErrStale
 	}
 	return h, err
 }
@@ -142,7 +155,7 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 				}
 			}
 		}
-		return ledger.ConfigureBudget(ctx, tx, r.Budget)
+		return ledger.ConfigureBudget(ctx, tx, r.Budget, r.procurement)
 	}, nil)
 }
 

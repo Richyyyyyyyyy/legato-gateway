@@ -21,8 +21,10 @@ import (
 )
 
 type Endpoint struct {
-	Origin  string `json:"origin"`
-	LocalIP string `json:"local_ip,omitempty"`
+	Origin       string      `json:"origin"`
+	LocalIP      string      `json:"local_ip,omitempty"`
+	ApprovedIPs  ApprovedIPs `json:"approved_ips,omitzero"`
+	ProxyAddress string      `json:"proxy_address,omitempty"`
 }
 
 type Sender struct {
@@ -101,17 +103,22 @@ func allowed(ip, pin netip.Addr) bool {
 	return true
 }
 
-func dial(pin netip.Addr) func(context.Context, string, string) (net.Conn, error) {
+func directDialer(pin netip.Addr, ips publicSet) net.Dialer {
 	d := net.Dialer{Timeout: 5 * time.Second}
 	// ControlContext sees the resolved IP of each actual socket, including
 	// secondary DNS answers. There is no separate check-then-resolve round trip.
 	d.ControlContext = func(_ context.Context, _, addr string, _ syscall.RawConn) error {
 		dest, err := netip.ParseAddrPort(addr)
-		if err != nil || !allowed(dest.Addr(), pin) {
+		if err != nil || !ips.permits(dest.Addr(), pin) {
 			return errDenied
 		}
 		return nil
 	}
+	return d
+}
+
+func dial(pin netip.Addr, ips publicSet) dialContext {
+	d := directDialer(pin, ips)
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if pin.IsValid() {
 			_, port, err := net.SplitHostPort(addr)
@@ -156,17 +163,21 @@ func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
 	if (c.Auth == nil) != (secret == "") || len(secret) > 4096 || strings.ContainsAny(secret, "\r\n\x00") {
 		return nil, errors.New("invalid credential binding")
 	}
-	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !allowed(ip, pin) {
+	ips := e.ApprovedIPs.compile()
+	if pin.IsValid() && ips != nil || e.ProxyAddress != "" && binding.Proxy == "" {
+		return nil, errDenied
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !ips.permits(ip, pin) {
 		return nil, errDenied
 	}
 	u.Path = c.Path
 	tr := &http.Transport{
-		DialContext: dial(pin), DisableCompression: true,
+		DialContext: dial(pin, ips), DisableCompression: true,
 		TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 60 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second,
 	}
 	if binding.Proxy != "" {
-		tr.DialContext, err = approvedProxy(binding.Proxy, u, pin)
+		tr.DialContext, err = approvedProxy(binding.Proxy, u, pin, e.ProxyAddress, ips)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +190,7 @@ func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
 
 func (s *Sender) Close() { s.transport.CloseIdleConnections() }
 
-func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string) (*http.Response, error) {
+func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string, writeBy *time.Time) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
 	if err != nil {
 		return nil, errDenied
@@ -210,15 +221,8 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attem
 		req.Header.Set(s.auth.Name, s.auth.Prefix+s.secret)
 	}
 	// RoundTrip never follows a redirect. The caller receives no incoming headers.
-	if !s.proxied {
+	if !s.proxied && writeBy == nil {
 		return s.transport.RoundTrip(req)
 	}
-	// net/http may detach the context of a dial for future connection reuse.
-	// A relay exchanging credentials must instead stop with this exact intent.
-	tr := s.transport.Clone()
-	tr.DisableKeepAlives = true
-	tr.DialContext = func(_ context.Context, network, address string) (net.Conn, error) {
-		return s.transport.DialContext(req.Context(), network, address)
-	}
-	return tr.RoundTrip(req)
+	return s.singleUse(req, writeBy)
 }

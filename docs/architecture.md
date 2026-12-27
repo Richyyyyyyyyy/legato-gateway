@@ -60,6 +60,7 @@ The database represents pending work on the request row. A committed `due_at` is
 | Crash point | Recovery in this release |
 | --- | --- |
 | Planned, before the permit transaction commits | Invalidate the old attempt and release the hold. |
+| A live owner finishes waiting for initial ingress approval without a grant | The transport has not been invoked. Preserve the permit count, close the cost at zero and record `dispatch_withheld`. A crash before recording this outcome remains unknown. |
 | Permit committed, no conclusive result | Mark the effect unknown, retain the procurement commitment and let the customer hold expire. |
 | Terminal evidence committed, delivery still pending | Mark delivery unknown after its deadline and withhold automatic capture. |
 | Write recorded, settlement still open | Reconcile the original charge if trustworthy and unexpired. Never call the upstream again. |
@@ -72,6 +73,10 @@ The database represents pending work on the request row. A committed `due_at` is
 | Standalone | No dependency. | Owns user authorization, routing, usage and retail settlement. |
 
 Standalone uses test credits. [Strict delegation](delegation.md) is an isolated service contract for a separately tested ingress adapter. The host never writes the other system’s retail ledger. A single upstream URL does not prove the previous gateway will send only once. Before live traffic, verify how it handles retries, timeouts, early stream headers and recovery of billing records.
+
+The [fresh approval exchange](delegation.md#fresh-approval-before-the-first-send) fences the interval between ingress admission and first dispatch. A local permit records authorization to proceed to the next check. It does not prove a network write. The operator can require a distinct, short-lived grant on the original inference exchange. This grant has no successor rights. The socket writer enforces the earlier of the site and grant deadlines.
+
+A receipt number reserved at admission belongs to one delegation per service. If a request was never admitted, a separate [fenced refusal](delegation.md#optional-acknowledgement-for-a-fenced-refusal) can close an interrupted waiver. A missing status row or an ordinary HTTP 503 cannot supply this evidence.
 
 A caller with a shared group identity cannot access personal session history. A model API key cannot grant administrative permission to publish a policy.
 

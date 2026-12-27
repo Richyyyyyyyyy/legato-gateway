@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.2.1 is for standalone evaluation with test credits and isolated service integration.** Customer billing migrations and production traffic require separate verification.
+**v0.3.0 is for standalone evaluation with test credits and isolated service integration.** Set a cumulative purchasing limit, check what a failed attempt still owes and reconcile a late supplier charge. Production traffic and customer billing migrations require separate acceptance.
+
+**Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-an-existing-site) before starting replicas.
 
 **Upgrading a protocol that declares `request.tools`?** Read the [tool output contract](docs/packages.md#tool-output-authorization) first. Repack the protocol and every sharing connector together, including text-only targets with `tools: false`. The previous Chat 1.0.1 archives lack the required output declaration.
 
@@ -41,7 +43,9 @@ The sample selects `a` because it has the session. It can switch once to `b` in 
 - **Policies** combine ordered conditions, session preferences, priority, operator cost ceilings and retry limits. Preview synthetic inputs or replay the recorded decision without making another upstream call.
 - **Bindings** start with a single Key. Operators can also preview explicit groups, selected Keys or a site default. A conditional update protects concurrent edits. Rollback creates a new revision.
 
-A [strict delegation](docs/delegation.md) lets an approved ingress retain the customer ledger. The host supports one authorized attempt, scoped status, cancellation and a separate ingress receipt. See [ranking](docs/ranking.md) for the optional load and cost policy.
+An approved [ingress](docs/delegation.md) can retain the customer ledger. For a single attempt on the same host, require a fresh ingress decision after local capacity checks. Status, cancellation and external receipts remain separate. A second attempt under delegation is available only in the [loopback exercise](docs/delegation.md#optional-loopback-exercise). See [ranking](docs/ranking.md) for the optional load and cost policy.
+
+Inspect [procurement](docs/procurement.md) by attempt. A missing supplier charge remains pending. A verified late overrun stops new purchases in that pool while existing requests can still finish.
 
 The host owns authorization, bounded egress, send permits, delivery evidence and settlement. Model keys cannot administer the service. Inspect one request with `legato trace -id ID` or export a test wallet with `legato export -key ID`.
 

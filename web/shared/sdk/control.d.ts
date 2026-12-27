@@ -408,6 +408,8 @@ export interface components {
             /** @description Nonzero unsigned 64-bit seed as a decimal string, maximum 18446744073709551615. */
             seed?: string;
             previous?: string;
+            /** @description Ingress generation recorded for a loopback-only successor exercise. A conditional decision is not a grant. */
+            trial_generation?: string;
         };
         Attempt: {
             id: string;
@@ -479,6 +481,15 @@ export interface components {
                 ceiling: string;
                 pending: string;
                 confirmed: string;
+                pool: string;
+                currency: string;
+                scale: number;
+                permits: string;
+                attempt_limit: string;
+                /** @description Sum of final supplier amounts above their individual commitments, in pool units. */
+                excess: string;
+                /** @description Sticky stop after an excess charge or a correction above the pool ceiling. */
+                purchases_stopped: boolean;
             };
             pending: number;
             pending_limit: number;

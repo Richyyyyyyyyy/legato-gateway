@@ -43,13 +43,14 @@ type Candidate struct {
 }
 
 type Facts struct {
-	Tools      bool        `json:"tools"`
-	Stream     bool        `json:"stream"`
-	Delegated  bool        `json:"delegated"`
-	Affinity   string      `json:"affinity,omitempty"`
-	Candidates []Candidate `json:"candidates"`
-	Seed       uint64      `json:"seed,string,omitzero"`
-	Previous   string      `json:"previous,omitempty"`
+	Tools           bool        `json:"tools"`
+	Stream          bool        `json:"stream"`
+	TrialGeneration int64       `json:"trial_generation,string,omitzero"`
+	Delegated       bool        `json:"delegated"`
+	Affinity        string      `json:"affinity,omitempty"`
+	Candidates      []Candidate `json:"candidates"`
+	Seed            uint64      `json:"seed,string,omitzero"`
+	Previous        string      `json:"previous,omitempty"`
 }
 
 func (f Facts) index() int {
@@ -176,7 +177,7 @@ func (p Plan) Decide(f Facts) (Decision, error) {
 		return d, nil
 	}
 	d.First = first.ID
-	if f.Delegated {
+	if f.Delegated && (f.TrialGeneration <= 0 || f.Tools) {
 		d.Stop = "single_delegation"
 		return d, nil
 	}
@@ -185,7 +186,7 @@ func (p Plan) Decide(f Facts) (Decision, error) {
 		return d, nil
 	}
 	excludeDomain := ""
-	if rule.DistinctDomain {
+	if rule.DistinctDomain || f.Delegated {
 		excludeDomain = first.Domain
 	}
 	next, ok := rule.best(f, first.ID, excludeDomain)
