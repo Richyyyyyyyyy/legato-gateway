@@ -4,7 +4,9 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
-## v0.3.0 isolated checks
+## Isolated delegation and procurement
+
+These v0.3.0 checks use test balances and local service identities.
 
 | Question | Reproducible evidence | Limit |
 | --- | --- | --- |

@@ -8,7 +8,7 @@ Legato is a small, self-hosted Go service with PostgreSQL. The included packages
 
 **v0.3.0 is for standalone evaluation with test credits and isolated service integration.** Set a cumulative purchasing limit, check what a failed attempt still owes and reconcile a late supplier charge. Production traffic and customer billing migrations require separate acceptance.
 
-**Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-from-v02) before starting replicas.
+**Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-an-existing-site) before starting replicas.
 
 **Upgrading a protocol that declares `request.tools`?** Read the [tool output contract](docs/packages.md#tool-output-authorization) first. Repack the protocol and every sharing connector together, including text-only targets with `tools: false`. The previous Chat 1.0.1 archives lack the required output declaration.
 
