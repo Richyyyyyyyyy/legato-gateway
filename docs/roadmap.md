@@ -8,7 +8,7 @@ The [verification record](verification.md) separates automated checks, controlle
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
 | Independent change | Package replacement, typed policy composition, preview, replay and per-key rollback have executable fixtures. Two independent synthetic author trials identified the need to declare upstream counter semantics separately and to bound the extra cost of session affinity. See the [verification record](verification.md). |
-| Existing gateway | Isolated compatibility trials exposed hidden resubmission and metering differences. Paid customer traffic remains out of scope. |
+| Existing gateway | Isolated compatibility trials exposed hidden resubmission and metering differences. The [single-send protocol](delegation.md#fresh-approval-before-the-first-send) supports a final approval after capacity waits. The [verification record](verification.md#v030-isolated-checks) documents remaining performance and rollout limits. Paid customer traffic remains out of scope. |
 | Expansion | The [local Studio](studio.md) has a bounded experimental node editor. A general canvas, multi-region routing, commercial extensions and payments remain proposals. |
 
 ## 1. Prove the request path

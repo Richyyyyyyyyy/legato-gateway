@@ -26,6 +26,15 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Upgrade from v0.2
+
+1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
+2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
+3. Run `legato check -config CURRENT` and `legato head -config CURRENT` with the currently approved file. To upgrade the schema without changing that approval, start one isolated `legato serve -config CURRENT -listen 127.0.0.1:0` with the new binary and migration privileges. Wait for readiness, then stop that instance. Normal startup migrates the database and retains an existing matching release. Migrations 008–010 retain existing obligations in the original test pool, add supplier statements and reserve historical ingress receipt numbers.
+4. Only if you intend to approve new resources, check the replacement file and use `legato apply -config NEW -expect REV` with the observed revision. **A full apply resets scope overrides and per-key bindings to the file defaults and permits reviewed targets again.** Review suspended targets first. The migration commits separately from publication. If publication fails, inspect the current schema and revision before retrying the administrative operation.
+5. Confirm the active revision, bindings, obligations, unresolved attempts and receipt assignments. Start matching replicas with `-approved-only` and check `/readyz`. Run an isolated request before accepting new traffic. A legacy pool cannot be relabelled with another currency or reset by a new month.
+6. A policy rollback creates a new revision. A binary rollback needs a compatible schema and reconciled records. Never delete a migration or a cancellation fence. If a restore is necessary, keep it offline until every later permit, liability and receipt is accounted for. An older approved-only binary can skip migration checks.
+
 ## Configure the site
 
 Use [the synthetic example](../examples/fixture.json) or [the local inference example](../examples/local.json) as a starting point. Keep the actual site file outside the repository. JSON names are case-sensitive. Unknown fields and duplicate members are rejected.

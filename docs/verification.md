@@ -4,6 +4,20 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## v0.3.0 isolated checks
+
+| Question | Reproducible evidence | Limit |
+| --- | --- | --- |
+| Can a service stop a queued send? | [Dispatch tests](../internal/gateway/dispatch_test.go) require a fresh approval, reject missing, stale and repeated grants, and check that no model call occurs on timeout. [Delayed writes](../internal/egress/deadline_test.go) cannot cross the earlier write deadline. | Same-host, direct HTTP/1.1. A grant already issued is in flight. A working control path and synchronized clocks are necessary. |
+| Can an error close the wrong receipt? | [Admission tests](../internal/gateway/no_admission_test.go) cover concurrent reuse, a lost acknowledgement, a competing admitted request and the absence of a proof. [A blocked write](../internal/gateway/receipt_wait_test.go) rolls back after expiry. | Unverified delivery may still require manual review. Never infer a waiver from an HTTP status alone. |
+| Is a late supplier bill still visible? | [Ledger tests](../internal/ledger) and [attempt statement tests](../internal/journal/statement_test.go) exercise replay, conflicts, original booking months, excess recording and a stop on new purchasing. | These checks use synthetic statements. The operator must independently verify each supplier document. |
+| Do old approvals survive an upgrade? | [Migration tests](../internal/database) check existing obligations, assigned receipt numbers and refusal to start writers with a mismatched migration history. [Publication tests](../internal/site/release_wait_test.go) exercise readers blocked by a concurrent publisher. | Rehearse on a restored copy before migration. Mixed-version writers are unsupported. |
+| Does a partial permit become spendable? | [Batch tests](../internal/journal/batch_test.go) force each permit update to affect zero rows and verify the request, attempt and procurement commitment together after rollback. | A committed permit with no conclusive result remains pending. |
+
+An offline upgrade rehearsal started from a populated v0.2.1 database. Four non-migrating commands refused the older migration history without modifying it. Normal startup advanced the migration count from seven to ten while retaining the original release, outstanding purchases and receipt assignments. A separate restore matched all 22 tables compared. This was a drained upgrade.
+
+A separate two-service experiment used 8 KiB synthetic user messages, a 100 ms first event, a 400 ms final event, cold client connections and one slot per arm. Both arms completed 100 of 100 steady pairs on each of two Linux machines. The paired first-event increase was 102.32 ms and 26.69 ms at P95, both above the predeclared 25 ms target. The machines had different background load and local database images. The experiment establishes no production capacity or real-provider latency guarantee. Earlier single-service results below do not measure this second hop.
+
 ## v0.2.1 output checks
 
 Two independent agents worked from the released v0.2.0 CLI, public documentation and synthetic examples. One installed a new connector with separate input and cache counters and a shared protocol. The other wrote a policy with different session premiums for streamed and non-streamed text. All 20 recorded decisions matched the policy replay. Changing one Key and restoring inheritance left its peer unchanged.
