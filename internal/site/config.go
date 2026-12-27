@@ -101,6 +101,7 @@ type Deployment struct {
 
 type Runtime struct {
 	connectorTargets map[string][]string
+	modelTargets     map[string][]string
 
 	minimum     int64
 	validUntil  time.Time
@@ -175,6 +176,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	}
 	r := &Runtime{
 		connectorTargets: make(map[string][]string),
+		modelTargets:     make(map[string][]string),
 
 		online: &planCache{}, Groups: map[string]Group{}, outbound: map[[32]byte]bool{},
 		validUntil: c.ValidUntil, procurement: c.Procurement,
@@ -207,6 +209,10 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 			r.Close()
 			return nil, fmt.Errorf("target %q: %w", target.ID, err)
 		}
+	}
+	// Candidate order is part of replay. Sort the derived index, never the approved file.
+	for _, ids := range r.modelTargets {
+		slices.Sort(ids)
 	}
 	for _, key := range c.Keys {
 		if err = r.authorize(key, secret); err != nil {
@@ -361,6 +367,7 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	}
 	r.Targets[t.ID] = Deployment{t, a.Connector.Spec, s}
 	r.connectorTargets[t.Connector] = append(r.connectorTargets[t.Connector], t.ID)
+	r.modelTargets[t.Model] = append(r.modelTargets[t.Model], t.ID)
 	return nil
 }
 

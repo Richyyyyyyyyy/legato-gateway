@@ -31,10 +31,19 @@ func (r *Runtime) Quote(key Key, route Ingress, input protocol.Input) (Model, in
 // A policy can see no credentials, body, endpoint or mutable target fields.
 func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, blocked map[string]bool) (policy.Facts, error) {
 	f := policy.Facts{Tools: in.Tools, Stream: in.Streaming, Delegated: key.Mode == Delegated, Affinity: affinity}
-	for _, t := range r.Targets {
-		if t.Model != m.ID {
-			continue
-		}
+	ids := r.modelTargets[m.ID]
+	if len(ids) == 0 {
+		return f, nil
+	}
+	f.Candidates = make([]policy.Candidate, 0, len(ids))
+	// Only target order is static. Evaluate this caller's current pool
+	// and all pricing and suspension evidence for each decision.
+	allowed := make(map[string]bool, len(key.Targets))
+	for _, id := range key.Targets {
+		allowed[id] = true
+	}
+	for _, id := range ids {
+		t := r.Targets[id]
 		maximum, err := t.Cost.Bound(m.MaxInput, in.Limit)
 		if err != nil {
 			return policy.Facts{}, err
@@ -44,7 +53,7 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 		}
 		c := policy.Candidate{ID: t.ID, Priority: t.Priority, Domain: t.Domain, Cost: maximum, Signals: t.Signals}
 		switch {
-		case key.Targets != nil && !slices.Contains(key.Targets, t.ID):
+		case key.Targets != nil && !allowed[t.ID]:
 			c.Excluded = "pool"
 		case !slices.Contains(key.Regions, t.Region):
 			c.Excluded = "region"
@@ -57,15 +66,6 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 		}
 		f.Candidates = append(f.Candidates, c)
 	}
-	slices.SortFunc(f.Candidates, func(a, b policy.Candidate) int {
-		if a.ID < b.ID {
-			return -1
-		}
-		if a.ID > b.ID {
-			return 1
-		}
-		return 0
-	})
 	return f, nil
 }
 

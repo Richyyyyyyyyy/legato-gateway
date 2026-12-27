@@ -26,9 +26,15 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Check recovery after a restart
+
+A replica starts checking due receipts without waiting for traffic. From v0.3.3, each full batch of 64 successful claims schedules another pass immediately. An empty check or a failed transaction schedules a check in one second. A new notification can wake the worker earlier. Each receipt still commits separately.
+
+Watch the number and age of due receipts alongside completion latency. A faster worker may consume more database capacity while catching up. A claim can also move an unresolved receipt to a future deadline. Check [the recovery exercise](verification.md#standalone-recovery-and-request-work) before interpreting a quiet queue. A released customer hold does not resolve an outstanding procurement obligation.
+
 ## Upgrade an existing site
 
-The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 and v0.3.2 use the same schema as v0.3.0. For v0.3.2 also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.

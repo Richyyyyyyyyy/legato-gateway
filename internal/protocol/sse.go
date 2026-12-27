@@ -228,11 +228,12 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	if name != "" || !s.model(o, false) {
 		return ErrInvalid
 	}
-	if err := s.checkToolFrame(o); err != nil {
+	var cursor pathCursor
+	finish := o.getWith(s.Protocol.Response.Finish, &cursor)
+	if err := s.checkToolFrame(o, &cursor, finish); err != nil {
 		return err
 	}
-	finish := o.get(s.Protocol.Response.Finish)
-	chunk := o.get(s.spec.Chunk)
+	chunk := o.getWith(s.spec.Chunk, &cursor)
 	if chunk == nil {
 		if !observed || finish != nil {
 			return ErrInvalid

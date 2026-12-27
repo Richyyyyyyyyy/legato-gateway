@@ -61,3 +61,22 @@ func Tx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
 	// Do not inherit a deployment's repeatable-read default here.
 	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
 }
+
+// TxBatch sends BEGIN and the first statements together. Close must finish
+// before fn can use the transaction. Even a failed batch owns a transaction
+// handle that must be released.
+func TxBatch(ctx context.Context, pool *pgxpool.Pool, first func(*pgx.Batch), fn func(pgx.Tx) error) error {
+	var b pgx.Batch
+	b.BeginTx(pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	first(&b)
+	results := pool.SendBatch(ctx, &b)
+	tx := results.Tx()
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := results.Close(); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

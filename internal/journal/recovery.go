@@ -94,25 +94,28 @@ func (w work) settle(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
+// A full batch may have more work behind it, even after a restart with no
+// notifications. Yield to shutdown and pruning between batches. An empty
+// queue or a failed transaction must not trigger a tight polling loop.
+func drainBatch(ctx context.Context, reconcile func(context.Context) (bool, error)) (time.Duration, error) {
+	for range 64 {
+		if ctx.Err() != nil {
+			return time.Second, nil
+		}
+		found, err := reconcile(ctx)
+		if err != nil || !found {
+			return time.Second, err
+		}
+	}
+	return 0, nil
+}
+
 func (s Store) Run(ctx context.Context, wake <-chan struct{}, report func(error)) {
-	poll := time.NewTicker(time.Second)
+	poll := time.NewTimer(0)
 	defer poll.Stop()
 	prune := time.NewTicker(5 * time.Minute)
 	defer prune.Stop()
 	for {
-		for range 64 {
-			if ctx.Err() != nil {
-				return
-			}
-			found, err := s.Reconcile(ctx)
-			if err != nil {
-				report(err)
-				break
-			}
-			if !found {
-				break
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
@@ -124,6 +127,12 @@ func (s Store) Run(ctx context.Context, wake <-chan struct{}, report func(error)
 			if err != nil {
 				report(err)
 			}
+			continue
 		}
+		delay, err := drainBatch(ctx, s.Reconcile)
+		if err != nil {
+			report(err)
+		}
+		poll.Reset(delay)
 	}
 }

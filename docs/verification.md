@@ -4,6 +4,23 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Standalone recovery and request work
+
+A Windows x64 rehearsal compared the v0.3.2 source and the v0.3.3 candidate with local PostgreSQL. Each run used a fresh database. Half the requests had verified usage and a recorded downstream write. The other half had been canceled before dispatch. All were due before the workers started. No notifications arrived during the first two cases. The clock ran from worker launch until a separate reader observed zero pending requests. It excludes fixture setup and the wait for receipts to become due.
+
+| Already due | Workers | v0.3.2, two runs | Candidate, two runs |
+| --- | ---: | --- | --- |
+| 256 | 1 | 3.051 s, 3.046 s | 0.224 s, 0.210 s |
+| 512 | 2 | 3.074 s, 3.072 s | 0.274 s, 0.244 s |
+
+The order was old, new, new, old. Each run produced the expected capture and release counts, spend, available balance, attempt count and zero remaining holds. [Worker tests](../internal/journal/recovery_test.go) cover the last empty check, failed commit, full batch and cancellation.
+
+In a separate case, one client scheduled 100 new verified writes five milliseconds apart during a two-worker recovery of 512 receipts. Notifications kept both versions busy. All four runs finished in about half a second, including the 495 ms scheduled arrival window. The new calls took 4.8–5.0 ms at P95 in the old runs and 6.0 ms in both candidate runs. These times cover journal operations from admission through recording a downstream write, with no network call to a model. Check database contention under your own workload.
+
+A separate standalone exercise used a local HTTP peer, the candidate Windows binary and a fresh database for each case. With a 160-second request deadline, a 512 KiB message completed in 132 seconds with 1,320 ordered content frames, verified usage, a single terminal marker and one customer capture. In two cases with ten-second deadlines the client disconnected or the process stopped abruptly during output. A third case hit its three-second request deadline. Each customer hold expired without a debit. The corresponding procurement obligations remained unresolved. Each of these four cases and a short control received two same-key retries. All ten returned HTTP 409 with the original request ID. The peer received one request per case.
+
+Strict input validation still runs before dispatch and on the rebuilt request. The candidate avoids an extra array copy and reuses a decoder for repeated field lookups within a single event. The [array](../internal/protocol/items_test.go), [event](../internal/protocol/cursor_test.go), [target selection](../internal/site/candidate_index_test.go) and [transaction](../internal/site/grant_lifecycle_test.go) tests cover these boundaries. This exercise does not measure external model latency or guarantee a throughput improvement.
+
 ## Shared connector suspension
 
 In v0.3.2, [synthetic responses](../internal/gateway/suspension_test.go) with missing usage, conflicting counts or a missing stream terminator stop further admissions to every target of the affected connector. A second connector sharing its protocol remains usable. [Two database pools](../internal/journal/suspension_test.go) exercise a planned attempt, waits for an attempt row and a connector lock, a policy edit and explicit resource reapproval. [Dispatch checks](../internal/gateway/dispatch_test.go) suspend a target during the ingress approval wait. The gateway records a spent permit, no provider response and zero cost for the withheld send.
