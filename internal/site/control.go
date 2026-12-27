@@ -42,7 +42,7 @@ func (r *Runtime) ControlFacts(ctx context.Context, tx pgx.Tx, generation int64,
 	if err != nil {
 		return policy.Facts{}, err
 	}
-	blocked, err := Suspended(ctx, tx, generation)
+	blocked, err := r.Suspended(ctx, tx, generation)
 	if err != nil {
 		return policy.Facts{}, err
 	}

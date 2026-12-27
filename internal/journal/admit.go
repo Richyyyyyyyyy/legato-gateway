@@ -231,7 +231,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
-	blocked, err := site.Suspended(ctx, tx, head.Generation)
+	blocked, err := s.Runtime.Suspended(ctx, tx, head.Generation)
 	if err != nil {
 		return selection{}, err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
 func TestScopedRequestViewsAndTotals(t *testing.T) {
@@ -144,7 +145,11 @@ func TestStablePagesAndScope(t *testing.T) {
 }
 
 func TestPreviewUsesFrozenFactsWithoutExecution(t *testing.T) {
-	r := setup(t)
+	cfg := testdb.Config(t)
+	sibling := cfg.Targets[0]
+	sibling.ID = "sibling"
+	cfg.Targets = append(cfg.Targets, sibling)
+	r := setupSite(t, cfg)
 	ctx := t.Context()
 	ticket := r.admit(t, "one", "original")
 	check(t, r.Permit(ctx, ticket, "digest"))
@@ -164,8 +169,12 @@ func TestPreviewUsesFrozenFactsWithoutExecution(t *testing.T) {
 	replay := fmt.Sprintf(`{"request_id":%q,"policy":%s}`, ticket.Request, once)
 	synthetic := r.call(t, adminEnv, "preview", scenario, 200)
 	historical := r.call(t, adminEnv, "preview", replay, 200)
-	if !strings.Contains(synthetic, `"first":"b"`) || !strings.Contains(synthetic, `"excluded":"suspended"`) || !strings.Contains(synthetic, `"cost":"16"`) {
+	if !strings.Contains(synthetic, `"first":"b"`) || strings.Count(synthetic, `"excluded":"suspended"`) != 2 || !strings.Contains(synthetic, `"cost":"16"`) {
 		t.Fatal(synthetic)
+	}
+	resources := r.call(t, adminEnv, "resources", "", 200)
+	if strings.Count(resources, `"suspended":true`) != 2 || strings.Count(resources, `"suspended":false`) != 1 || strings.Contains(historical, `"excluded":"suspended"`) {
+		t.Fatal(resources, historical)
 	}
 	for _, field := range []string{`"predicted":true`, `"policy":"session"`, `"policy":"once"`, `"first":"a"`, `"on_decline":"b"`} {
 		if !strings.Contains(historical, field) {

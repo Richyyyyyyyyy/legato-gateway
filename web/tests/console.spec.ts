@@ -189,30 +189,36 @@ test('diagnostic record, resources and historical comparison', async ({ page }) 
   expect(api.writes).toEqual(['preview'])
 })
 
-test('a local permit does not imply a model send', async ({ page }) => {
-  const { api, login } = await site(page, 'admin')
-  Object.assign(api.requests[1], { state: 'sent', settlement: 'open' })
-  Object.assign(api.requests[0], {
-    key: 'delegated-group',
-    state: 'declined',
-    settlement: 'delegated',
-    delivery: 'none',
-    evidence: undefined,
-    posted: null,
+for (const [reason, description] of [
+  ['dispatch_withheld', '未获得有效的入口授权，未向模型发送请求'],
+  ['connector_suspended', '网关复核时连接已暂停，未向模型发送请求'],
+] as const) {
+  test(`a local permit does not imply a model send: ${reason}`, async ({ page }) => {
+    const { api, login } = await site(page, 'admin')
+    api.declineReason = reason
+    Object.assign(api.requests[1], { state: 'sent', settlement: 'open' })
+    Object.assign(api.requests[0], {
+      key: 'delegated-group',
+      state: 'declined',
+      settlement: 'delegated',
+      delivery: 'none',
+      evidence: undefined,
+      posted: null,
+    })
+    await login()
+    await click(page, '请求诊断')
+    await expect(page.locator('.status').filter({ hasText: '已获网关许可' }).first()).toBeVisible()
+    await page.getByLabel('完整请求号').fill(api.requests[0].request_id)
+    await click(page, '查找')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('网关许可时间')
+    await expect(dialog).toContainText(description)
+    await expect(dialog.getByText('0 个采购单位', { exact: true })).toBeVisible()
+    await expect(dialog).not.toContainText('上游已确认执行前未受理')
+    await expect(dialog).not.toContainText('客户费用上限')
+    expect(api.writes).toEqual([])
   })
-  await login()
-  await click(page, '请求诊断')
-  await expect(page.locator('.status').filter({ hasText: '已获网关许可' }).first()).toBeVisible()
-  await page.getByLabel('完整请求号').fill(api.requests[0].request_id)
-  await click(page, '查找')
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('网关许可时间')
-  await expect(dialog).toContainText('未获得有效的入口授权，未向模型发送请求')
-  await expect(dialog.getByText('0 个采购单位', { exact: true })).toBeVisible()
-  await expect(dialog).not.toContainText('上游已确认执行前未受理')
-  await expect(dialog).not.toContainText('客户费用上限')
-  expect(api.writes).toEqual([])
-})
+}
 
 async function openPolicy(page: Page, name = '优先沿用会话') {
   await click(page, '策略与范围')

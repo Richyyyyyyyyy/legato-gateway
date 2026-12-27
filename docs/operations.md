@@ -28,7 +28,7 @@ The CLI is an operator tool. Grant access through the OS and database, never via
 
 ## Upgrade an existing site
 
-The procedure below covers v0.2.1 to v0.3.0. For older installations first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 and v0.3.2 use the same schema as v0.3.0. For v0.3.2 also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
@@ -97,7 +97,13 @@ Two optional fields in a target's `endpoint` narrow this approval. Omitting both
 
 Explicit null and empty values are rejected. Before approval, check that neither the destinations nor the relay lead back to ingress or other forbidden routes. Address checks cannot verify a relay's onward routing. To change or remove a restriction, [approve a new site revision](#publish-and-roll-back). Existing receipts keep their original meaning.
 
-Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage the target is suspended and automatic retail capture is blocked.
+Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage Legato suspends the connector and blocks automatic retail capture.
+
+### Connector suspension
+
+All targets referencing the same connector name share its response and usage contract, even across models, regions, credentials and failure domains. If a successful response violates that contract, Legato records the source target. Current previews, resource status, admission and the final permit check treat all deployments of that connector as suspended. A different connector can continue serving the same ingress protocol. A transport interruption alone does not establish contract drift. A suspension and a local permit on the same connector are ordered by their commits. A suspension does not undo an earlier permit or recall a sent request.
+
+Existing suspension records have this wider effect on upgrade. Stop old writers and drain before switching binaries. A policy edit cannot clear a suspension. Check the failed response contract, test all affected deployments with synthetic responses, then explicitly approve a new resource generation. An old binary enforces only the original target suspension. Before downgrading, remove every affected deployment from service or leave admissions stopped until the contract is verified. Historical decisions and procurement evidence remain unchanged.
 
 The retail reservation equals the model's input ceiling times its higher input rate plus the requested output limit times its output rate. Each attempt claims the analogous procurement amount or its approved decline fee, whichever is larger. Trusted usage settles the operator commitment independently of client delivery. Missing usage and unknown execution retain unconfirmed procurement risk. An operator can inspect these records in `trace`. An operator may [record a verified final supplier statement](procurement.md) after an attempt ends. A variance can stop purchasing. It cannot change retail settlement.
 
@@ -130,7 +136,7 @@ A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated 
 | HTTP 502, interrupted stream or missing terminal | Read the request ID. Stop the client from automatically replaying an uncertain call. A partial stream may end with an error event. |
 | `pending` delivery | No charge is authorized until delivery evidence is recorded. A lost writer is marked unknown during recovery. |
 | `unknown`, `interrupted` or unverified usage | Check the operator's attempt evidence. Unresolved retail holds expire. Unconfirmed procurement obligations remain outstanding. |
-| Target suspended | Fix the contract or upstream, verify synthetic samples and explicitly approve the new generation. Automatic retry cannot repair semantic drift. |
+| Target suspended | Check [all deployments of its connector](#connector-suspension) before approving a replacement generation. Automatic retry cannot repair semantic drift. |
 
 A successful write records the local writer's result. It cannot prove the client consumed the data. Proxies should disable automatic POST retries and response buffering. A client retry must preserve the same idempotency key.
 

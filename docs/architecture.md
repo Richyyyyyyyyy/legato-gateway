@@ -61,6 +61,7 @@ The database represents pending work on the request row. A committed `due_at` is
 | --- | --- |
 | Planned, before the permit transaction commits | Invalidate the old attempt and release the hold. |
 | A live owner finishes waiting for initial ingress approval without a grant | The transport has not been invoked. Preserve the permit count, close the cost at zero and record `dispatch_withheld`. A crash before recording this outcome remains unknown. |
+| A connector suspension is visible at the final delegated send check | The live owner records `connector_suspended` before invoking the transport and stops. Keep the spent permit, close its cost at zero and leave the original drift evidence unchanged. |
 | Permit committed, no conclusive result | Mark the effect unknown, retain the procurement commitment and let the customer hold expire. |
 | Terminal evidence committed, delivery still pending | Mark delivery unknown after its deadline and withhold automatic capture. |
 | Write recorded, settlement still open | Reconcile the original charge if trustworthy and unexpired. Never call the upstream again. |

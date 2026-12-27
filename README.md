@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.3.1 is for standalone evaluation with test credits and isolated service integration.** Set a cumulative purchasing limit, check what a failed attempt still owes and reconcile a late supplier charge. Production traffic and customer billing migrations require separate acceptance.
+**v0.3.2 is for standalone evaluation with test credits and isolated service integration.** Set a cumulative purchasing limit, check what a failed attempt still owes and reconcile a late supplier charge. Production traffic and customer billing migrations require separate acceptance.
+
+**Shared connectors.** A response contract violation now [suspends all targets using the same connector](docs/operations.md#connector-suspension). Existing suspension records also take effect across those targets after upgrade. Check the affected routes before resuming service.
 
 **Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-an-existing-site) before starting replicas.
 

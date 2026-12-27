@@ -69,7 +69,17 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 	return f, nil
 }
 
-func Suspended(ctx context.Context, tx pgx.Tx, generation int64) (map[string]bool, error) {
+// SuspensionScope is the read-only set of deployments using the same
+// connector contract in this generation. Sharing an ingress protocol
+// alone does not couple otherwise independent connectors.
+func (r *Runtime) SuspensionScope(target string) []string {
+	return r.connectorTargets[r.Targets[target].Connector]
+}
+
+// Suspended expands each affected connector once. The durable row still
+// identifies the deployment that supplied the invalid evidence, including
+// rows written before connector-wide enforcement.
+func (r *Runtime) Suspended(ctx context.Context, tx pgx.Tx, generation int64) (map[string]bool, error) {
 	rows, err := tx.Query(ctx, "SELECT target FROM suspended_targets WHERE generation=$1", generation)
 	if err != nil {
 		return nil, err
@@ -81,13 +91,31 @@ func Suspended(ctx context.Context, tx pgx.Tx, generation int64) (map[string]boo
 		if err = rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		blocked[id] = true
+		if blocked[id] {
+			continue
+		}
+		scope := r.SuspensionScope(id)
+		if len(scope) == 0 {
+			return nil, ErrStale
+		}
+		for _, target := range scope {
+			blocked[target] = true
+		}
 	}
 	return blocked, rows.Err()
 }
 
-func Suspend(ctx context.Context, tx pgx.Tx, generation int64, target, reason string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO suspended_targets(generation,target,reason)
+// GuardPermit and Suspend serialize the two decisions for this connector.
+// Check the suspension in the next statement, with a new snapshot after
+// waiting. No transaction spans an upstream call.
+func (r *Runtime) GuardPermit(batch *pgx.Batch, target string) {
+	batch.Queue("SELECT pg_advisory_xact_lock_shared(hashtext('legato.connector'),hashtext($1))", r.Targets[target].Connector)
+}
+
+func (r *Runtime) Suspend(ctx context.Context, tx pgx.Tx, generation int64, target, reason string) error {
+	var batch pgx.Batch
+	batch.Queue("SELECT pg_advisory_xact_lock(hashtext('legato.connector'),hashtext($1))", r.Targets[target].Connector)
+	batch.Queue(`INSERT INTO suspended_targets(generation,target,reason)
   VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, generation, target, reason)
-	return err
+	return tx.SendBatch(ctx, &batch).Close()
 }

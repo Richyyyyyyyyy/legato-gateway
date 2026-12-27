@@ -9,12 +9,12 @@
 从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.3.1-windows-amd64.zip'
+$file = 'legato-v0.3.2-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.3.1-windows-amd64
+Set-Location .\legato-trial\legato-v0.3.2-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
