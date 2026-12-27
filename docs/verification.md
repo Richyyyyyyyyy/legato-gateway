@@ -4,6 +4,16 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Shared connector suspension
+
+In v0.3.2, [synthetic responses](../internal/gateway/suspension_test.go) with missing usage, conflicting counts or a missing stream terminator stop further admissions to every target of the affected connector. A second connector sharing its protocol remains usable. [Two database pools](../internal/journal/suspension_test.go) exercise a planned attempt, waits for an attempt row and a connector lock, a policy edit and explicit resource reapproval. [Dispatch checks](../internal/gateway/dispatch_test.go) suspend a target during the ingress approval wait. The gateway records a spent permit, no provider response and zero cost for the withheld send.
+
+A drained Windows upgrade rehearsal used the published v0.3.1 binary followed by a local build of the v0.3.2 request path. Before upgrade a second deployment of the same connector served a request after the first deployment lost its usage evidence. Starting the new binary with `-approved-only` left all 22 compared tables unchanged. Repeating the old request returned its original ID with HTTP 409. A Key restricted to the suspended connector received HTTP 503. Neither request reached the peer. An independent connector served a new request, and a full reapproval restored the tested deployment. The original 20 test units of unresolved procurement remained pending throughout.
+
+An additional two-instance test used a shared database, two handlers, two connection pools and a synthetic ingress. A missing usage record or a stream ending cleanly without its terminal event suspended a sibling during approval. The peer received no request from that sibling. When recording zero cost failed, both commitments remained unresolved. In a separate successor exercise the verified first refusal retained its fee of 2 test units and the withheld second attempt cost zero. These exercises did not run an external billing service.
+
+These checks cover one approved site and its named connectors. They cannot detect every upstream contract change or recall an attempt after the final local decision.
+
 ## Owner preset display
 
 The v0.3.1 control tests exercise explicit user-facing names, unnamed presets, rejected grant entries and revocation on file replacement. The [browser suite](../web/tests/console.spec.ts) checks that a current preset outside the selectable list remains visible but cannot be chosen, and that a display label does not replace the original ID on submission. [Studio](../web/verify-studio.ts) checks a single-Key change, a region exclusion, group impact and rollback. These are scripted checks with synthetic identities. They do not measure human task completion rates.
