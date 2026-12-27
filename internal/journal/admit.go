@@ -19,6 +19,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -35,6 +36,7 @@ type Store struct {
 }
 
 type Intent struct {
+	RefusalReceipt  string
 	TrialGeneration int64
 	Deadline        time.Time
 	Subject         string
@@ -49,6 +51,7 @@ type Intent struct {
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
+	Refusal    string `json:"-"`
 	trial      *trialBinding
 	grantUntil time.Time
 	session    string
@@ -99,10 +102,16 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 	if i.TrialGeneration != 0 {
 		meaning = fingerprint(meaning, "trial", strconv.FormatInt(i.TrialGeneration, 10))
 	}
+	if i.RefusalReceipt != "" {
+		meaning = fingerprint(meaning, "refusal", i.RefusalReceipt)
+	}
 	return scope, meaning
 }
 
 func (i Intent) validAuthority() bool {
+	if i.RefusalReceipt != "" && (i.Key.Mode != site.Delegated || !i.Key.StrictDelegation || i.TrialGeneration != 0 || i.Subject == "" || i.Deadline.IsZero()) {
+		return false
+	}
 	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
 		return false
 	}
@@ -134,14 +143,14 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		if err != nil {
 			return err
 		}
-		existing, err := duplicate(ctx, tx, scope, meaning, i.Key.Mode == site.Delegated)
+		existing, err := i.bindScope(ctx, tx, scope, meaning)
 		if err != nil {
 			ticket.Request = existing
 			return err
 		}
 		selection, err := s.choose(ctx, tx, i, m, head)
 		if err != nil {
-			return err
+			return s.fenceRefusal(ctx, tx, i, head, &ticket, err)
 		}
 		d, facts, session := selection.decision, selection.facts, selection.affinity
 		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
@@ -175,6 +184,12 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		}
 		return err
 	})
+	if ticket.Refusal != "" {
+		if err != nil {
+			return Ticket{}, err
+		}
+		return ticket, ErrNoRoute
+	}
 	return ticket, err
 }
 
@@ -221,11 +236,11 @@ func (i Intent) authorizedUntil() *time.Time {
 
 // Batch the trip, keeping the lock and reads in separate statements. Under
 // READ COMMITTED each read must see commits made while waiting for the lock.
-func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated bool) (string, error) {
+func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
 	var batch pgx.Batch
 	batch.Queue(lockScopeSQL, scope)
 	var canceled, found bool
-	if delegated {
+	if i.Key.Mode == site.Delegated {
 		batch.Queue("SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&canceled) })
 	}
@@ -238,11 +253,22 @@ func duplicate(ctx context.Context, tx pgx.Tx, scope, meaning string, delegated 
 		found = err == nil
 		return err
 	})
+	// Any replay, cancellation or later admission error rolls back this binding.
+	reserved := i.RefusalReceipt == ""
+	if !reserved {
+		batch.Queue(bindReceiptSQL, scope, i.Key.ID, i.RefusalReceipt).Exec(func(tag pgconn.CommandTag) error {
+			reserved = tag.RowsAffected() == 1
+			return nil
+		})
+	}
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return "", err
 	}
 	if canceled {
 		return "", ErrCanceled
+	}
+	if !found && !reserved {
+		return "", ErrConflict
 	}
 	if !found {
 		return "", nil

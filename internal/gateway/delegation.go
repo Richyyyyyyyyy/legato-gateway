@@ -31,6 +31,16 @@ func parseAuthority(h http.Header, i *journal.Intent) error {
 		}
 		i.TrialGeneration = n
 	}
+	return parseBinding(h, i)
+}
+
+func parseBinding(h http.Header, i *journal.Intent) error {
+	if a := h.Values("Legato-Refusal-Receipt"); len(a) > 0 {
+		if !i.Key.StrictDelegation || i.TrialGeneration != 0 || len(a) != 1 || !serviceID.MatchString(a[0]) {
+			return site.ErrDenied
+		}
+		i.RefusalReceipt = a[0]
+	}
 	id := h.Get("Legato-Delegation-Id")
 	subject := h.Values("Legato-Subject")
 	deadline := h.Values("Legato-Deadline")
@@ -96,6 +106,8 @@ func (h *Handler) command(w http.ResponseWriter, r *http.Request, d journal.Dele
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+	case action == "no-admission":
+		result, err = h.noAdmission(ctx, r, d)
 	case r.Method == "POST" && action == "receipt":
 		err = h.confirm(ctx, r, d)
 	default:

@@ -96,6 +96,30 @@ func (s Store) DelegationStatus(ctx context.Context, d Delegation) (Status, erro
 	return result, err
 }
 
+const bindReceiptSQL = `INSERT INTO delegation_receipt_bindings(scope,key_id,receipt_id)
+   VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`
+
+// Older requests have no reservation. The unique indexes resolve competing
+// claims. A separate statement sees the winner even after a lock wait.
+func (r ExternalReceipt) record(ctx context.Context, tx pgx.Tx, scope, key, request string) error {
+	var batch pgx.Batch
+	batch.Queue(bindReceiptSQL, scope, key, r.ReceiptID)
+	batch.Queue(`INSERT INTO delegation_receipts(request_id,key_id,receipt_id,delivery,settlement)
+   SELECT $1,key_id,receipt_id,$4,$5 FROM delegation_receipt_bindings
+   WHERE scope=$6 AND key_id=$2 AND receipt_id=$3 ON CONFLICT DO NOTHING`, request, key, r.ReceiptID, r.Delivery, r.Settlement, scope)
+	var same bool
+	batch.Queue(`SELECT EXISTS(SELECT 1 FROM delegation_receipts
+   WHERE request_id=$1 AND key_id=$2 AND receipt_id=$3 AND delivery=$4 AND settlement=$5)`,
+		request, key, r.ReceiptID, r.Delivery, r.Settlement).QueryRow(func(row pgx.Row) error { return row.Scan(&same) })
+	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
+		return err
+	}
+	if !same {
+		return ErrConflict
+	}
+	return nil
+}
+
 func (s Store) ConfirmDelegation(ctx context.Context, d Delegation, receipt ExternalReceipt) error {
 	if !receipt.valid() {
 		return site.ErrDenied
@@ -118,18 +142,12 @@ func (s Store) ConfirmDelegation(ctx context.Context, d Delegation, receipt Exte
 		if receipt.Settlement == "captured" && !verified {
 			return ErrConflict
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO delegation_receipts(request_id,key_id,receipt_id,delivery,settlement)
-   VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, id, d.Key.ID, receipt.ReceiptID, receipt.Delivery, receipt.Settlement)
-		if err != nil || tag.RowsAffected() == 1 {
+		if err := receipt.record(ctx, tx, d.scope(s.Runtime.Site), d.Key.ID, id); err != nil {
 			return err
 		}
-		var same bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM delegation_receipts
-   WHERE request_id=$1 AND key_id=$2 AND receipt_id=$3 AND delivery=$4 AND settlement=$5)`,
-			id, d.Key.ID, receipt.ReceiptID, receipt.Delivery, receipt.Settlement).Scan(&same)
-		if err == nil && !same {
-			return ErrConflict
+		if !s.Runtime.WithinWindow() {
+			return site.ErrStale
 		}
-		return err
+		return nil
 	})
 }

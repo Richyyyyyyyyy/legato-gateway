@@ -106,6 +106,9 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ticket, err := h.store.Admit(r.Context(), intent)
+	if errors.Is(err, journal.ErrNoRoute) && ticket.Refusal != "" {
+		w.Header().Set("Legato-Refusal-Id", ticket.Refusal)
+	}
 	if errors.Is(err, journal.ErrReplay) {
 		w.Header().Set(HeaderID, ticket.Request)
 		w.Header().Set("Location", statusPath+ticket.Request)
