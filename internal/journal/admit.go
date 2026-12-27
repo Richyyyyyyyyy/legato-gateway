@@ -179,31 +179,37 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
 		ticket.grant = i.bindGrant(d)
+		// Keep each statement's snapshot and order. All writes are provisional
+		// until the final workload check and transaction commit succeed.
+		var batch pgx.Batch
 		var expires time.Time
-		err = tx.QueryRow(ctx, `INSERT INTO requests
+		batch.Queue(`INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
      current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
      least(now()+$16::interval,$18::timestamptz),now()+$17::interval,
      least(now()+$16::interval,$18::timestamptz)+interval '5 seconds')
     RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
-			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail, s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).Scan(&ticket.Deadline, &expires)
-		if err != nil {
-			return err
-		}
-		if err = s.plan(ctx, tx, ticket, facts, 1); err != nil {
+			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail,
+			s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).
+			QueryRow(func(row pgx.Row) error { return row.Scan(&ticket.Deadline, &expires) })
+		if err = s.queueAttempt(&batch, ticket, facts, 1); err != nil {
 			return err
 		}
 		if i.Key.Mode == site.Standalone {
+			// Reservation depends on the database expiry and must still precede
+			// the shared workload row. Delegations never enter this branch.
+			if err = tx.SendBatch(ctx, &batch).Close(); err != nil {
+				return err
+			}
+			batch = pgx.Batch{}
 			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
 				return err
 			}
 		}
-		tag, err := tx.Exec(ctx, "UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending)
-		if err == nil && tag.RowsAffected() != 1 {
-			return ErrCapacity
-		}
-		return err
+		batch.Queue("UPDATE workload SET pending=pending+1 WHERE singleton AND pending<$1", s.Runtime.Pending).
+			Exec(expectOne(ErrCapacity))
+		return tx.SendBatch(ctx, &batch).Close()
 	})
 	if ticket.Refusal != "" {
 		if err != nil {
@@ -300,12 +306,21 @@ func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string)
 	return id, ErrReplay
 }
 
-func (s Store) plan(ctx context.Context, tx pgx.Tx, t Ticket, f policy.Facts, n int) error {
+func expectOne(missed error) func(pgconn.CommandTag) error {
+	return func(tag pgconn.CommandTag) error {
+		if tag.RowsAffected() != 1 {
+			return missed
+		}
+		return nil
+	}
+}
+
+func (s Store) queueAttempt(batch *pgx.Batch, t Ticket, f policy.Facts, n int) error {
 	for _, c := range f.Candidates {
 		if c.ID == t.Target && c.Excluded == "" {
-			_, err := tx.Exec(ctx, `INSERT INTO attempts (id,request_id,number,target,state,max_cost,rates)
-    VALUES ($1,$2,$3,$4,'planned',$5,$6)`, t.Attempt, t.Request, n, t.Target, c.Cost, s.Runtime.Targets[t.Target].Cost)
-			return err
+			batch.Queue(`INSERT INTO attempts (id,request_id,number,target,state,max_cost,rates)
+    VALUES ($1,$2,$3,$4,'planned',$5,$6)`, t.Attempt, t.Request, n, t.Target, c.Cost, s.Runtime.Targets[t.Target].Cost).Exec(expectOne(ErrLost))
+			return nil
 		}
 	}
 	return ErrNoRoute

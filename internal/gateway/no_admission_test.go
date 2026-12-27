@@ -8,14 +8,48 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/engineering/fixture"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/gateway"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
 func refusalBody(proof, entry string) string {
 	return fmt.Sprintf(`{"delivery":"interrupted","settlement":"waived","receipt_id":%q,"proof":%q}`, entry, proof)
+}
+
+func TestRejectedBatchLeavesReceiptReusable(t *testing.T) {
+	cfg := testdb.Config(t)
+	cfg.Pending = 1
+	cfg.Keys[2].Targets = site.TargetGrant{"a", "b"}
+	cfg.Keys[2].StrictDelegation = true
+	peer := &fixture.Peer{Alpha: testdb.Secret("LEGATO_UPSTREAM_ALPHA"), Beta: testdb.Secret("LEGATO_UPSTREAM_BETA")}
+	r, _ := meteredRig(t, cfg, peer)
+	// Leave one delivered request in the queue without a consumer.
+	r.run(t, serviceRequest(t, strings.Repeat("1", 32)), 200)
+	retry := func() *http.Request {
+		q := serviceRequest(t, strings.Repeat("2", 32))
+		q.Header.Set("Legato-Refusal-Receipt", strings.Repeat("3", 32))
+		return q
+	}
+	r.run(t, retry(), 429)
+	ctx := t.Context()
+	var clean bool
+	err := r.store.DB.Finish.QueryRow(ctx, `SELECT (SELECT count(*)=1 FROM requests)
+		AND (SELECT count(*)=1 FROM attempts)
+		AND NOT EXISTS (SELECT 1 FROM delegation_receipt_bindings)`).Scan(&clean)
+	if err != nil || !clean || peer.Received.Load() != 1 {
+		t.Fatal("partial admission", clean, err)
+	}
+	if done, err := r.store.Reconcile(ctx); err != nil || !done {
+		t.Fatal("reconcile", done, err)
+	}
+	r.run(t, retry(), 200)
+	if peer.Received.Load() != 2 {
+		t.Fatal("unexpected sends")
+	}
 }
 
 func TestNoAdmissionFence(t *testing.T) {

@@ -57,24 +57,17 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE requests SET state='sent',updated_at=clock_timestamp()
+		var batch pgx.Batch
+		batch.Queue(`UPDATE requests SET state='sent',updated_at=clock_timestamp()
    WHERE id=$1 AND deadline>clock_timestamp() AND NOT output_started
    AND NOT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=$3)`,
-			t.Request, a.generation, t.Target)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrLost
-		}
+			t.Request, a.generation, t.Target).Exec(expectOne(ErrLost))
 		// Check the database clock after all capacity and budget lock waits.
 		// The transaction rolls back the commitment if this last fence loses.
-		tag, err = tx.Exec(ctx, `UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
-   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz,$5::timestamptz)`, t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline())
-		if err == nil && tag.RowsAffected() != 1 {
-			return site.ErrStale
-		}
-		return err
+		batch.Queue(`UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
+   WHERE id=$1 AND clock_timestamp()<least($3::timestamptz,$4::timestamptz,$5::timestamptz)`,
+			t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline()).Exec(expectOne(site.ErrStale))
+		return tx.SendBatch(ctx, &batch).Close()
 	})
 }
 
@@ -192,10 +185,11 @@ func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, err
 	next.Version++
 	next.Attempt = newID()
 	next.Target = d.OnDecline
-	if err = s.plan(ctx, tx, next, facts, 2); err != nil {
+	var batch pgx.Batch
+	if err = s.queueAttempt(&batch, next, facts, 2); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE requests SET state='planned',current_id=$2,version=$3,
-  due_at=deadline+interval '5 seconds',updated_at=clock_timestamp() WHERE id=$1`, next.Request, next.Attempt, next.Version)
-	return &next, err
+	batch.Queue(`UPDATE requests SET state='planned',current_id=$2,version=$3,
+  due_at=deadline+interval '5 seconds',updated_at=clock_timestamp() WHERE id=$1`, next.Request, next.Attempt, next.Version).Exec(expectOne(ErrLost))
+	return &next, tx.SendBatch(ctx, &batch).Close()
 }
