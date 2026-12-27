@@ -160,6 +160,19 @@ function receipt(r: RequestRow): Receipt {
     permit_at: r.created_at,
     finished_at: r.created_at,
   }
+  if (r.state === 'declined') {
+    return {
+      ...r,
+      mode: 'delegated',
+      revision: '17',
+      generation: '12',
+      facts: { ...facts, delegated: true, affinity: undefined },
+      decision: { ...decision, on_decline: undefined, stop: 'single_delegation' },
+      attempts: [{ ...first, reason: 'dispatch_withheld' }],
+      retail_max: '0',
+      expires_at: at(-5),
+    }
+  }
   const next: Receipt['attempts'][number] = {
     id: 'a-8905',
     target: 'edge-b',

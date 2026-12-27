@@ -137,7 +137,10 @@ watch(() => props.data, load, { immediate: true })
           已发许可 {{ count(inventory.procurement.permits) }} /
           {{ count(inventory.procurement.attempt_limit) }} · {{ inventory.procurement.pool }}
         </small>
-        <small v-if="inventory.procurement.scale">
+        <small v-if="inventory.procurement.currency === 'TEST'">
+          1 个采购单位 = 1 个测试点。采购与客户余额分开记账。
+        </small>
+        <small v-else-if="inventory.procurement.scale">
           1 个采购单位 = {{ purchaseAmount('1', inventory.procurement.scale) }}
           {{ inventory.procurement.currency }}
         </small>

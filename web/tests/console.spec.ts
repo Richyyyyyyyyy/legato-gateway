@@ -167,6 +167,7 @@ test('diagnostic record, resources and historical comparison', async ({ page }) 
   await login()
   await click(page, '连接与模型')
   await expect(page.getByText('9,007,199,254,740,993')).toBeVisible()
+  await expect(page.getByText(/1 个采购单位 = 1 个测试点/)).toBeVisible()
   await capture(page, 'resources')
   await page.getByLabel('仅暂停').check()
   await expect(page.getByRole('table', { name: '连接明细' }).locator('tbody tr')).toHaveCount(1)
@@ -186,6 +187,31 @@ test('diagnostic record, resources and historical comparison', async ({ page }) 
   await expect(page.getByText(/入口再次授权后，可切换一次/)).toBeVisible()
   await expect(page.getByText('历史决定')).toBeVisible()
   expect(api.writes).toEqual(['preview'])
+})
+
+test('a local permit does not imply a model send', async ({ page }) => {
+  const { api, login } = await site(page, 'admin')
+  Object.assign(api.requests[1], { state: 'sent', settlement: 'open' })
+  Object.assign(api.requests[0], {
+    key: 'delegated-group',
+    state: 'declined',
+    settlement: 'delegated',
+    delivery: 'none',
+    evidence: undefined,
+    posted: null,
+  })
+  await login()
+  await click(page, '请求诊断')
+  await expect(page.locator('.status').filter({ hasText: '已获网关许可' }).first()).toBeVisible()
+  await page.getByLabel('完整请求号').fill(api.requests[0].request_id)
+  await click(page, '查找')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('网关许可时间')
+  await expect(dialog).toContainText('未获得有效的入口授权，未向模型发送请求')
+  await expect(dialog.getByText('0 个采购单位', { exact: true })).toBeVisible()
+  await expect(dialog).not.toContainText('上游已确认执行前未受理')
+  await expect(dialog).not.toContainText('客户费用上限')
+  expect(api.writes).toEqual([])
 })
 
 async function openPolicy(page: Page, name = '优先沿用会话') {

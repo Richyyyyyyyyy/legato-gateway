@@ -91,7 +91,7 @@ function jump(index: number) {
       </div>
       <small class="wrap">尝试号 {{ attempt.id }}</small>
       <dl class="facts">
-        <dt>发送许可</dt>
+        <dt>网关许可时间</dt>
         <dd>{{ attempt.permit_at ? stamp(attempt.permit_at) : '未记录' }}</dd>
         <dt>结束时间</dt>
         <dd>{{ attempt.finished_at ? stamp(attempt.finished_at) : '—' }}</dd>
