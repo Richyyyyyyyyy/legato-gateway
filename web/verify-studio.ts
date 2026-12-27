@@ -69,6 +69,9 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   const sample = (await (await preview).json()) as Schema['Comparison']
   expect(sample.predicted).toBe(true)
   expect(sample.decision.on_decline).toBeFalsy()
+  expect(sample.facts.candidates.find((v) => v.id === 'c')?.excluded).toBe('region')
+  await admin.getByText('候选、排除原因与排序').click()
+  await expect(admin.getByRole('table', { name: '候选与排除依据' })).toContainText('超出授权区域')
   admin.once('dialog', (dialog) => dialog.accept())
   await click(admin, '返回策略库')
   stage = 'group impact'
