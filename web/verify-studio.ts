@@ -45,7 +45,9 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   const owner = await login(browser, 'user', config)
   stage = 'one Key'
   await click(owner, '我的 Key')
-  await click(owner, 'once')
+  await owner.getByRole('button', { name: /只尝试一次.*once/ }).click()
+  await expect(owner.getByRole('dialog')).toContainText('优先沿用会话')
+  await expect(owner.getByRole('dialog')).toContainText('恢复继承')
   await owner.getByLabel('变更原因').fill('单次合成请求')
   await click(owner, '确认切换预设')
   await expect(owner.getByRole('status')).toContainText('v2')
@@ -67,6 +69,9 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   const sample = (await (await preview).json()) as Schema['Comparison']
   expect(sample.predicted).toBe(true)
   expect(sample.decision.on_decline).toBeFalsy()
+  expect(sample.facts.candidates.find((v) => v.id === 'c')?.excluded).toBe('region')
+  await admin.getByText('候选、排除原因与排序').click()
+  await expect(admin.getByRole('table', { name: '候选与排除依据' })).toContainText('超出授权区域')
   admin.once('dialog', (dialog) => dialog.accept())
   await click(admin, '返回策略库')
   stage = 'group impact'

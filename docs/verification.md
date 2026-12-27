@@ -4,6 +4,10 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Owner preset display
+
+The v0.3.1 control tests exercise explicit user-facing names, unnamed presets, rejected grant entries and revocation on file replacement. The [browser suite](../web/tests/console.spec.ts) checks that a current preset outside the selectable list remains visible but cannot be chosen, and that a display label does not replace the original ID on submission. [Studio](../web/verify-studio.ts) checks a single-Key change, a region exclusion, group impact and rollback. These are scripted checks with synthetic identities. They do not measure human task completion rates.
+
 ## Isolated delegation and procurement
 
 These v0.3.0 checks use test balances and local service identities.

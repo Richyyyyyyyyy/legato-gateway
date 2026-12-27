@@ -87,6 +87,43 @@ test('user can change only an authorized standalone preset', async ({ page }) =>
   await click(page, '刷新')
   await expect(page.getByRole('alert')).toContainText('凭证无效')
 })
+test('administrator choice outside the owner list remains visible and read-only', async ({ page }) => {
+  const { api, login } = await site(page, 'user')
+  api.keys[0].policy = 'team-default'
+  await login()
+  await click(page, '我的 Key')
+  const key = page.locator('section').filter({ has: page.getByRole('heading', { name: 'workspace-a' }) })
+  await expect(key.getByText('team-default', { exact: true })).toBeVisible()
+  await expect(key.getByRole('button', { name: /team-default/ })).toHaveCount(0)
+  await expect(key.getByRole('button', { name: 'single-pass' })).toBeEnabled()
+  expect(api.writes).toEqual([])
+})
+
+test('owner sees explicit preset names but submits the original ID', async ({ page }) => {
+  const { api, login } = await site(page, 'user')
+  api.presets[0].name = '优先沿用会话，明确未受理才换线'
+  api.presets[1].name = '按优先级选择，只尝试一次'
+  await page.setViewportSize({ width: 360, height: 780 })
+  await login()
+  await click(page, '我的 Key')
+  await expect(page.getByText('重新跟随分组或站点设置', { exact: false })).toBeVisible()
+  await expect(page.getByText('固定委托线路')).toHaveCount(0)
+  await capture(page, 'preset-names-mobile')
+  await page.getByRole('button', { name: /只尝试一次.*single-pass/ }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('优先沿用会话')
+  await expect(dialog).toContainText('按优先级选择')
+  await expect(dialog).toContainText('single-pass')
+  await expect(dialog).toContainText('session-first')
+  await expect(dialog).toContainText('切回原预设也不会恢复继承')
+  expect(api.writes).toEqual([])
+  await page.getByLabel('变更原因').fill('这把 Key 不换线')
+  await click(page, '确认切换预设')
+  await expect(page.getByRole('status')).toContainText('只尝试一次')
+  expect(api.keys.map((k) => k.policy)).toEqual(['single-pass', 'session-first', 'fixed'])
+  expect(api.writes).toEqual(['bindings'])
+})
+
 test('an approved purchasing pool displays exact decimal units and cumulative permits', async ({ page }) => {
   const { api, login } = await site(page, 'admin')
   Object.assign(api.resources.procurement, {
@@ -130,6 +167,7 @@ test('diagnostic record, resources and historical comparison', async ({ page }) 
   await login()
   await click(page, '连接与模型')
   await expect(page.getByText('9,007,199,254,740,993')).toBeVisible()
+  await expect(page.getByText(/1 个采购单位 = 1 个测试点/)).toBeVisible()
   await capture(page, 'resources')
   await page.getByLabel('仅暂停').check()
   await expect(page.getByRole('table', { name: '连接明细' }).locator('tbody tr')).toHaveCount(1)
@@ -149,6 +187,31 @@ test('diagnostic record, resources and historical comparison', async ({ page }) 
   await expect(page.getByText(/入口再次授权后，可切换一次/)).toBeVisible()
   await expect(page.getByText('历史决定')).toBeVisible()
   expect(api.writes).toEqual(['preview'])
+})
+
+test('a local permit does not imply a model send', async ({ page }) => {
+  const { api, login } = await site(page, 'admin')
+  Object.assign(api.requests[1], { state: 'sent', settlement: 'open' })
+  Object.assign(api.requests[0], {
+    key: 'delegated-group',
+    state: 'declined',
+    settlement: 'delegated',
+    delivery: 'none',
+    evidence: undefined,
+    posted: null,
+  })
+  await login()
+  await click(page, '请求诊断')
+  await expect(page.locator('.status').filter({ hasText: '已获网关许可' }).first()).toBeVisible()
+  await page.getByLabel('完整请求号').fill(api.requests[0].request_id)
+  await click(page, '查找')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('网关许可时间')
+  await expect(dialog).toContainText('未获得有效的入口授权，未向模型发送请求')
+  await expect(dialog.getByText('0 个采购单位', { exact: true })).toBeVisible()
+  await expect(dialog).not.toContainText('上游已确认执行前未受理')
+  await expect(dialog).not.toContainText('客户费用上限')
+  expect(api.writes).toEqual([])
 })
 
 async function openPolicy(page: Page, name = '优先沿用会话') {

@@ -106,7 +106,8 @@ func (s session) serve(ctx context.Context, db *database.Pools, rt *site.Runtime
 	// It contains reference names only. Both secrets stay in memory.
 	_, err = fmt.Fprintf(grants, `{"site":"lab","generation":"1","grants":[
         {"origin":"http://%s","audience":"admin","subject":"operator","secret_env":"LEGATO_CONTROL_ADMIN","expires_at":"%s","permissions":["read","draft","approve","bind"]},
-        {"origin":"http://%s","audience":"user","subject":"owner","secret_env":"LEGATO_CONTROL_USER","expires_at":"%s","permissions":["read","bind"],"keys":{"one":["session","once"]}}
+        {"origin":"http://%s","audience":"user","subject":"owner","secret_env":"LEGATO_CONTROL_USER","expires_at":"%s","permissions":["read","bind"],"keys":{"one":["session","once"]},
+         "preset_names":{"session":"优先沿用会话。普通文本明确未受理时可换线一次，工具调用不换线。","once":"按线路优先级选择。只尝试一次，不换线。"}}
     ]}`, s.admin, s.expires.UTC().Format(time.RFC3339Nano), s.user, s.expires.UTC().Format(time.RFC3339Nano))
 	if grants.Close() != nil || err != nil {
 		return errors.New("cannot save temporary grants")

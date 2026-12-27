@@ -51,7 +51,8 @@ function login(token: string) {
   refresh(token)
 }
 function bound(result: Binding) {
-  message.value = `已将 ${result.key} 切换到 ${result.policy}，版本 v${result.revision}。`
+  const name = data.value?.presetNames.get(result.policy) ?? result.policy
+  message.value = `已为 ${result.key} 单独指定预设，版本 v${result.revision}。${name}`
   refresh()
 }
 </script>

@@ -27,7 +27,7 @@ export function modeName(mode: string) {
 export type Tone = 'ok' | 'fail' | 'warn' | 'info' | ''
 export const states: Record<string, [string, Tone]> = {
   planned: ['准备中', 'info'],
-  sent: ['已获发送许可', 'info'],
+  sent: ['已获网关许可', 'info'],
   declined: ['未受理', 'warn'],
   succeeded: ['已完成', 'ok'],
   unknown: ['待核实', 'warn'],

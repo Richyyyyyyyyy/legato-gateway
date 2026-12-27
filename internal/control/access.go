@@ -47,6 +47,7 @@ type grant struct {
 	Expires     time.Time           `json:"expires_at"`
 	Permissions []string            `json:"permissions"`
 	Keys        map[string][]string `json:"keys,omitempty"`
+	PresetNames map[string]string   `json:"preset_names,omitempty"`
 
 	host   string
 	digest [32]byte
@@ -152,9 +153,9 @@ func (g grant) validSubject() bool {
 
 func (g grant) validScope(rt *site.Runtime, owners map[string]bool) bool {
 	if g.Audience == admin {
-		return g.Keys == nil
+		return g.Keys == nil && g.PresetNames == nil
 	}
-	if g.Audience != user || len(g.Keys) == 0 {
+	if g.Audience != user || len(g.Keys) == 0 || !g.validPresetNames() {
 		return false
 	}
 	for id, presets := range g.Keys {
@@ -167,6 +168,31 @@ func (g grant) validScope(rt *site.Runtime, owners map[string]bool) bool {
 			if rt.CheckPolicy(k, p) != nil || slices.Contains(presets[:i], p) {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// Only the grant can supply owner-facing text. An administrator's catalog
+// names and policy documents are never a source of public labels.
+func (g grant) presets() map[string]bool {
+	ids := map[string]bool{}
+	for _, presets := range g.Keys {
+		for _, id := range presets {
+			ids[id] = true
+		}
+	}
+	return ids
+}
+
+func (g grant) validPresetNames() bool {
+	if len(g.PresetNames) == 0 {
+		return true
+	}
+	ids := g.presets()
+	for id, name := range g.PresetNames {
+		if !ids[id] || !validPolicyName(name) {
+			return false
 		}
 	}
 	return true

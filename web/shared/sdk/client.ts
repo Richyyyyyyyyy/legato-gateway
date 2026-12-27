@@ -121,6 +121,7 @@ export function connect(token: string, onExpired: () => void) {
     },
     session: () => send<Session>('session'),
     keys: () => send<Page<Key>>('keys'),
+    presets: () => send<Page<Pick<Schema['Policy'], 'id' | 'name'>>>('policies'),
     summary: () => send<Summary>('summary'),
     requests: (cursor = '', key = '', state = '') =>
       send<Page<RequestRow>>(query('requests', { limit: '20', cursor, key, state })),

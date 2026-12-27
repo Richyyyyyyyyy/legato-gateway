@@ -160,6 +160,19 @@ function receipt(r: RequestRow): Receipt {
     permit_at: r.created_at,
     finished_at: r.created_at,
   }
+  if (r.state === 'declined') {
+    return {
+      ...r,
+      mode: 'delegated',
+      revision: '17',
+      generation: '12',
+      facts: { ...facts, delegated: true, affinity: undefined },
+      decision: { ...decision, on_decline: undefined, stop: 'single_delegation' },
+      attempts: [{ ...first, reason: 'dispatch_withheld' }],
+      retail_max: '0',
+      expires_at: at(-5),
+    }
+  }
   const next: Receipt['attempts'][number] = {
     id: 'a-8905',
     target: 'edge-b',
@@ -211,6 +224,7 @@ export async function site(page: Page, audience: Session['audience']) {
     trialGeneration: '',
     state,
     policies,
+    presets: [{ id: baseline.id }, { id: once.id }] as Pick<Schema['Policy'], 'id' | 'name'>[],
     previews: [] as (Schema['Replay'] | Schema['Scenario'])[],
     keys,
     session,
@@ -239,6 +253,7 @@ export async function site(page: Page, audience: Session['audience']) {
     }
     if (path === 'session') return send(session)
     if (path === 'keys') return send({ items: keys })
+    if (!admin && path === 'policies') return send({ items: api.presets })
     if (path === 'summary') return send(summary)
     if (path === 'requests') {
       const filtered = requests.filter((r) =>

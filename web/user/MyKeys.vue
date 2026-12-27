@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { KeyRound, LockKeyhole, ArrowRight, SlidersHorizontal, Search } from '@lucide/vue'
+import { KeyRound, LockKeyhole, ArrowRight, SlidersHorizontal, Search, Check } from '@lucide/vue'
 import type { Client } from '../shared/sdk/client'
 import type { Binding, Key } from '../shared/sdk/types'
 import type { Snapshot } from '../shared/useSession'
@@ -72,8 +72,10 @@ function bound(updated: Binding) {
         </dd>
         <dt>可用区域</dt>
         <dd>{{ k.regions.join('、') || '—' }}</dd>
-        <dt>生效预设</dt>
-        <dd>{{ k.policy }}</dd>
+        <template v-if="!canChange(k) || !k.allowed_policies.includes(k.policy)">
+          <dt>生效预设</dt>
+          <dd class="wrap">{{ data.presetNames.get(k.policy) ?? k.policy }}</dd>
+        </template>
       </dl>
       <hr />
       <div class="tight" v-if="canChange(k)">
@@ -81,17 +83,26 @@ function bound(updated: Binding) {
           <SlidersHorizontal />
           切换预设
         </h3>
-        <div class="actions">
+        <div class="options">
           <button
             v-for="p in k.allowed_policies"
             :key="p"
             :disabled="p === k.policy || busy"
+            :class="{ selected: p === k.policy }"
             @click="change(k, p)"
-            class="wrap"
           >
-            {{ p }}{{ p === k.policy ? ' · 已生效' : '' }}
+            <span class="option-text">
+              <span>{{ data.presetNames.get(p) ?? p }}</span>
+              <small v-if="data.presetNames.has(p)">{{ p }}</small>
+            </span>
+            <span v-if="p === k.policy" class="tag accent">
+              <Check />
+              已生效
+            </span>
+            <ArrowRight v-else />
           </button>
         </div>
+        <small>切换只影响这把 Key。若要重新跟随分组或站点设置，请联系管理员清除单独指定。</small>
       </div>
       <div class="notice" v-else>
         <LockKeyhole />
@@ -113,6 +124,7 @@ function bound(updated: Binding) {
     v-if="target"
     :target="target"
     :policy="policy"
+    :preset-names="data.presetNames"
     :api="api"
     :revision="data.session.revision"
     personal
@@ -134,6 +146,33 @@ function bound(updated: Binding) {
 }
 .panel {
   container-type: inline-size;
+}
+.options {
+  display: grid;
+  gap: 8px;
+}
+.options button {
+  width: 100%;
+  justify-content: space-between;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.55;
+  padding: 12px 14px;
+}
+.option-text {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.options .selected {
+  opacity: 1;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.options .tag {
+  flex-shrink: 0;
 }
 .balance {
   padding: 18px 15px;

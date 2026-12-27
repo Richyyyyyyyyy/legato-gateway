@@ -14,6 +14,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/gateway"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 )
 
@@ -41,12 +42,7 @@ func seed(ctx context.Context, db *database.Pools) (*site.Runtime, error) {
 	go func() { _ = server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 
-	for i := range cfg.Targets {
-		t := &cfg.Targets[i]
-		t.Endpoint.Origin = "http://" + listener.Addr().String()
-		t.Endpoint.LocalIP = "127.0.0.1"
-		t.ProxyEnv = ""
-	}
+	cfg.Targets = workshopTargets(cfg.Targets, listener.Addr().String())
 	cfg.Groups = []site.Group{{ID: "lab-pair", Name: "Lab pair"}}
 	for i := range cfg.Keys {
 		if cfg.Keys[i].ID == "one" || cfg.Keys[i].ID == "two" {
@@ -64,6 +60,25 @@ func seed(ctx context.Context, db *database.Pools) (*site.Runtime, error) {
 		return nil, errors.New("could not initialize synthetic request history")
 	}
 	return rt, nil
+}
+
+func workshopTargets(targets []site.Target, address string) []site.Target {
+	for i := range targets {
+		t := &targets[i]
+		t.Endpoint.Origin = "http://" + address
+		t.Endpoint.LocalIP = "127.0.0.1"
+		t.ProxyEnv = ""
+	}
+	// A better-ranked, cheaper destination must still lose on eligibility.
+	// Keep this teaching example local to Studio and on the same synthetic peer.
+	for _, t := range targets {
+		if t.ID == "b" {
+			t.ID, t.Region, t.Priority = "c", "outside", 0
+			t.Cost = &meter.Rates{Output: 1}
+			return append(targets, t)
+		}
+	}
+	return targets
 }
 
 // Invoke the host in memory. Only the synthetic peer sees outbound sends.

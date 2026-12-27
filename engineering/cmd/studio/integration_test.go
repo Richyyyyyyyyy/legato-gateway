@@ -100,6 +100,29 @@ func requests(t *testing.T, s session) func(string, string, string, string, int)
 	}
 }
 
+func checkExcludedCandidate(t *testing.T, detail string) {
+	t.Helper()
+	var receipt struct {
+		Facts struct {
+			Candidates []struct {
+				ID       string `json:"id"`
+				Excluded string `json:"excluded"`
+				Cost     string `json:"cost"`
+				Priority int    `json:"priority"`
+			} `json:"candidates"`
+		} `json:"facts"`
+	}
+	if json.Unmarshal([]byte(detail), &receipt) != nil || strings.Contains(detail, `"target":"c"`) {
+		t.Fatal("unexpected trace or send to excluded target")
+	}
+	for _, v := range receipt.Facts.Candidates {
+		if v.ID == "c" && v.Excluded == "region" && v.Cost == "4" && v.Priority == 0 {
+			return
+		}
+	}
+	t.Fatal("missing low-cost regional exclusion")
+}
+
 func checkSession(t *testing.T, s session) {
 	t.Helper()
 	call := requests(t, s)
@@ -122,6 +145,7 @@ func checkSession(t *testing.T, s session) {
 	}
 	for i, row := range history.Items {
 		detail := call(s.admin, s.adminToken, api+"requests/"+row.ID, "", 200)
+		checkExcludedCandidate(t, detail)
 		if strings.Count(detail, `"target":`) != i+1 {
 			t.Error("unexpected attempt count")
 		}

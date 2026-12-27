@@ -9,6 +9,7 @@ const props = defineProps<{
   target: Key
   revision: string
   policy: string
+  presetNames?: ReadonlyMap<string, string>
   rollback?: boolean
   personal?: boolean
 }>()
@@ -52,15 +53,24 @@ async function submit() {
       <dd>v{{ revision }}</dd>
       <dt>变更内容</dt>
       <dd class="actions">
-        <span class="wrap">{{ target.policy }}</span>
+        <span class="wrap">
+          {{ presetNames?.get(target.policy) ?? target.policy }}
+          <small v-if="presetNames?.has(target.policy)">（{{ target.policy }}）</small>
+        </span>
         <ArrowRight />
-        <span class="tag accent">{{ policy }}</span>
+        <span class="wrap">
+          {{ presetNames?.get(policy) ?? policy }}
+          <small v-if="presetNames?.has(policy)">（{{ policy }}）</small>
+        </span>
       </dd>
     </dl>
     <div class="notice">
       <TriangleAlert />
       仅影响新请求，已开始的请求继续使用原版本。{{ rollback ? '回滚会创建一个新版本。' : '' }}
     </div>
+    <p v-if="personal" class="muted">
+      确认后，这把 Key 将单独使用所选预设。切回原预设也不会恢复继承，需由管理员清除单独指定。
+    </p>
     <slot />
     <form @submit.prevent="submit" class="stack">
       <label>
