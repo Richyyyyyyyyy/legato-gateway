@@ -78,6 +78,17 @@ func (t Ticket) WithinGrant() bool {
 	return t.grantUntil.IsZero() || time.Now().Before(t.grantUntil)
 }
 
+// WriteDeadline also bounds the transport by the site's approval. A request
+// may start an otherwise valid grant just before a site expires. The earlier
+// limit applies through the last socket write, not to the response stream.
+func (t Ticket) WriteDeadline(approval *time.Time) *time.Time {
+	grant := t.GrantDeadline()
+	if grant == nil || approval != nil && approval.Before(*grant) {
+		return approval
+	}
+	return grant
+}
+
 // GrantDeadline is the earlier of the ingress and local deadlines.
 func (t Ticket) GrantDeadline() *time.Time {
 	if t.grantUntil.IsZero() {

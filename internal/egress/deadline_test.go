@@ -25,6 +25,37 @@ func pipeSender(t *testing.T) (*Sender, net.Conn) {
 	return s, server
 }
 
+func TestDialReturningAfterApprovalCannotSend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, peer := pipeSender(t)
+		defer s.Close()
+		defer func() { _ = peer.Close() }()
+		// Simulate a dialer that hands back a connected socket after its
+		// context expired. No HTTP bytes may reach the peer.
+		dial := s.transport.DialContext
+		s.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			time.Sleep(500 * time.Millisecond)
+			return dial(ctx, network, address)
+		}
+		expires := time.Now().Add(100 * time.Millisecond)
+		result := make(chan error, 1)
+		go func() {
+			res, err := s.Send(t.Context(), []byte("{}"), false, "", "", &expires)
+			if res != nil {
+				_ = res.Body.Close()
+			}
+			result <- err
+		}()
+		var buf [1]byte
+		if n, err := peer.Read(buf[:]); n != 0 || !errors.Is(err, io.EOF) {
+			t.Fatal("received late bytes", n, err)
+		}
+		if err := <-result; err == nil {
+			t.Fatal("accepted expired approval")
+		}
+	})
+}
+
 // The HTTP request may have reached the transport buffer before any bytes
 // reached the network. Keep the peer blocked until the write window closes.
 func TestBufferedRequestCannotOutliveGrant(t *testing.T) {

@@ -67,7 +67,7 @@ func (c *call) attempt() *journal.Ticket {
 		return nil
 	}
 	response, err := dest.Sender.Send(c.ctx, body, c.input.Streaming, c.ticket.OutboundSession(),
-		c.ticket.Attempt, c.ticket.GrantDeadline())
+		c.ticket.Attempt, c.ticket.WriteDeadline(c.store.Runtime.ApprovalExpiry()))
 	if err != nil {
 		c.unknown("transport", 0, false)
 		return nil
