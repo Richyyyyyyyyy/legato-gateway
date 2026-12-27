@@ -63,6 +63,9 @@ func purchase(ctx context.Context, args []string) error {
 	defer db.Close()
 	var record ledger.Obligation
 	if write {
+		if err = db.VerifySchema(ctx); err != nil {
+			return err
+		}
 		record, err = (journal.Store{DB: db}).RecordStatement(ctx, statement)
 	} else {
 		err = pgx.BeginTxFunc(ctx, db.Admission, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {

@@ -138,6 +138,9 @@ func updateRelease(ctx context.Context, rt *site.Runtime, action string, expect 
 		if expect < 1 || key == "" || policy == "" {
 			return errors.New("bind requires -expect REV -key ID -policy ID")
 		}
+		if err = db.VerifySchema(ctx); err != nil {
+			return err
+		}
 		release, err = rt.Bind(ctx, db, expect, key, policy)
 	}
 	if err != nil {

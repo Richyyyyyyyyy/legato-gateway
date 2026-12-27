@@ -40,6 +40,9 @@ func serveControl(ctx context.Context, args []string) error {
 		return err
 	}
 	defer db.Close()
+	if err = db.VerifySchema(ctx); err != nil {
+		return err
+	}
 	h, err := control.New(ctx, db, rt, *access, os.Getenv)
 	if err != nil {
 		return err
