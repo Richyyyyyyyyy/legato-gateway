@@ -17,7 +17,7 @@ var errProxy = errors.New("invalid SOCKS5 binding")
 // The proxy is pinned to an operator-approved numeric address. It only receives an
 // already validated public IP and port, not a hostname it could resolve
 // differently. The HTTP transport retains the original TLS server name.
-func approvedProxy(value string, origin *url.URL, pin netip.Addr) (dialContext, error) {
+func approvedProxy(value string, origin *url.URL, pin netip.Addr, address string, ips publicSet) (dialContext, error) {
 	if origin.Scheme != "https" || pin.IsValid() {
 		return nil, errProxy
 	}
@@ -29,11 +29,17 @@ func approvedProxy(value string, origin *url.URL, pin netip.Addr) (dialContext, 
 	if err != nil || endpoint.Port() == 0 || endpoint.Addr().Zone() != "" {
 		return nil, errProxy
 	}
+	if address != "" {
+		expected, err := netip.ParseAddrPort(address)
+		if err != nil || expected != endpoint {
+			return nil, errProxy
+		}
+	}
 	peer := socksPeer{endpoint: endpoint}
 	if err = peer.credentials(u); err != nil {
 		return nil, err
 	}
-	return publicDial(peer, origin, net.DefaultResolver.LookupNetIP), nil
+	return publicDial(peer, origin, net.DefaultResolver.LookupNetIP, ips), nil
 }
 
 func (p *socksPeer) credentials(u *url.URL) error {
@@ -68,7 +74,7 @@ type contextDialer interface {
 	DialContext(context.Context, string, string) (net.Conn, error)
 }
 
-func publicDial(d contextDialer, u *url.URL, resolve resolveIPs) dialContext {
+func publicDial(d contextDialer, u *url.URL, resolve resolveIPs, approved publicSet) dialContext {
 	port := u.Port()
 	if port == "" {
 		port = "443"
@@ -85,7 +91,7 @@ func publicDial(d contextDialer, u *url.URL, resolve resolveIPs) dialContext {
 			return nil, errDenied
 		}
 		for _, ip := range ips {
-			if !allowed(ip, netip.Addr{}) {
+			if !approved.permits(ip, netip.Addr{}) {
 				return nil, errDenied
 			}
 		}

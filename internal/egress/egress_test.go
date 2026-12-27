@@ -21,7 +21,7 @@ func TestDestinationBoundary(t *testing.T) {
 			t.Fatal(ip)
 		}
 	}
-	if _, err := New(Endpoint{"http://127.0.0.1", "127.0.0.2"}, protocol.Connector{}, Binding{}); err == nil {
+	if _, err := New(Endpoint{Origin: "http://127.0.0.1", LocalIP: "127.0.0.2"}, protocol.Connector{}, Binding{}); err == nil {
 		t.Fatal("mismatched pin")
 	}
 }
@@ -38,7 +38,7 @@ func TestNoRedirectOrReplay(t *testing.T) {
 	}))
 	defer peer.Close()
 	c := protocol.Connector{Path: "/ask", Auth: &protocol.Header{Name: "X-Api-Key"}}
-	s, err := New(Endpoint{peer.URL, "127.0.0.1"}, c, Binding{Credential: "synthetic"})
+	s, err := New(Endpoint{Origin: peer.URL, LocalIP: "127.0.0.1"}, c, Binding{Credential: "synthetic"})
 	if err != nil {
 		t.Fatal(err)
 	}
