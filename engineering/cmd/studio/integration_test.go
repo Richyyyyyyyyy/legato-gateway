@@ -133,7 +133,17 @@ func checkSession(t *testing.T, s session) {
 	call(s.admin, s.userToken, api+"session", "", 403)
 	call(s.user, s.userToken, api+"scopes", "", 403)
 	call(s.admin, s.adminToken, "/v1/chat/completions", "{}", 404)
+	call(s.user, s.userToken, api+"sharing", "", 403)
+	shared := call(s.admin, s.adminToken, api+"sharing", "", 200)
+	for _, fragment := range []string{`"public_name":"studio-text"`, `"keys":["one","two"]`, `"id":"shared-slot"`, `"held":"1"`, `"unknown":"1"`} {
+		if !strings.Contains(shared, fragment) {
+			t.Fatalf("missing %s from the workshop", fragment)
+		}
+	}
 	page := call(s.user, s.userToken, api+"requests", "", 200)
+	if !strings.Contains(page, `"model":"studio-text"`) || strings.Contains(page, "shared-credit") {
+		t.Fatal("unexpected owner view")
+	}
 	var history struct {
 		Items []struct {
 			ID    string `json:"request_id"`

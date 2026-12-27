@@ -53,7 +53,7 @@ Host the two client distributions on distinct HTTPS hostnames. Plain HTTP is res
 - `wallets` lists each shared test wallet once with its present member Keys, request concurrency and balance. A Key owner cannot use this endpoint. Key listings omit a shared balance even for an operator. Do not sum balances across individual Keys to infer a site's funds.
 - `capacity_pools` lists approved pools, their present targets, concurrency, held slots and unresolved slots. `unknown` is a subset of `held`. Outstanding permits from retired targets can still consume capacity. A lower limit can leave a pool temporarily over its limit. Resolve lost outcomes only with [independent termination evidence](operations.md#resolving-a-lost-outcome).
 
-These counts describe activity at read time. They are not permission to send. Wallet balances and pool counts can change between reads. A control client must discard a view after a change of grant generation.
+These counts describe activity at read time. They are not permission to send. The balance and slot queries share a grant generation but can observe different instants within one response. Do not use this view for atomic reconciliation. A control client must discard a view after a change of grant generation.
 
 ## Inspect, publish and undo
 

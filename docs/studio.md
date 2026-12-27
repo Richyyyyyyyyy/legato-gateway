@@ -31,6 +31,12 @@ try { .\tools\legato-studio.exe } finally { Remove-Item Env:LEGATO_LAB_DATABASE_
 
 Open both printed URLs manually. Paste only the **Admin token** into `admin.localhost` and the **User token** into `user.localhost`. Use the printed port and hostnames exactly. If a page cannot connect, use a browser that resolves both names to loopback and bypass any proxy for them. Keep tokens out of URLs, logs and screenshots. Reloading a page requires signing in again.
 
+## Inspect shared resources
+
+Open **连接与模型** and choose **展开核对** in the administrator site. **模型别名** maps the caller name `studio-text` to the internal model `sample`. **共享钱包** lists `one` and `two` once under `shared-credit`. Their policy group is a separate setting. **共享池** shows the unconfirmed attempt occupying the one shared upstream slot. The unresolved count is part of the held count.
+
+In the owner site, **我的 Key** shows the caller name and does not reveal the other Key or the shared balance. The sample history uses a synthetic, in-memory request path. The Studio listener accepts no model traffic and cannot clear real capacity.
+
 ## Try one exception and a group change
 
 1. In the administrator's **请求诊断**, find both requests for Key `one` by status. **已完成** succeeded on `b` after `a` explicitly declined before execution. **待核实** stopped on `a` with an unknown outcome. In both requests `c` has higher priority and a lower maximum cost. It is outside the authorized region and receives no request. The successful write uses an in-memory recorder. The hold for the unknown result expires after 60 seconds. Refresh to see settlement.
