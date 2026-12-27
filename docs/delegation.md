@@ -22,6 +22,21 @@ Treat an ingress identifier as one trust domain. The trusted ingress and delegat
 
 The delegated adapter preserves HTTP 400, 413, 422, 429, 503 and 504 for unverified upstream failures. It accepts a single integer `Retry-After` from 0 to 3,600 seconds on 429 or 503. Response bodies, account headers and credentials are not relayed. This changes only the returned error class. A status or delay alone never permits another send.
 
+## Fresh approval before the first send
+
+Set `require_dispatch_grant: true` on a strict service key to forbid the ordinary submission path. This is an opt-in change to the site fingerprint. It cannot be combined with `trial_successor` on that key. An ingress may also request this exchange on an existing strict key. It authorizes one send only, including on a verified upstream refusal.
+
+Use direct HTTP/1.1 on loopback to the same replica for the inference and its grant. The ingress sends its only inference POST to `/_legato/dispatch` followed by the normal route, for example `/_legato/dispatch/v1/chat/completions`. Include the three strict headers above, the unique `Legato-Refusal-Receipt` described below and `Legato-Dispatch-Generation`, a positive canonical decimal int64. The generation and receipt are part of the immutable request. Never retry on the ordinary route. Older hosts do not recognize the reserved path.
+
+1. Legato waits for local capacity and commits the permit and procurement commitment. Before entering the outbound transport it sends a private HTTP 103 with `X-Legato-Request-Id` and a fresh `Legato-Dispatch-Challenge`. Neither is a model response.
+2. On that exact exchange the ingress locks the original intent, checks current authority including group membership, route generation and cancellation, and records a unique short-lived approval. On failure it withholds approval. No success header or model output may be forwarded at this point.
+3. Post the approval once to `/_legato/delegations/{id}/dispatch` with `request_id`, `generation` (decimal string), `challenge` and `expires_ms` (Unix milliseconds). The service identity, delegation, request, generation, operation and challenge must match. HTTP 204 confirms handoff only. Losing the grant response is ambiguous. Recover by status and receipt, never a new inference.
+4. Legato checks current local authorization and caps socket writes by the earliest grant expiry, request deadline and two seconds from challenge creation. Use synchronized clocks. Revocation after the ingress decision treats that approval as in flight. A stream already sent may finish. The grant neither extends the request timeout nor authorizes a successor.
+
+A live owner that receives no grant records `declined` with reason `dispatch_withheld` and no HTTP status from a provider. It has proof it never invoked the transport. The attempt still consumes a permit and its procurement cost closes at zero. The ingress confirms an ordinary interrupted, waived receipt on this admitted request. A crash or ambiguous network result cannot use this shortcut. Leave its procurement commitment pending until independently resolved.
+
+To roll back, stop new delegations and drain them with the current control endpoints. Do not remove the key requirement or reuse a historical approval to recover a stalled request. Preserve the ordinary receipt and all remaining commitments.
+
 ## Optional loopback exercise
 
 The first trial and all existing keys remain single-attempt. For an isolated synthetic exercise only, a strict key can set `trial_successor: true`. Every target must have a loopback address pinned in `local_ip` and no proxy. Use direct HTTP/1.1 on loopback for both service calls, with the same authenticated owner and replica. The ingress must opt in per request with `Legato-Trial-Generation`, a positive canonical decimal int64 from its current registration. It must strip client-supplied control headers. The generation is part of the immutable intent. Keep production keys and first-customer trials on the default.

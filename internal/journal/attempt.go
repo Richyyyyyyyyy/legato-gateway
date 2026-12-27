@@ -139,7 +139,7 @@ func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, a
 		if err = terminate(ctx, tx, t, "declined", "verified_decline", status); err != nil {
 			return err
 		}
-		if !allowNext || a.number != 1 || a.mode == site.Delegated && (t.grantUntil.IsZero() || !t.WithinGrant()) {
+		if !allowNext || a.number != 1 || a.mode == site.Delegated && !t.successorGranted() {
 			return nil
 		}
 		next, err = s.successor(ctx, tx, t)
@@ -149,6 +149,33 @@ func (s Store) Decline(ctx context.Context, t Ticket, status int, body []byte, a
 		return nil, err
 	}
 	return next, nil
+}
+
+func (t Ticket) successorGranted() bool {
+	return t.grant != nil && !t.grant.dispatch && !t.grantUntil.IsZero() && t.WithinGrant()
+}
+
+// WithholdDispatch is called only by the permit owner before entering the
+// transport. A lost worker cannot prove non-dispatch and recovery stays unknown.
+// Keep the spent permit and its timestamp. Close only the monetary commitment.
+func (s Store) WithholdDispatch(ctx context.Context, c Challenge) error {
+	if !c.Dispatch() {
+		return ErrLost
+	}
+	t := c.ticket
+	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
+		a, err := lock(ctx, tx, t, "sent")
+		if err != nil {
+			return err
+		}
+		if a.mode != site.Delegated || a.number != 1 || a.started {
+			return ErrLost
+		}
+		if err = ledger.ConfirmCost(ctx, tx, t.Attempt, 0); err != nil {
+			return err
+		}
+		return terminate(ctx, tx, t, "declined", "dispatch_withheld", 0)
+	})
 }
 
 func (s Store) successor(ctx context.Context, tx pgx.Tx, t Ticket) (*Ticket, error) {

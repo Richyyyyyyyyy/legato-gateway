@@ -70,20 +70,21 @@ type Target struct {
 }
 
 type Key struct {
-	Group            string      `json:"group,omitempty"`
-	TrialSuccessor   bool        `json:"trial_successor,omitzero"`
-	StrictDelegation bool        `json:"strict_delegation,omitzero"`
-	Targets          TargetGrant `json:"targets,omitzero"`
-	ID               string      `json:"id"`
-	Secret           string      `json:"secret_env"`
-	Mode             string      `json:"mode"`
-	Ingress          string      `json:"ingress,omitempty"`
-	Models           []string    `json:"models"`
-	Regions          []string    `json:"regions"`
-	Policy           string      `json:"policy"`
-	Credits          int64       `json:"opening_credits,omitzero"`
-	MaxCharge        int64       `json:"max_charge,omitzero"`
-	Concurrency      int         `json:"concurrency"`
+	Group                string      `json:"group,omitempty"`
+	RequireDispatchGrant bool        `json:"require_dispatch_grant,omitzero"`
+	TrialSuccessor       bool        `json:"trial_successor,omitzero"`
+	StrictDelegation     bool        `json:"strict_delegation,omitzero"`
+	Targets              TargetGrant `json:"targets,omitzero"`
+	ID                   string      `json:"id"`
+	Secret               string      `json:"secret_env"`
+	Mode                 string      `json:"mode"`
+	Ingress              string      `json:"ingress,omitempty"`
+	Models               []string    `json:"models"`
+	Regions              []string    `json:"regions"`
+	Policy               string      `json:"policy"`
+	Credits              int64       `json:"opening_credits,omitzero"`
+	MaxCharge            int64       `json:"max_charge,omitzero"`
+	Concurrency          int         `json:"concurrency"`
 }
 
 type Ingress struct {
@@ -421,9 +422,6 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 }
 
 func (k Key) validateAuthority() error {
-	if k.TrialSuccessor && !k.StrictDelegation {
-		return errors.New("trial_successor requires strict delegation")
-	}
 
 	if k.Concurrency < 1 || k.Concurrency > 1024 || len(k.Models) == 0 || len(k.Regions) == 0 {
 		return errors.New("invalid concurrency or missing grants")

@@ -17,6 +17,7 @@ import (
 )
 
 const delegationPrefix = "/_legato/delegations/"
+const dispatchPrefix = "/_legato/dispatch"
 
 var (
 	serviceSubject = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -24,14 +25,30 @@ var (
 )
 
 func parseAuthority(h http.Header, i *journal.Intent) error {
-	if trial := h.Values(trialHeader); len(trial) != 0 {
-		n, err := strconv.ParseInt(trial[0], 10, 64)
-		if !i.Key.TrialSuccessor || len(trial) != 1 || err != nil || n <= 0 || strconv.FormatInt(n, 10) != trial[0] {
-			return site.ErrDenied
-		}
-		i.TrialGeneration = n
+	var err error
+	i.TrialGeneration, err = generation(h.Values(trialHeader))
+	if err != nil || i.TrialGeneration != 0 && !i.Key.TrialSuccessor {
+		return site.ErrDenied
+	}
+	i.DispatchGeneration, err = generation(h.Values("Legato-Dispatch-Generation"))
+	if err != nil || i.Key.RequireDispatchGrant && i.DispatchGeneration == 0 {
+		return site.ErrDenied
+	}
+	if i.DispatchGeneration != 0 && (i.TrialGeneration != 0 || !i.Key.StrictDelegation || h.Get("Legato-Refusal-Receipt") == "") {
+		return site.ErrDenied
 	}
 	return parseBinding(h, i)
+}
+
+func generation(values []string) (int64, error) {
+	if len(values) == 0 {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(values[0], 10, 64)
+	if len(values) != 1 || err != nil || n <= 0 || strconv.FormatInt(n, 10) != values[0] {
+		return 0, site.ErrDenied
+	}
+	return n, nil
 }
 
 func parseBinding(h http.Header, i *journal.Intent) error {
@@ -91,6 +108,10 @@ func (h *Handler) delegation(w http.ResponseWriter, r *http.Request) {
 	h.command(w, r, journal.Delegation{Key: k, ID: id}, action, hasAction)
 }
 
+func grantAction(key site.Key, action string) bool {
+	return action == "successor" && key.TrialSuccessor || action == "dispatch" && key.StrictDelegation
+}
+
 func (h *Handler) command(w http.ResponseWriter, r *http.Request, d journal.Delegation, action string, hasAction bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
@@ -101,8 +122,8 @@ func (h *Handler) command(w http.ResponseWriter, r *http.Request, d journal.Dele
 		result, err = h.store.DelegationStatus(ctx, d)
 	case r.Method == "POST" && action == "cancel" && r.ContentLength == 0:
 		err = h.store.CancelDelegation(ctx, d)
-	case r.Method == "POST" && action == "successor" && d.Key.TrialSuccessor:
-		if err = h.trials.accept(r, d); err == nil {
+	case r.Method == "POST" && grantAction(d.Key, action):
+		if err = h.grants.accept(r, d, action == "dispatch"); err == nil {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

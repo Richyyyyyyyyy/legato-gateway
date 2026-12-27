@@ -2,9 +2,10 @@ package journal
 
 import "time"
 
-// Trial rights are ephemeral. A lost connection or process loses the right to
+// Ingress grants are ephemeral. A lost connection or process loses the right to
 // advance. Recovery can only settle the current durable attempt.
-type trialBinding struct {
+type grantBinding struct {
+	dispatch                 bool
 	key, ingress, delegation string
 	generation               int64
 }
@@ -21,18 +22,33 @@ func (c Challenge) Until() time.Time { return c.until }
 // TrialChallenge never holds a transaction while the ingress is deciding.
 // Decline checks the refusal again and fences the transition on the live row.
 func (s Store) TrialChallenge(t Ticket, status int, body []byte) (Challenge, bool) {
-	if t.trial == nil || t.Version != 1 || !t.grantUntil.IsZero() {
+	if t.grant == nil || t.grant.dispatch || t.Version != 1 || !t.grantUntil.IsZero() {
 		return Challenge{}, false
 	}
 	dest := s.Runtime.Targets[t.Target]
 	if dest.DeclineCost == nil || !dest.Spec.Declined(status, body) {
 		return Challenge{}, false
 	}
+	return t.challenge(), true
+}
+
+// DispatchChallenge is separate from optional successor authorization.
+// The coordinator requests it only once, after all local permit waits.
+func (t Ticket) DispatchChallenge() (Challenge, bool) {
+	if t.grant == nil || !t.grant.dispatch || t.Version != 1 || !t.grantUntil.IsZero() {
+		return Challenge{}, false
+	}
+	return t.challenge(), true
+}
+
+func (c Challenge) Dispatch() bool { return c.ticket.grant != nil && c.ticket.grant.dispatch }
+
+func (t Ticket) challenge() Challenge {
 	until := time.Now().Add(2 * time.Second)
 	if t.Deadline.Before(until) {
 		until = t.Deadline
 	}
-	return Challenge{ticket: t, nonce: newID(), until: until}, true
+	return Challenge{ticket: t, nonce: newID(), until: until}
 }
 
 type TrialGrant struct {
@@ -46,7 +62,7 @@ type TrialGrant struct {
 // original ticket. A caller cannot extend the local challenge window.
 func (c Challenge) Authorize(d Delegation, g TrialGrant) (Ticket, bool) {
 	t := c.ticket
-	b := t.trial
+	b := t.grant
 	if b == nil || g.Expires <= 0 || b.key != d.Key.ID || b.ingress != d.Key.Ingress || b.delegation != d.ID ||
 		b.generation != g.Generation || g.Request != t.Request || g.Challenge != c.nonce {
 		return Ticket{}, false

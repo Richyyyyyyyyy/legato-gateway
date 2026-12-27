@@ -17,11 +17,15 @@ type TargetGrant []string
 func (k *Key) UnmarshalJSON(data []byte) error {
 	type fields Key
 	var flags struct {
-		Trial  jsontext.Value `json:"trial_successor"`
-		Strict jsontext.Value `json:"strict_delegation"`
+		Dispatch jsontext.Value `json:"require_dispatch_grant"`
+		Trial    jsontext.Value `json:"trial_successor"`
+		Strict   jsontext.Value `json:"strict_delegation"`
 	}
 	if err := json.Unmarshal(data, &flags); err != nil {
 		return err
+	}
+	if flags.Dispatch.Kind() == 'n' {
+		return errors.New("require_dispatch_grant must be a boolean")
 	}
 	if flags.Trial.Kind() == 'n' {
 		return errors.New("trial_successor must be a boolean")
@@ -44,9 +48,22 @@ func (g *TargetGrant) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func (r *Runtime) validateGrant(k Key) error {
+func (k Key) validateDelegation() error {
+	if k.TrialSuccessor && !k.StrictDelegation {
+		return errors.New("trial_successor requires strict delegation")
+	}
+	if k.RequireDispatchGrant && (!k.StrictDelegation || k.TrialSuccessor) {
+		return errors.New("a required dispatch grant needs strict single-attempt delegation")
+	}
 	if k.StrictDelegation && (k.Mode != Delegated || len(k.Targets) == 0) {
 		return errors.New("strict delegation requires a service identity and explicit targets")
+	}
+	return nil
+}
+
+func (r *Runtime) validateGrant(k Key) error {
+	if err := k.validateDelegation(); err != nil {
+		return err
 	}
 	for _, other := range r.Keys {
 		if other.Ingress == k.Ingress && (other.StrictDelegation || k.StrictDelegation) {

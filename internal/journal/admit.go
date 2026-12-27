@@ -36,23 +36,24 @@ type Store struct {
 }
 
 type Intent struct {
-	RefusalReceipt  string
-	TrialGeneration int64
-	Deadline        time.Time
-	Subject         string
-	Key             site.Key
-	Route           site.Ingress
-	Input           protocol.Input
-	Idempotency     string
-	Session         string
-	Digest          string
+	DispatchGeneration int64
+	RefusalReceipt     string
+	TrialGeneration    int64
+	Deadline           time.Time
+	Subject            string
+	Key                site.Key
+	Route              site.Ingress
+	Input              protocol.Input
+	Idempotency        string
+	Session            string
+	Digest             string
 }
 
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
 	Refusal    string `json:"-"`
-	trial      *trialBinding
+	grant      *grantBinding
 	grantUntil time.Time
 	session    string
 	Request    string
@@ -102,14 +103,30 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 	if i.TrialGeneration != 0 {
 		meaning = fingerprint(meaning, "trial", strconv.FormatInt(i.TrialGeneration, 10))
 	}
+	if i.DispatchGeneration != 0 {
+		meaning = fingerprint(meaning, "dispatch", strconv.FormatInt(i.DispatchGeneration, 10))
+	}
 	if i.RefusalReceipt != "" {
 		meaning = fingerprint(meaning, "refusal", i.RefusalReceipt)
 	}
 	return scope, meaning
 }
 
-func (i Intent) validAuthority() bool {
+func (i Intent) validReceiptBinding() bool {
+	if i.Key.RequireDispatchGrant && i.DispatchGeneration == 0 {
+		return false
+	}
+	if i.DispatchGeneration != 0 && (i.DispatchGeneration < 0 || i.RefusalReceipt == "") {
+		return false
+	}
 	if i.RefusalReceipt != "" && (i.Key.Mode != site.Delegated || !i.Key.StrictDelegation || i.TrialGeneration != 0 || i.Subject == "" || i.Deadline.IsZero()) {
+		return false
+	}
+	return true
+}
+
+func (i Intent) validAuthority() bool {
+	if !i.validReceiptBinding() {
 		return false
 	}
 	if i.Key.Mode == site.Delegated && (i.Idempotency == "" || i.Session != "") {
@@ -121,11 +138,15 @@ func (i Intent) validAuthority() bool {
 	return true
 }
 
-func (i Intent) bindTrial(d policy.Decision) *trialBinding {
-	if i.TrialGeneration > 0 && d.OnDecline != "" {
-		return &trialBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: i.TrialGeneration}
+func (i Intent) bindGrant(d policy.Decision) *grantBinding {
+	generation := i.DispatchGeneration
+	if generation == 0 {
+		if i.TrialGeneration == 0 || d.OnDecline == "" {
+			return nil
+		}
+		generation = i.TrialGeneration
 	}
-	return nil
+	return &grantBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: generation, dispatch: i.DispatchGeneration != 0}
 }
 
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
@@ -157,7 +178,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
-		ticket.trial = i.bindTrial(d)
+		ticket.grant = i.bindGrant(d)
 		var expires time.Time
 		err = tx.QueryRow(ctx, `INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,

@@ -30,7 +30,7 @@ const (
 
 type Handler struct {
 	active      flights
-	trials      trialWaiters
+	grants      grantWaiters
 	serviceGate chan struct{}
 	store       journal.Store
 	gate        chan struct{}
@@ -86,7 +86,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
-	route, ok := h.store.Runtime.Routes[r.URL.Path]
+	path, dispatch := strings.CutPrefix(r.URL.Path, dispatchPrefix)
+	route, ok := h.store.Runtime.Routes[path]
 	if !ok || r.Method != http.MethodPost {
 		failure(w, 404, "unknown_operation")
 		return
@@ -101,7 +102,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	if intent.TrialGeneration != 0 && !directTrial(r) {
+	if dispatch != (intent.DispatchGeneration != 0) || (dispatch || intent.TrialGeneration != 0) && !directExchange(r) {
 		respondError(w, site.ErrDenied)
 		return
 	}
@@ -130,7 +131,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		untrack := h.active.track(ticket.Request, cancel)
 		defer untrack()
 	}
-	c := call{store: h.store, trials: &h.trials, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
 	c.run()
 }
 

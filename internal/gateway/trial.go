@@ -17,7 +17,7 @@ const (
 	challengeHeader = "Legato-Successor-Challenge"
 )
 
-func directTrial(r *http.Request) bool {
+func directExchange(r *http.Request) bool {
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	return err == nil && peer.Addr().IsLoopback() && r.Proto == "HTTP/1.1" &&
 		len(r.Header.Values("Forwarded")) == 0 && len(r.Header.Values("Via")) == 0 &&
@@ -25,8 +25,8 @@ func directTrial(r *http.Request) bool {
 }
 
 // At most one short-lived challenge per active inference. A different
-// replica cannot redeem it. Losing the waiter closes the trial.
-type trialWaiters struct {
+// replica cannot redeem it. Losing the waiter closes the exchange.
+type grantWaiters struct {
 	mu      sync.Mutex
 	pending map[string]trialWaiter
 }
@@ -36,7 +36,7 @@ type trialWaiter struct {
 	answer    chan journal.Ticket
 }
 
-func (p *trialWaiters) await(ctx context.Context, w http.ResponseWriter, c journal.Challenge) (journal.Ticket, bool) {
+func (p *grantWaiters) await(ctx context.Context, w http.ResponseWriter, c journal.Challenge) (journal.Ticket, bool) {
 	ctx, cancel := context.WithDeadline(ctx, c.Until())
 	defer cancel()
 	v := trialWaiter{c, make(chan journal.Ticket, 1)}
@@ -53,9 +53,13 @@ func (p *trialWaiters) await(ctx context.Context, w http.ResponseWriter, c journ
 	}()
 	// Go retains the Header map across interim responses. Never send this
 	// field with final headers or use a flush that would commit a 200.
-	w.Header().Set(challengeHeader, c.Nonce())
+	header := challengeHeader
+	if c.Dispatch() {
+		header = "Legato-Dispatch-Challenge"
+	}
+	w.Header().Set(header, c.Nonce())
 	w.WriteHeader(http.StatusEarlyHints)
-	w.Header().Del(challengeHeader)
+	w.Header().Del(header)
 	select {
 	case t := <-v.answer:
 		return t, ctx.Err() == nil
@@ -64,8 +68,8 @@ func (p *trialWaiters) await(ctx context.Context, w http.ResponseWriter, c journ
 	}
 }
 
-func (p *trialWaiters) accept(r *http.Request, d journal.Delegation) error {
-	if !directTrial(r) || !media(r.Header, "application/json") {
+func (p *grantWaiters) accept(r *http.Request, d journal.Delegation, dispatch bool) error {
+	if !directExchange(r) || !media(r.Header, "application/json") {
 		return site.ErrDenied
 	}
 	var g journal.TrialGrant
@@ -76,7 +80,7 @@ func (p *trialWaiters) accept(r *http.Request, d journal.Delegation) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	v, ok := p.pending[g.Challenge]
-	if !ok {
+	if !ok || dispatch != v.challenge.Dispatch() {
 		return journal.ErrConflict
 	}
 	t, ok := v.challenge.Authorize(d, g)

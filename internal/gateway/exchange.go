@@ -19,7 +19,7 @@ import (
 // requires a new durable ticket, never an HTTP transport retry.
 type call struct {
 	store     journal.Store
-	trials    *trialWaiters
+	grants    *grantWaiters
 	ctx       context.Context
 	w         http.ResponseWriter
 	ticket    journal.Ticket
@@ -50,6 +50,9 @@ func (c *call) attempt() *journal.Ticket {
 		defer cancel()
 		c.note("cancel", c.store.Cancel(ctx, c.ticket))
 		respondError(c.w, err)
+		return nil
+	}
+	if !c.confirmDispatch() {
 		return nil
 	}
 	if c.delegated {
@@ -88,6 +91,24 @@ func (c *call) attempt() *journal.Ticket {
 	return nil
 }
 
+// The original ingress rechecks the frozen intent after local capacity and
+// procurement waits. No database transaction spans the network exchange.
+func (c *call) confirmDispatch() bool {
+	challenge, required := c.ticket.DispatchChallenge()
+	if !required {
+		return true
+	}
+	if approved, ok := c.grants.await(c.ctx, c.w, challenge); ok {
+		c.ticket = approved
+		return true
+	}
+	ctx, cancel := c.finish()
+	defer cancel()
+	c.note("dispatch_withheld", c.store.WithholdDispatch(ctx, challenge))
+	failure(c.w, http.StatusServiceUnavailable, "dispatch_withheld")
+	return false
+}
+
 func (c *call) authorized() bool {
 	return c.ctx.Err() == nil && c.ticket.WithinGrant() && c.store.Runtime.WithinWindow()
 }
@@ -97,7 +118,7 @@ func (c *call) requestTrial(status int, body []byte) {
 		return
 	}
 	if challenge, ok := c.store.TrialChallenge(c.ticket, status, body); ok {
-		if approved, ok := c.trials.await(c.ctx, c.w, challenge); ok {
+		if approved, ok := c.grants.await(c.ctx, c.w, challenge); ok {
 			c.ticket = approved
 		}
 	}
