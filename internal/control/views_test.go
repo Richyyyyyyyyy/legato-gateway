@@ -11,6 +11,30 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
+func TestModelNamesFollowTheAudience(t *testing.T) {
+	c := testdb.Config(t)
+	c.Models = append(c.Models, c.Models[0])
+	c.Models[1].ID = "service"
+	c.Keys[2].Models = []string{"service"}
+	c.Models[0].PublicName = "visible"
+	r := setupSite(t, c)
+	i := journal.Intent{Key: r.Runtime.Keys["one"], Route: r.Runtime.Routes["/v1/chat/completions"], Idempotency: "first", Digest: "fixture"}
+	i.Input.Model = "visible"
+	i.Input.Limit = 4
+	record, err := r.Admit(t.Context(), i)
+	check(t, err)
+	for _, route := range []string{"keys", "requests", "requests/" + record.Request} {
+		owner := r.call(t, ownerEnv, route, "", 200)
+		operator := r.call(t, adminEnv, route, "", 200)
+		if !strings.Contains(owner, `"visible"`) || strings.Contains(owner, `"sample"`) || !strings.Contains(operator, `"sample"`) {
+			t.Fatalf("%s did not distinguish public and internal names", route)
+		}
+	}
+	scenario := fmt.Sprintf(`{"key":"one","model":"sample","limit":"4","tools":false,"stream":false,"policy":%s}`, once)
+	r.call(t, adminEnv, "preview", scenario, 200)
+	r.call(t, adminEnv, "preview", strings.Replace(scenario, "sample", "visible", 1), 403)
+}
+
 func TestScopedRequestViewsAndTotals(t *testing.T) {
 	r := setup(t)
 	ctx := t.Context()

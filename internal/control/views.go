@@ -108,11 +108,14 @@ func (h *handler) keys(ctx context.Context, tx pgx.Tx, g *grant, head site.Relea
 			wallets = append(wallets, id)
 		}
 		allowed := g.Keys[id]
+		models := k.Models
 		if g.Audience == admin {
 			allowed = c.Allowed(k)
+		} else {
+			models = h.rt.PublicModels(k)
 		}
 		out.Items = append(out.Items, keyView{
-			ID: id, Mode: k.Mode, Models: k.Models, Regions: k.Regions, Policy: head.Bindings[id],
+			ID: id, Mode: k.Mode, Models: models, Regions: k.Regions, Policy: head.Bindings[id],
 			Allowed: allowed, CanBind: g.canBind(h.rt, id),
 		})
 	}

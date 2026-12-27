@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -220,12 +219,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == catalogPath {
-		writeJSON(w, 200, map[string][]string{"models": key.Models})
+		writeJSON(w, 200, map[string][]string{"models": h.store.Runtime.PublicModels(key)})
 		return
 	}
 	id := strings.TrimPrefix(path, statusPath)
-	receipt, err := h.store.Lookup(ctx, key.ID, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !slices.Contains(key.Models, receipt.Model) {
+	receipt, err := h.store.Lookup(ctx, key, id)
+	if errors.Is(err, pgx.ErrNoRows) {
 		failure(w, 404, "not_found")
 		return
 	}

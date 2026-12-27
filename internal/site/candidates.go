@@ -13,14 +13,19 @@ import (
 var ErrDenied = errors.New("operation outside approved grant")
 
 func (r *Runtime) Quote(key Key, route Ingress, input protocol.Input) (Model, int64, error) {
-	m, ok := r.Models[input.Model]
-	if !ok || !key.Allows(input.Model) || m.Protocol != route.Name || input.Limit > m.MaxOutput {
+	id := r.names[modelName{route.Name, input.Model}]
+	return r.quote(key, id, input.Limit)
+}
+
+func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
+	m, ok := r.Models[id]
+	if !ok || !key.Allows(id) || limit > m.MaxOutput {
 		return Model{}, 0, ErrDenied
 	}
 	if key.Mode == Delegated {
 		return m, 0, nil
 	}
-	amount, err := m.Retail.Bound(m.MaxInput, input.Limit)
+	amount, err := m.Retail.Bound(m.MaxInput, limit)
 	if err != nil || amount > key.MaxCharge {
 		return Model{}, 0, ErrDenied
 	}

@@ -26,6 +26,14 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Model names
+
+A standalone site can expose the same name on two protocols. For example, edit a copy of [the local site](../examples/local.json) and set `"public_name": "small"` on both model entries. Keep `chat` and `text` as the internal IDs referenced by the targets and Key. A request for `small` on the Chat route selects `chat`. The same name on the Responses route selects `text`. Granting `chat` alone never grants `text`.
+
+- The name defaults to the internal ID. An explicit name replaces the default. Names follow the ID syntax, are case sensitive and must be unique within each protocol. Delegated Keys require the original ID as the public name.
+- Clients and owners see public names. `GET /_legato/models` lists each granted name once. A name does not imply that every route is available. Control administrators select internal IDs for previews and see those IDs on operator receipts. Native names remain target properties.
+- Historical client status keeps the name used at admission. Access still requires the original Key and internal model grant. Rebinding a name to another internal ID cannot redirect a replay. Reusing the same idempotency key on that route returns a conflict without another send.
+
 ## Check recovery after a restart
 
 A replica starts checking due receipts without waiting for traffic. From v0.3.3, each full batch of 64 successful claims schedules another pass immediately. An empty check or a failed transaction schedules a check in one second. A new notification can wake the worker earlier. Each receipt still commits separately.
@@ -33,6 +41,8 @@ A replica starts checking due receipts without waiting for traffic. From v0.3.3,
 Watch the number and age of due receipts alongside completion latency. A faster worker may consume more database capacity while catching up. A claim can also move an unresolved receipt to a future deadline. Check [the recovery exercise](verification.md#standalone-recovery-and-request-work) before interpreting a quiet queue. A released customer hold does not resolve an outstanding procurement obligation.
 
 ## Upgrade an existing site
+
+**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Before migration, back up the database and stop all older writers. After migration v0.3.3 will refuse the newer migration history. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
 The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
@@ -51,7 +61,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | --- | --- |
 | `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
 | `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
-| `models` | Up to 256 public model IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. Explicit binding asserts compatibility. Similar names do not imply equivalence. |
+| `models` | Up to 256 internal IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. An optional `public_name` selects the [caller-facing name](#model-names) for that protocol. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |

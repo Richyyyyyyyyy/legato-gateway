@@ -45,11 +45,12 @@ type Config struct {
 }
 
 type Model struct {
-	ID        string       `json:"id"`
-	Protocol  string       `json:"protocol"`
-	MaxInput  int64        `json:"max_input"`
-	MaxOutput int64        `json:"max_output"`
-	Retail    *meter.Rates `json:"retail"`
+	PublicName OptionalID   `json:"public_name,omitzero"`
+	ID         string       `json:"id"`
+	Protocol   string       `json:"protocol"`
+	MaxInput   int64        `json:"max_input"`
+	MaxOutput  int64        `json:"max_output"`
+	Retail     *meter.Rates `json:"retail"`
 }
 
 type Target struct {
@@ -102,6 +103,7 @@ type Deployment struct {
 type Runtime struct {
 	connectorTargets map[string][]string
 	modelTargets     map[string][]string
+	names            map[modelName]string
 
 	minimum     int64
 	validUntil  time.Time
@@ -310,6 +312,9 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 		}
 		r.Models[m.ID] = m
 	}
+	if err := r.indexNames(); err != nil {
+		return err
+	}
 	for _, d := range documents {
 		if _, ok := r.Policies[d.ID]; ok {
 			return fmt.Errorf("duplicate policy %s", d.ID)
@@ -404,10 +409,8 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 	if err := r.CheckPolicy(k, k.Policy); err != nil {
 		return err
 	}
-	for _, m := range k.Models {
-		if r.Models[m].ID == "" {
-			return errors.New("unknown model")
-		}
+	if err := r.checkModelGrants(k); err != nil {
+		return err
 	}
 	for _, region := range k.Regions {
 		if !contract.ID(region) {

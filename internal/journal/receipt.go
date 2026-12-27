@@ -7,6 +7,7 @@ import (
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -50,11 +51,12 @@ type Attempt struct {
 	Cost     *int64          `json:"cost"`
 }
 
-func (s Store) Lookup(ctx context.Context, key, id string) (Status, error) {
-	return readStatus(s.DB.Admission.QueryRow(ctx, selectStatus+" WHERE r.id=$1 AND r.key_id=$2", id, key))
+func (s Store) Lookup(ctx context.Context, key site.Key, id string) (Status, error) {
+	// Check the original grant ID, even when another protocol has the same public name.
+	return readStatus(s.DB.Admission.QueryRow(ctx, selectStatus+" WHERE r.id=$1 AND r.key_id=$2 AND r.model=ANY($3)", id, key.ID, key.Models))
 }
 
-const selectStatus = `SELECT r.id,r.model,r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at
+const selectStatus = `SELECT r.id,coalesce(r.public_model,r.model),r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at
    FROM requests r JOIN attempts a ON a.id=r.current_id`
 
 func readStatus(row pgx.Row) (Status, error) {
