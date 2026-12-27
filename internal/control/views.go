@@ -32,7 +32,7 @@ func (h *handler) view(ctx context.Context, tx pgx.Tx, g *grant, head site.Relea
 		return h.scope(g, "").Summary(ctx, tx)
 	case "requests":
 		return h.requests(ctx, tx, g, q)
-	case "history", "drafts", "resources", "scopes", "publications":
+	case "history", "drafts", "resources", "sharing", "scopes", "publications":
 		if g.Audience != admin {
 			return nil, forbidden
 		}
@@ -57,6 +57,8 @@ func (h *handler) operatorView(ctx context.Context, tx pgx.Tx, g *grant, head si
 		return h.drafts(ctx, tx)
 	case "resources":
 		return h.resources(ctx, tx)
+	case "sharing":
+		return h.sharing(ctx, tx, head.Generation)
 	default:
 		return nil, missing
 	}

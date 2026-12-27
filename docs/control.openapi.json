@@ -309,6 +309,34 @@
         }
       }
     },
+    "/sharing": {
+      "get": {
+        "operationId": "sharing",
+        "description": "Administrator only. Resolve model names and inspect shared test wallets and capacity for this grant generation.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/history": {
       "get": {
         "operationId": "history",
@@ -1776,6 +1804,124 @@
           "procurement",
           "pending",
           "pending_limit"
+        ]
+      },
+      "Sharing": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "public_name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "protocol": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                }
+              },
+              "required": [
+                "id",
+                "public_name",
+                "protocol"
+              ]
+            }
+          },
+          "wallets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                  }
+                },
+                "concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024
+                },
+                "balance": {
+                  "$ref": "#/components/schemas/Balance"
+                }
+              },
+              "required": [
+                "id",
+                "keys",
+                "concurrency",
+                "balance"
+              ]
+            }
+          },
+          "capacity_pools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+                  }
+                },
+                "concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024
+                },
+                "held": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,18})$",
+                  "description": "All outstanding permits in this pool, including unresolved outcomes."
+                },
+                "unknown": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,18})$",
+                  "description": "Subset of held permits whose attempt outcome is unknown."
+                }
+              },
+              "required": [
+                "id",
+                "targets",
+                "concurrency",
+                "held",
+                "unknown"
+              ]
+            }
+          }
+        },
+        "required": [
+          "generation",
+          "models",
+          "wallets",
+          "capacity_pools"
         ]
       },
       "Change": {

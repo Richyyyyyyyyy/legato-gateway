@@ -5,6 +5,7 @@ import type { Resources } from '../shared/sdk/types'
 import type { Snapshot } from '../shared/useSession'
 import { explain, type Client } from '../shared/sdk/client'
 import { count, modeName, purchaseAmount } from '../shared/format'
+import SharingReview from './SharingReview.vue'
 const props = defineProps<{ keysOnly: boolean; api: Client; data: Snapshot }>()
 defineEmits<{ inspect: [id: string]; edit: [id: string] }>()
 const inventory = shallowRef<Resources>()
@@ -37,6 +38,7 @@ async function load() {
 watch(() => props.data, load, { immediate: true })
 </script>
 <template>
+  <SharingReview v-if="!keysOnly" :api="api" :session="data.session" />
   <template v-if="keysOnly">
     <div class="between">
       <label class="row">
