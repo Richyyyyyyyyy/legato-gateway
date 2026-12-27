@@ -21,13 +21,14 @@ type active struct {
 
 // All transitions serialize on the logical request. Delayed work from a
 // predecessor must fail even if it belongs to the same process or destination.
+// Lock the attempt here too, before a permit checks for contract drift.
 func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
 	var a active
 	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none')
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
-  FOR UPDATE OF r`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started)
+  FOR UPDATE OF r,a`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrLost
 	}
@@ -51,6 +52,10 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if head.Generation != a.generation {
 			return site.ErrStale
 		}
+		scope := s.Runtime.SuspensionScope(t.Target)
+		if len(scope) == 0 {
+			return site.ErrStale
+		}
 		if err = capacity(ctx, tx, "target", t.Target, s.Runtime.Targets[t.Target].Concurrency); err != nil {
 			return err
 		}
@@ -58,10 +63,11 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 			return err
 		}
 		var batch pgx.Batch
+		s.Runtime.GuardPermit(&batch, t.Target)
 		batch.Queue(`UPDATE requests SET state='sent',updated_at=clock_timestamp()
    WHERE id=$1 AND deadline>clock_timestamp() AND NOT output_started
-   AND NOT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=$3)`,
-			t.Request, a.generation, t.Target).Exec(expectOne(ErrLost))
+   AND NOT EXISTS(SELECT 1 FROM suspended_targets WHERE generation=$2 AND target=ANY($3::text[]))`,
+			t.Request, a.generation, scope).Exec(expectOne(ErrLost))
 		// Check the database clock after all capacity and budget lock waits.
 		// The transaction rolls back the commitment if this last fence loses.
 		batch.Queue(`UPDATE attempts SET state='sent',sent_at=clock_timestamp(),body_digest=$2
@@ -87,7 +93,7 @@ func (s Store) Unknown(ctx context.Context, t Ticket, reason string, status int,
 			return err
 		}
 		if suspend {
-			if err = site.Suspend(ctx, tx, a.generation, t.Target, reason); err != nil {
+			if err = s.Runtime.Suspend(ctx, tx, a.generation, t.Target, reason); err != nil {
 				return err
 			}
 		}

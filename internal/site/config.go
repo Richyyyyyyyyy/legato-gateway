@@ -100,6 +100,8 @@ type Deployment struct {
 }
 
 type Runtime struct {
+	connectorTargets map[string][]string
+
 	minimum     int64
 	validUntil  time.Time
 	procurement ledger.Terms
@@ -172,6 +174,8 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
+		connectorTargets: make(map[string][]string),
+
 		online: &planCache{}, Groups: map[string]Group{}, outbound: map[[32]byte]bool{},
 		validUntil: c.ValidUntil, procurement: c.Procurement,
 		Site: c.Site, Budget: c.Budget, Timeout: time.Duration(c.Timeout) * time.Second, Hold: time.Duration(c.Hold) * time.Second, Pending: c.Pending,
@@ -356,6 +360,7 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 		r.outbound[digest] = true
 	}
 	r.Targets[t.ID] = Deployment{t, a.Connector.Spec, s}
+	r.connectorTargets[t.Connector] = append(r.connectorTargets[t.Connector], t.ID)
 	return nil
 }
 

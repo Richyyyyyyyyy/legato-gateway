@@ -160,7 +160,7 @@ func (h *handler) policies(ctx context.Context, tx pgx.Tx, g *grant) (any, error
 }
 
 func (h *handler) resources(ctx context.Context, tx pgx.Tx) (any, error) {
-	blocked, err := site.Suspended(ctx, tx, h.generation)
+	blocked, err := h.rt.Suspended(ctx, tx, h.generation)
 	if err != nil {
 		return nil, err
 	}

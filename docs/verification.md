@@ -71,7 +71,7 @@ go test ./internal/protocol -fuzz '^FuzzParse$' -fuzztime 20s
 go test ./internal/meter -fuzz '^FuzzBound$' -fuzztime 12s
 ```
 
-The [synthetic peer](../engineering/fixture/peer.go) uses the first message's content to select a fault. Use the [fixture site](../examples/fixture.json), fresh idempotency keys and `max_tokens` set to 4. A failed semantic check can suspend a target. Reset the isolated site between independent drift cases.
+The [synthetic peer](../engineering/fixture/peer.go) uses the first message's content to select a fault. Use the [fixture site](../examples/fixture.json), fresh idempotency keys and `max_tokens` set to 4. A failed semantic check can [suspend all targets sharing a connector](operations.md#connector-suspension). Reset the isolated site between independent drift cases.
 
 | Content | Expected result |
 | --- | --- |
@@ -80,7 +80,7 @@ The [synthetic peer](../engineering/fixture/peer.go) uses the first message's co
 | `unknown` | Unverified service error. Stop with no successor. |
 | `partial-tool`, streaming | One incomplete tool call, then interruption. No success marker. |
 | `truncated`, streaming | An early finish signal without the required end marker. The host withholds success. |
-| `missing` or `conflict` | Preserve untrusted metering state. Block automatic retail capture and suspend the target. |
+| `missing` or `conflict` | Preserve untrusted metering state. Block automatic retail capture and suspend the connector. |
 
 ## Process interruption drill
 

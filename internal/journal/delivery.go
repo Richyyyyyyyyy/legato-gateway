@@ -27,7 +27,7 @@ func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *mete
 		}
 	}
 	if e.State != meter.Verified {
-		return nil, site.Suspend(ctx, tx, a.generation, t.Target, "usage_"+e.State)
+		return nil, s.Runtime.Suspend(ctx, tx, a.generation, t.Target, "usage_"+e.State)
 	}
 	cost, err := s.Runtime.Targets[t.Target].Cost.Cost(e.Units)
 	if err != nil {
