@@ -8,7 +8,7 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 `legato serve -config site.json` listens on `127.0.0.1:8080` by default. `-listen` overrides that address. The container command binds `:8080` so choose the host port mapping explicitly. An empty start with no `-config` exposes health checks, claims no inference route and contacts no upstream. Use `legato apply` with the current revision to approve a populated site, then restart with the populated file.
 
-`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The role needs read access to `legato.migrations`. The `serve -approved-only`, `control`, `bind` and `record-statement` commands check the migration names and digests without applying changes. A missing, older, edited or newer migration history stops these writers. This startup check cannot fence a running process or verify the contents of every table. Drain older writers before any upgrade. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
+`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The role needs read access to `legato.migrations`. The `serve -approved-only`, `control`, `bind`, `slot`, `record-termination` and `record-statement` commands check the migration names and digests without applying changes. A missing, older, edited or newer migration history stops these writers. This startup check cannot fence a running process or verify the contents of every table. Drain older writers before any upgrade. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
 
 | Command or endpoint | Access and behavior |
 | --- | --- |
@@ -43,6 +43,29 @@ A pool constrains dispatch after selection. A full pool blocks a new permit with
 - A permit stores its original pool. A completed upstream response or a verified refusal releases the slot. Pending delivery can still occupy a customer slot.
 - A lost outcome stays in the pool, even after customer funds are released, supplier cost is recorded or the original target is retired. Do not change IDs to make capacity appear free. Reassigning an outstanding target between pools or removing its pool fails publication.
 - Unpooled targets retain their existing in-flight limit. Adding a pool to a previously unpooled target also requires its previous sends to be resolved. Review unknown outcomes before migrating.
+
+### Resolving a lost outcome
+
+Use `legato trace` to find the original attempt. Run `legato slot -attempt ID` against the correct site. This operator view returns the saved target, capacity pool and whether this attempt still occupies a **shared** slot. An empty pool means it was unpooled. A false `pool_slot_held` alone cannot prove upstream termination.
+
+1. Stop any process that could still exercise the old permit. Independently verify that the specific upstream operation has ended or could never have started. A timeout, local disconnect, empty response, canceled process, cost adjustment or a quiet dashboard is insufficient. If evidence is inconclusive, leave the record alone.
+2. Retain the reviewed, single-attempt evidence outside the repository. Use a separate reference and a nonempty evidence file of at most 1 MiB for each attempt. Keep credentials and user content out of both files. Record the actual reviewer and source of evidence in the operator audit system.
+3. Prepare a JSON review file of at most 8 KiB. Replace all example fields with the original IDs, a unique review reference, the confirmed observation time and the lowercase SHA-256 of the evidence file. Use `""` for an originally unpooled attempt. The time must be in RFC 3339 at microsecond precision or coarser, no earlier than the recorded permit and no later than the database check.
+
+```json
+{
+  "attempt": "example-attempt",
+  "target": "example-target",
+  "capacity_pool": "paired",
+  "reference": "example-confirmation-17",
+  "observed_at": "2026-01-10T14:25:30Z",
+  "evidence_sha256": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"
+}
+```
+
+Run `legato record-termination -file review.json -evidence confirmation.bin` using an authorized database login. The command checks the attachment digest locally. It cannot authenticate the issuer or assess the evidence. Only a sent attempt in the `unknown` state can be updated. The record includes the database login role and database time. A shared database login does not identify a human reviewer.
+
+Read the slot again if the command loses its reply. Repeating the identical confirmation is safe. Reusing its reference or evidence for a different attempt fails. This action ends the capacity hold only. It does not change the request outcome, issue a new permit, replay a model, settle the supplier cost or debit the caller.
 
 ## Shared test wallets
 
