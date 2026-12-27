@@ -4,6 +4,23 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Standalone sharing and upgrade
+
+Two independent Windows processes shared one PostgreSQL database in a v0.4.0 rehearsal. Two Keys drew from the same 10,000 test credits. Two protocols used the same caller-facing name, different internal IDs and different prices. Each target allowed two concurrent permits. Their common pool allowed one. Only synthetic requests reached a local peer.
+
+| Outcome | Admitted requests | Peer arrivals | Test credits spent | Confirmed supplier units | Unresolved upper bound |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Completed Chat | 2 | 2 | 300 | 360 | 0 |
+| Completed Responses | 3 | 3 | 990 | 870 | 0 |
+| Process stopped midstream | 1 | 1 | 0 | 0 | 364 |
+| Pool full | 5 | 0 | 0 | 0 | 0 |
+
+The final wallet held 8,710 available and zero reserved credits. The journal contained 22 retail movements. The interrupted attempt still occupied a slot after its customer hold expired. Six invalid confirmation cases failed. An operator recorded evidence after observing the stopped process and the end of the synthetic upstream operation. Repeating that confirmation while a new attempt was running did not release the new attempt's slot. The original outcome stayed unknown and its purchasing obligation stayed open.
+
+A separate run used a published v0.3.3 Windows toolkit, a candidate built with the v0.4.0 release flags and a disposable database. After all writers stopped, a restored backup retained the old schema. Upgrading the working copy from migration 010 to 013 preserved the checked content of the original columns in 22 tables, the site fingerprint and the old idempotency results. The v0.3.3 commands `serve -approved-only`, `bind` and `apply` rejected the upgraded copy when restarted. Assigning a previously published Key to a shared wallet failed. A target with an unresolved earlier attempt could join a pool only after an independent termination record. Its outstanding maximum of 32 supplier units was unchanged.
+
+These exercises do not demonstrate a cross-product migration, verify the authority of external evidence or show that a live database can be downgraded. See [model and credit isolation](../internal/gateway/names_test.go), [wallet competition](../internal/journal/wallet_test.go), [shared slots](../internal/journal/capacity_test.go) and [operator visibility](../internal/control/sharing_test.go).
+
 ## Standalone recovery and request work
 
 A Windows x64 rehearsal compared the v0.3.2 source and the v0.3.3 candidate with local PostgreSQL. Each run used a fresh database. Half the requests had verified usage and a recorded downstream write. The other half had been canceled before dispatch. All were due before the workers started. No notifications arrived during the first two cases. The clock ran from worker launch until a separate reader observed zero pending requests. It excludes fixture setup and the wait for receipts to become due.
