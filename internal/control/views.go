@@ -32,7 +32,7 @@ func (h *handler) view(ctx context.Context, tx pgx.Tx, g *grant, head site.Relea
 		return h.scope(g, "").Summary(ctx, tx)
 	case "requests":
 		return h.requests(ctx, tx, g, q)
-	case "history", "drafts", "resources", "scopes", "publications":
+	case "history", "drafts", "resources", "sharing", "scopes", "publications":
 		if g.Audience != admin {
 			return nil, forbidden
 		}
@@ -57,6 +57,8 @@ func (h *handler) operatorView(ctx context.Context, tx pgx.Tx, g *grant, head si
 		return h.drafts(ctx, tx)
 	case "resources":
 		return h.resources(ctx, tx)
+	case "sharing":
+		return h.sharing(ctx, tx, head.Generation)
 	default:
 		return nil, missing
 	}
@@ -104,15 +106,19 @@ func (h *handler) keys(ctx context.Context, tx pgx.Tx, g *grant, head site.Relea
 			continue
 		}
 		k := h.rt.Keys[id]
-		if k.Mode == site.Standalone {
+		// A Key grant does not grant access to a shared wallet aggregate.
+		if k.Mode == site.Standalone && k.Wallet == "" {
 			wallets = append(wallets, id)
 		}
 		allowed := g.Keys[id]
+		models := k.Models
 		if g.Audience == admin {
 			allowed = c.Allowed(k)
+		} else {
+			models = h.rt.PublicModels(k)
 		}
 		out.Items = append(out.Items, keyView{
-			ID: id, Mode: k.Mode, Models: k.Models, Regions: k.Regions, Policy: head.Bindings[id],
+			ID: id, Mode: k.Mode, Models: models, Regions: k.Regions, Policy: head.Bindings[id],
 			Allowed: allowed, CanBind: g.canBind(h.rt, id),
 		})
 	}

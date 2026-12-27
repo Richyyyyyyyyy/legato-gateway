@@ -45,6 +45,16 @@ For a user, `GET /policies` returns only these selectable IDs and the optional p
 
 Host the two client distributions on distinct HTTPS hostnames. Plain HTTP is reserved for loopback trials. Preserve Host, Authorization and Origin at the proxy. Every POST requires a matching Origin. A GET may omit it. No cross-origin access is granted. Disable caching, header and body logging, and automatic retries at the proxy.
 
+## Check shared resources
+
+`GET /control/v1/sharing` is a read-only administrator operation. It returns the current grant generation and three collections. Use the separate [OpenAPI contract](control.openapi.json) for this view. The existing resources endpoint retains its earlier shape.
+
+- `models` lists only internal IDs with a different caller-facing name, alongside the approved protocol. Operator previews continue to use the internal ID.
+- `wallets` lists each shared test wallet once with its present member Keys, request concurrency and balance. A Key owner cannot use this endpoint. Key listings omit a shared balance even for an operator. Do not sum balances across individual Keys to infer a site's funds.
+- `capacity_pools` lists approved pools, their present targets, concurrency, held slots and unresolved slots. `unknown` is a subset of `held`. Outstanding permits from retired targets can still consume capacity. A lower limit can leave a pool temporarily over its limit. Resolve lost outcomes only with [independent termination evidence](operations.md#resolving-a-lost-outcome).
+
+These counts describe activity at read time. They are not permission to send. The balance and slot queries share a grant generation but can observe different instants within one response. Do not use this view for atomic reconciliation. A control client must discard a view after a change of grant generation.
+
 ## Inspect, publish and undo
 
 Requests, usage, replay and drafts use the authorized generation. The summary counts logical requests over 24 rolling hours and sums only verified units. Follow `next_cursor` with the same filters. A written response records the local writer's observation. A null posted amount remains distinct from zero.

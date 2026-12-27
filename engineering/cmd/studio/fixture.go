@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/engineering/fixture"
@@ -29,7 +30,7 @@ func seed(ctx context.Context, db *database.Pools) (*site.Runtime, error) {
 		return nil, errors.New("run from the toolkit or checkout root with examples/fixture.json")
 	}
 	secrets := map[string]string{
-		"LEGATO_KEY_ONE": token(), "LEGATO_KEY_TWO": token(), "LEGATO_KEY_BRIDGE": token(),
+		"LEGATO_KEY_ONE": token(), "LEGATO_KEY_TWO": token(),
 		"LEGATO_UPSTREAM_ALPHA": token(), "LEGATO_UPSTREAM_BETA": token(),
 	}
 	peer := &fixture.Peer{Alpha: secrets["LEGATO_UPSTREAM_ALPHA"], Beta: secrets["LEGATO_UPSTREAM_BETA"]}
@@ -43,11 +44,8 @@ func seed(ctx context.Context, db *database.Pools) (*site.Runtime, error) {
 	defer func() { _ = server.Close() }()
 
 	cfg.Targets = workshopTargets(cfg.Targets, listener.Addr().String())
-	cfg.Groups = []site.Group{{ID: "lab-pair", Name: "Lab pair"}}
-	for i := range cfg.Keys {
-		if cfg.Keys[i].ID == "one" || cfg.Keys[i].ID == "two" {
-			cfg.Keys[i].Group = "lab-pair"
-		}
+	if err := standaloneWorkshop(&cfg); err != nil {
+		return nil, err
 	}
 	rt, err := site.Compile(cfg, "examples", func(name string) string { return secrets[name] })
 	if err != nil {
@@ -60,6 +58,30 @@ func seed(ctx context.Context, db *database.Pools) (*site.Runtime, error) {
 		return nil, errors.New("could not initialize synthetic request history")
 	}
 	return rt, nil
+}
+
+const workshopModel = "studio-text"
+
+// Policy membership, customer funds and upstream capacity have separate
+// owners. Give the workshop explicit examples of all three.
+func standaloneWorkshop(c *site.Config) error {
+	if len(c.Models) != 1 || c.Models[0].ID != "sample" {
+		return errors.New("expected the sample model")
+	}
+	c.Models[0].PublicName = workshopModel
+	c.Groups = []site.Group{{ID: "lab-pair", Name: "Lab pair"}}
+	c.Wallets = []site.Wallet{{ID: "shared-credit", Credits: 100, Concurrency: 2}}
+	c.CapacityPools = []site.CapacityPool{{ID: "shared-slot", Concurrency: 1}}
+	c.Keys = slices.DeleteFunc(c.Keys, func(k site.Key) bool { return k.Mode != site.Standalone })
+	for i := range c.Keys {
+		c.Keys[i].Group = "lab-pair"
+		c.Keys[i].Wallet = "shared-credit"
+		c.Keys[i].Credits = 0
+	}
+	for i := range c.Targets {
+		c.Targets[i].CapacityPool = "shared-slot"
+	}
+	return nil
 }
 
 func workshopTargets(targets []site.Target, address string) []site.Target {
@@ -89,7 +111,7 @@ func sampleRequests(ctx context.Context, store journal.Store, key string) bool {
 		mode   string
 		status int
 	}{{"decline", 200}, {"unknown", 502}} {
-		body := fmt.Sprintf(`{"model":"sample","messages":[{"role":"user","content":%q}],"max_tokens":4}`, sample.mode)
+		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":4}`, workshopModel, sample.mode)
 		q := httptest.NewRequestWithContext(ctx, "POST", "/v1/chat/completions", strings.NewReader(body))
 		q.Header.Set("Authorization", "Bearer "+key)
 		q.Header.Set("Content-Type", "application/json")

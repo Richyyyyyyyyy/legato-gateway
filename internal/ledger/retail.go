@@ -17,6 +17,9 @@ var (
 	ErrConflict = errors.New("inconsistent settlement")
 )
 
+// SharedWalletID uses a separator that cannot occur in a legacy Key ID.
+func SharedWalletID(id string) string { return "wallet:" + id }
+
 func Initialize(ctx context.Context, tx pgx.Tx, wallet string, opening int64) error {
 	if opening < 0 || opening > MaxCredits {
 		return ErrFunds

@@ -172,17 +172,18 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 				return fmt.Errorf("%s %s version %s already has another digest", a.Kind, a.Name, a.Version)
 			}
 		}
+		if err := r.checkCapacityBindings(ctx, tx); err != nil {
+			return err
+		}
 		h.Fingerprint = r.Fingerprint
 		h.Generation = h.Revision
 		h.scopes = overrides{}
 		h.Bindings = make(map[string]string, len(r.Keys))
 		for _, k := range r.Keys {
 			h.Bindings[k.ID] = k.Policy
-			if k.Mode == Standalone {
-				if err := ledger.Initialize(ctx, tx, k.ID, k.Credits); err != nil {
-					return err
-				}
-			}
+		}
+		if err := r.publishWallets(ctx, tx); err != nil {
+			return err
 		}
 		return ledger.ConfigureBudget(ctx, tx, r.Budget, r.procurement)
 	}, nil)

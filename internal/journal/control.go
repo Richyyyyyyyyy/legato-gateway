@@ -31,7 +31,7 @@ type RequestStatus struct {
 const visible = `r.generation=$1 AND r.key_id=ANY($2) AND ($3 OR r.mode='standalone')`
 
 func (s RequestScope) Requests(ctx context.Context, tx pgx.Tx, f RequestFilter) ([]RequestStatus, error) {
-	rows, err := tx.Query(ctx, `SELECT r.id,r.model,r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at,r.key_id
+	rows, err := tx.Query(ctx, `SELECT r.id,CASE WHEN $3 THEN r.model ELSE coalesce(r.public_model,r.model) END,r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at,r.key_id
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE `+visible+` AND ($4='' OR r.state=$4) AND ($5='' OR r.id=$5)
    AND ($7='' OR (r.created_at,r.id)<($6,$7))

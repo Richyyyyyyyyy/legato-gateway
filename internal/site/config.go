@@ -28,48 +28,53 @@ const (
 )
 
 type Config struct {
-	ValidUntil  time.Time         `json:"valid_until,omitzero"`
-	Procurement ledger.Terms      `json:"procurement_terms,omitzero"`
-	Format      string            `json:"format"`
-	Site        string            `json:"site"`
-	Budget      int64             `json:"procurement_limit"`
-	Timeout     int               `json:"timeout_seconds"`
-	Hold        int               `json:"hold_seconds"`
-	Pending     int               `json:"pending_limit"`
-	Archives    []Lock            `json:"archives"`
-	Models      []Model           `json:"models"`
-	Targets     []Target          `json:"targets"`
-	Policies    []policy.Document `json:"policies"`
-	Groups      []Group           `json:"groups,omitempty"`
-	Keys        []Key             `json:"keys"`
+	ValidUntil    time.Time         `json:"valid_until,omitzero"`
+	Procurement   ledger.Terms      `json:"procurement_terms,omitzero"`
+	Format        string            `json:"format"`
+	Site          string            `json:"site"`
+	Budget        int64             `json:"procurement_limit"`
+	Timeout       int               `json:"timeout_seconds"`
+	Hold          int               `json:"hold_seconds"`
+	Pending       int               `json:"pending_limit"`
+	Archives      []Lock            `json:"archives"`
+	Models        []Model           `json:"models"`
+	Targets       []Target          `json:"targets"`
+	Policies      []policy.Document `json:"policies"`
+	Groups        []Group           `json:"groups,omitempty"`
+	Keys          []Key             `json:"keys"`
+	CapacityPools []CapacityPool    `json:"capacity_pools,omitempty"`
+	Wallets       []Wallet          `json:"wallets,omitempty"`
 }
 
 type Model struct {
-	ID        string       `json:"id"`
-	Protocol  string       `json:"protocol"`
-	MaxInput  int64        `json:"max_input"`
-	MaxOutput int64        `json:"max_output"`
-	Retail    *meter.Rates `json:"retail"`
+	PublicName OptionalID   `json:"public_name,omitzero"`
+	ID         string       `json:"id"`
+	Protocol   string       `json:"protocol"`
+	MaxInput   int64        `json:"max_input"`
+	MaxOutput  int64        `json:"max_output"`
+	Retail     *meter.Rates `json:"retail"`
 }
 
 type Target struct {
-	ProxyEnv    string          `json:"proxy_env,omitempty"`
-	Signals     *policy.Signals `json:"signals,omitempty"`
-	ID          string          `json:"id"`
-	Model       string          `json:"model"`
-	Connector   string          `json:"connector"`
-	Native      string          `json:"native"`
-	Region      string          `json:"region"`
-	Domain      string          `json:"failure_domain"`
-	Priority    int             `json:"priority"`
-	Concurrency int             `json:"concurrency"`
-	Endpoint    egress.Endpoint `json:"endpoint"`
-	Credential  string          `json:"credential_env,omitempty"`
-	Cost        *meter.Rates    `json:"cost"`
-	DeclineCost *int64          `json:"verified_decline_cost,omitempty"`
+	CapacityPool OptionalID      `json:"capacity_pool,omitzero"`
+	ProxyEnv     string          `json:"proxy_env,omitempty"`
+	Signals      *policy.Signals `json:"signals,omitempty"`
+	ID           string          `json:"id"`
+	Model        string          `json:"model"`
+	Connector    string          `json:"connector"`
+	Native       string          `json:"native"`
+	Region       string          `json:"region"`
+	Domain       string          `json:"failure_domain"`
+	Priority     int             `json:"priority"`
+	Concurrency  int             `json:"concurrency"`
+	Endpoint     egress.Endpoint `json:"endpoint"`
+	Credential   string          `json:"credential_env,omitempty"`
+	Cost         *meter.Rates    `json:"cost"`
+	DeclineCost  *int64          `json:"verified_decline_cost,omitempty"`
 }
 
 type Key struct {
+	Wallet               OptionalID  `json:"wallet,omitzero"`
 	Group                string      `json:"group,omitempty"`
 	RequireDispatchGrant bool        `json:"require_dispatch_grant,omitzero"`
 	TrialSuccessor       bool        `json:"trial_successor,omitzero"`
@@ -102,26 +107,29 @@ type Deployment struct {
 type Runtime struct {
 	connectorTargets map[string][]string
 	modelTargets     map[string][]string
+	names            map[modelName]string
 
-	minimum     int64
-	validUntil  time.Time
-	procurement ledger.Terms
-	Site        string
-	Fingerprint string
-	Budget      int64
-	Timeout     time.Duration
-	Hold        time.Duration
-	Pending     int
-	Artifacts   []bundle.Artifact
-	Routes      map[string]Ingress
-	Models      map[string]Model
-	Targets     map[string]Deployment
-	Policies    map[string]policy.Plan
-	Groups      map[string]Group
-	online      *planCache
-	Keys        map[string]Key
-	auth        map[[32]byte]string
-	outbound    map[[32]byte]bool
+	minimum       int64
+	validUntil    time.Time
+	procurement   ledger.Terms
+	Site          string
+	Fingerprint   string
+	Budget        int64
+	Timeout       time.Duration
+	Hold          time.Duration
+	Pending       int
+	Artifacts     []bundle.Artifact
+	Routes        map[string]Ingress
+	Models        map[string]Model
+	Targets       map[string]Deployment
+	Policies      map[string]policy.Plan
+	Groups        map[string]Group
+	online        *planCache
+	Keys          map[string]Key
+	CapacityPools map[string]CapacityPool
+	Wallets       map[string]Wallet
+	auth          map[[32]byte]string
+	outbound      map[[32]byte]bool
 }
 
 func (r *Runtime) Authenticate(secret string) (Key, bool) {
@@ -191,6 +199,12 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	if err = r.catalog(c.Models, c.Policies); err != nil {
 		return nil, err
 	}
+	if err = r.configureCapacity(c); err != nil {
+		return nil, err
+	}
+	if err = r.configureWallets(c.Wallets); err != nil {
+		return nil, err
+	}
 	if err = r.configureGroups(c.Groups); err != nil {
 		return nil, err
 	}
@@ -258,7 +272,7 @@ func (c Config) checkLimits() error {
 	if c.Procurement != (ledger.Terms{}) && (!c.Procurement.Valid() || c.ValidUntil.IsZero()) {
 		return errors.New("a bounded procurement pool requires valid terms and valid_until")
 	}
-	if len(c.Targets) > policy.MaxCandidates || len(c.Archives) > 64 || len(c.Models) > 256 || len(c.Keys) > 4096 || len(c.Policies) > 128 {
+	if len(c.Targets) > policy.MaxCandidates || len(c.Archives) > 64 || len(c.Models) > 256 || len(c.Keys) > 4096 || len(c.Wallets) > 4096 || len(c.Policies) > 128 {
 		return errors.New("site resource limit exceeded")
 	}
 	return nil
@@ -309,6 +323,9 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 			return fmt.Errorf("model %s: invalid rates or limits", m.ID)
 		}
 		r.Models[m.ID] = m
+	}
+	if err := r.indexNames(); err != nil {
+		return err
 	}
 	for _, d := range documents {
 		if _, ok := r.Policies[d.ID]; ok {
@@ -404,10 +421,8 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 	if err := r.CheckPolicy(k, k.Policy); err != nil {
 		return err
 	}
-	for _, m := range k.Models {
-		if r.Models[m].ID == "" {
-			return errors.New("unknown model")
-		}
+	if err := r.checkModelGrants(k); err != nil {
+		return err
 	}
 	for _, region := range k.Regions {
 		if !contract.ID(region) {
@@ -434,7 +449,6 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 }
 
 func (k Key) validateAuthority() error {
-
 	if k.Concurrency < 1 || k.Concurrency > 1024 || len(k.Models) == 0 || len(k.Regions) == 0 {
 		return errors.New("invalid concurrency or missing grants")
 	}

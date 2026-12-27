@@ -8,7 +8,7 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 `legato serve -config site.json` listens on `127.0.0.1:8080` by default. `-listen` overrides that address. The container command binds `:8080` so choose the host port mapping explicitly. An empty start with no `-config` exposes health checks, claims no inference route and contacts no upstream. Use `legato apply` with the current revision to approve a populated site, then restart with the populated file.
 
-`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The role needs read access to `legato.migrations`. The `serve -approved-only`, `control`, `bind` and `record-statement` commands check the migration names and digests without applying changes. A missing, older, edited or newer migration history stops these writers. This startup check cannot fence a running process or verify the contents of every table. Drain older writers before any upgrade. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
+`LEGATO_DATABASE_URL` is a PostgreSQL DSN. Protect it as a credential. Keep pgx in its default query mode. The `exec` and `simple_protocol` overrides are unsupported for the JSONB evidence path. For a network connection use a trusted CA and `sslmode=verify-full`. On a new database, normal startup applies versioned migrations, takes an advisory lock and bootstraps the first approved resource set. Later startups never replace the active configuration. The server exits on a mismatched fingerprint. Use `-approved-only` on serving replicas after a separate operator has migrated and published the site. The role needs read access to `legato.migrations`. The `serve -approved-only`, `control`, `bind`, `slot`, `record-termination` and `record-statement` commands check the migration names and digests without applying changes. A missing, older, edited or newer migration history stops these writers. This startup check cannot fence a running process or verify the contents of every table. Drain older writers before any upgrade. The host reserves a separate pool for delivery records and recovery. Budget up to 16 database connections per process plus operational headroom.
 
 | Command or endpoint | Access and behavior |
 | --- | --- |
@@ -18,13 +18,78 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 | `legato head -config FILE` | Print the approved site, revision, resource generation, fingerprint and policy bindings. |
 | `legato trace -id ID` | Read the logical request, candidate exclusions, selected rule, attempts, evidence, delivery and settlement. |
 | `legato replay -id ID -config FILE -policy POLICY` | Apply another compiled policy to the original frozen decision inputs. It reports a prediction and never invokes a model. |
-| `legato balance -key ID`, `legato export -key ID` | Read one standalone wallet or stream its movements as CSV under a read-only snapshot. |
+| `legato balance -key ID`, `legato export -key ID` | Read a dedicated test wallet or stream its movements as CSV. Use `-wallet ID` instead of `-key ID` for an explicitly shared wallet. Both views use a read-only snapshot. |
 | `GET /livez` | HTTP process is responsive. |
 | `GET /readyz` | Database is reachable and the local release is current. Readiness does not certify model availability or spendable budget. |
 | `GET /_legato/models` | With a bearer key, list its configured public model grants. |
 | `GET /_legato/requests/ID` | With the same bearer key, return the caller's receipt. Another key sees HTTP 404. No prompts, answers, costs of procurement or other keys' history are returned. |
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
+
+## Shared upstream capacity
+
+Use `capacity_pools` when multiple targets consume one upstream concurrency allowance. For example, add the following property to a site and set `"capacity_pool": "paired"` on both targets. Keep each target's own `concurrency`.
+
+```json
+{
+  "capacity_pools": [{"id": "paired", "concurrency": 1}]
+}
+```
+
+Set the same stable pool ID on every target using the allowance, including replacements, aliases and distinct protocols. Targets do not inherit membership from a connector, region, URL, proxy or failure domain. Verify the assignment and exclude concurrent use outside this database before relying on the limit.
+
+A pool constrains dispatch after selection. A full pool blocks a new permit without buying another attempt. It does not grant a fallback or change ranking inputs. Lowering a limit blocks further claims until enough work has ended. It does not interrupt already authorized work.
+
+- A permit stores its original pool. A completed upstream response or a verified refusal releases the slot. Pending delivery can still occupy a customer slot.
+- A lost outcome stays in the pool, even after customer funds are released, supplier cost is recorded or the original target is retired. Do not change IDs to make capacity appear free. Reassigning an outstanding target between pools or removing its pool fails publication.
+- Unpooled targets retain their existing in-flight limit. Adding a pool to a previously unpooled target also requires its previous sends to be resolved. Review unknown outcomes before migrating.
+
+### Resolving a lost outcome
+
+Use `legato trace` to find the original attempt. Run `legato slot -attempt ID` against the correct site. This operator view returns the saved target, capacity pool and whether this attempt still occupies a **shared** slot. An empty pool means it was unpooled. A false `pool_slot_held` alone cannot prove upstream termination.
+
+1. Stop any process that could still exercise the old permit. Independently verify that the specific upstream operation has ended or could never have started. A timeout, local disconnect, empty response, canceled process, cost adjustment or a quiet dashboard is insufficient. If evidence is inconclusive, leave the record alone.
+2. Retain the reviewed, single-attempt evidence outside the repository. Use a separate reference and a nonempty evidence file of at most 1 MiB for each attempt. Keep credentials and user content out of both files. Record the actual reviewer and source of evidence in the operator audit system.
+3. Prepare a JSON review file of at most 8 KiB. Replace all example fields with the original IDs, a unique review reference, the confirmed observation time and the lowercase SHA-256 of the evidence file. Use `""` for an originally unpooled attempt. The time must be in RFC 3339 at microsecond precision or coarser, no earlier than the recorded permit and no later than the database check.
+
+```json
+{
+  "attempt": "example-attempt",
+  "target": "example-target",
+  "capacity_pool": "paired",
+  "reference": "example-confirmation-17",
+  "observed_at": "2026-01-10T14:25:30Z",
+  "evidence_sha256": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"
+}
+```
+
+Run `legato record-termination -file review.json -evidence confirmation.bin` using an authorized database login. The command checks the attachment digest locally. It cannot authenticate the issuer or assess the evidence. Only a sent attempt in the `unknown` state can be updated. The record includes the database login role and database time. A shared database login does not identify a human reviewer.
+
+Read the slot again if the command loses its reply. Repeating the identical confirmation is safe. Reusing its reference or evidence for a different attempt fails. This action ends the capacity hold only. It does not change the request outcome, issue a new permit, replay a model, settle the supplier cost or debit the caller.
+
+## Shared test wallets
+
+Use an explicit wallet when multiple standalone Keys spend the same test credits. For example, on a fresh site add this property to the site object.
+
+```json
+{
+  "wallets": [{"id": "team", "opening_credits": 100, "concurrency": 2}]
+}
+```
+
+On each participating standalone Key, replace `opening_credits` with `"wallet": "team"`. Keep the per-Key `max_charge`, model list, concurrency and other grants. The two slots apply across member Keys and replicas. A logical request occupies a slot while planned, sent or awaiting the downstream write. Removing a Key cannot release its in-flight work. A second approved attempt keeps the original reservation.
+
+Wallet membership is permanent for a Key ID. Removing and later restoring a member cannot move it to another wallet, make it a dedicated Key or turn it into a delegation. Use fresh Key IDs for new members. Publishing a site never transfers existing credits. Changing the opening amount fails. Keep a stable wallet ID even if its membership becomes empty.
+
+An operator can inspect the aggregate with `legato balance -wallet team` and `legato export -wallet team`. Key views omit the aggregate. Membership gives no access to another Key's receipts, sessions or policies. A policy group alone does not share funds. These are nonnegative integer test credits with no currency conversion, deposit or debt import.
+
+## Model names
+
+A standalone site can expose the same name on two protocols. For example, edit a copy of [the local site](../examples/local.json) and set `"public_name": "small"` on both model entries. Keep `chat` and `text` as the internal IDs referenced by the targets and Key. A request for `small` on the Chat route selects `chat`. The same name on the Responses route selects `text`. Granting `chat` alone never grants `text`.
+
+- The name defaults to the internal ID. An explicit name replaces the default. Names follow the ID syntax, are case sensitive and must be unique within each protocol. Delegated Keys require the original ID as the public name.
+- Clients and owners see public names. `GET /_legato/models` lists each granted name once. A name does not imply that every route is available. Control administrators select internal IDs for previews and see those IDs on operator receipts. Native names remain target properties.
+- Historical client status keeps the name used at admission. Access still requires the original Key and internal model grant. Rebinding a name to another internal ID cannot redirect a replay. Reusing the same idempotency key on that route returns a conflict without another send.
 
 ## Check recovery after a restart
 
@@ -34,7 +99,9 @@ Watch the number and age of due receipts alongside completion latency. A faster 
 
 ## Upgrade an existing site
 
-The procedure below covers the schema changes from v0.2.1 to v0.3.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+**Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
+
+The procedure below covers the schema changes from v0.2.1 through v0.4.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
@@ -51,10 +118,12 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | --- | --- |
 | `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
 | `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
-| `models` | Up to 256 public model IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. Explicit binding asserts compatibility. Similar names do not imply equivalence. |
+| `models` | Up to 256 internal IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. An optional `public_name` selects the [caller-facing name](#model-names) for that protocol. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
+| `capacity_pools` | Up to 256 optional [shared upstream limits](#shared-upstream-capacity). Each target can reference one `capacity_pool`. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
+| `wallets` | Up to 4,096 explicit [shared test wallets](#shared-test-wallets), each with its own opening amount and concurrency. |
 | `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
 | `procurement_limit` | Site-wide cumulative limit in procurement units, default zero. Confirmed costs, unknown obligations and issued permits survive reapproval. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
@@ -87,7 +156,7 @@ Stop and drain older writers before migrating. Existing installations stay on `d
 
 ### Identities and secrets
 
-- A standalone key owns one test wallet. `opening_credits` initializes it once. Editing the opening value is rejected. `max_charge` limits each logical request. Both default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
+- A standalone Key has a dedicated test wallet by default. `opening_credits` initializes it once. Omit the field when referencing a shared wallet. `max_charge` limits each logical request. Both amounts default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
 - A delegated key authenticates a registered test service. For new integrations, set `strict_delegation`, enumerate `targets` and use the [complete delegation contract](delegation.md). It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
 - Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.
 - Concurrency limits apply per key and per target across replicas and range from 1 to 1,024. Each process also rejects work above 64 simultaneous HTTP handlers. There is no unbounded waiting queue.

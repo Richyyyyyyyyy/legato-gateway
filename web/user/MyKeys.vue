@@ -64,6 +64,7 @@ function bound(updated: Binding) {
           <b>{{ count(k.balance.spent) }}</b>
         </div>
       </div>
+      <small v-else-if="k.mode === 'standalone'">共享测试点数不在 Key 页显示。</small>
       <dl class="facts">
         <dt>可用模型</dt>
         <dd class="actions">

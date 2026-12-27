@@ -17,6 +17,7 @@ type TargetGrant []string
 func (k *Key) UnmarshalJSON(data []byte) error {
 	type fields Key
 	var flags struct {
+		Opening  jsontext.Value `json:"opening_credits"`
 		Dispatch jsontext.Value `json:"require_dispatch_grant"`
 		Trial    jsontext.Value `json:"trial_successor"`
 		Strict   jsontext.Value `json:"strict_delegation"`
@@ -33,7 +34,13 @@ func (k *Key) UnmarshalJSON(data []byte) error {
 	if flags.Strict.Kind() == 'n' {
 		return errors.New("strict_delegation must be a boolean")
 	}
-	return json.Unmarshal(data, (*fields)(k), json.RejectUnknownMembers(true))
+	if err := json.Unmarshal(data, (*fields)(k), json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	if k.Wallet != "" && flags.Opening != nil {
+		return errors.New("opening credits belong on the shared wallet")
+	}
+	return nil
 }
 
 func (g *TargetGrant) UnmarshalJSON(raw []byte) error {
@@ -62,6 +69,9 @@ func (k Key) validateDelegation() error {
 }
 
 func (r *Runtime) validateGrant(k Key) error {
+	if err := r.checkWallet(k); err != nil {
+		return err
+	}
 	if err := k.validateDelegation(); err != nil {
 		return err
 	}

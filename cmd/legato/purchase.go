@@ -15,6 +15,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func uniqueValue(dest *string) func(string) error {
+	return func(s string) error {
+		if *dest != "" || s == "" {
+			return errors.New("expected exactly one nonempty value")
+		}
+		*dest = s
+		return nil
+	}
+}
+
 func purchaseArg(args []string) (string, error) {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name, usage := "attempt", "issued attempt identifier"
@@ -22,13 +32,7 @@ func purchaseArg(args []string) (string, error) {
 		name, usage = "file", "reviewed supplier statement"
 	}
 	var value string
-	fs.Func(name, usage, func(s string) error {
-		if value != "" || s == "" {
-			return errors.New("expected exactly one nonempty value")
-		}
-		value = s
-		return nil
-	})
+	fs.Func(name, usage, uniqueValue(&value))
 	if err := fs.Parse(args[1:]); err != nil {
 		return "", err
 	}

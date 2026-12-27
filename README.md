@@ -6,11 +6,11 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions and Responses, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.3.3 is for standalone evaluation with test credits and isolated service integration.** Set a cumulative purchasing limit, check what a failed attempt still owes and reconcile a late supplier charge. Production traffic and customer billing migrations require separate acceptance.
+**v0.4.0 is for standalone evaluation with test credits and isolated service integration.** A caller can use the [same model name on different protocols](docs/operations.md#model-names). Multiple Keys can share [one test wallet](docs/operations.md#shared-test-wallets). Multiple targets can share [one upstream concurrency limit](docs/operations.md#shared-upstream-capacity). Each relationship requires explicit approval. Production traffic and customer billing migrations require separate acceptance.
 
-**Shared connectors.** A response contract violation now [suspends all targets using the same connector](docs/operations.md#connector-suspension). Existing suspension records also take effect across those targets after upgrade. Check the affected routes before resuming service.
+**Shared connectors.** A response contract violation [suspends all targets using the same connector](docs/operations.md#connector-suspension). Existing suspension records also take effect across those targets after upgrade. Check the affected routes before resuming service.
 
-**Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-an-existing-site) before starting replicas.
+**Upgrading an existing site?** Back up the database and approved files, stop new admissions and drain every old writer before migrating. Read the [upgrade procedure](docs/operations.md#upgrade-an-existing-site) before starting replicas. v0.4.0 adds three migrations. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks.
 
 **Upgrading a protocol that declares `request.tools`?** Read the [tool output contract](docs/packages.md#tool-output-authorization) first. Repack the protocol and every sharing connector together, including text-only targets with `tools: false`. The previous Chat 1.0.1 archives lack the required output declaration.
 
@@ -18,7 +18,7 @@ Legato is a small, self-hosted Go service with PostgreSQL. The included packages
 
 Launch [Studio](docs/studio.md) from a toolkit archive with a local test PostgreSQL instance. The two Chinese-language sites use different sign-ins. Follow a request that switched providers, compare a proposed rule and see why an unknown result stops execution. Choose a preset for one Key, preview the impact of a group change and roll it back.
 
-The owner view shows [approved preset names](docs/control.md#issue-and-revoke-access) and explains how to restore inheritance. The administrator can inspect why a cheaper route falls outside the Key's approved region.
+In **连接与模型**, choose **展开核对** to review public names, shared balances and occupied slots. The owner view shows [approved preset names](docs/control.md#issue-and-revoke-access) and explains how to restore inheritance. The administrator can inspect why a cheaper route falls outside the Key's approved region.
 
 [Administrator and user sites](web/README.md) can be built and deployed separately. Both use a dedicated [control API](docs/control.md). A gateway without either site still serves model requests.
 

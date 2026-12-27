@@ -45,6 +45,8 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   const owner = await login(browser, 'user', config)
   stage = 'one Key'
   await click(owner, '我的 Key')
+  await expect(owner.getByText('studio-text', { exact: true })).toBeVisible()
+  await expect(owner.getByText('共享测试点数不在 Key 页显示。')).toBeVisible()
   await owner.getByRole('button', { name: /只尝试一次.*once/ }).click()
   await expect(owner.getByRole('dialog')).toContainText('优先沿用会话')
   await expect(owner.getByRole('dialog')).toContainText('恢复继承')
@@ -53,6 +55,14 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   await expect(owner.getByRole('status')).toContainText('v2')
 
   const admin = await login(browser, 'admin', config)
+  stage = 'shared resources'
+  await click(admin, '连接与模型')
+  await click(admin, '展开核对')
+  await expect(admin.getByRole('table', { name: '模型别名' })).toContainText('studio-text')
+  await click(admin, '共享钱包 1')
+  await expect(admin.getByRole('table', { name: '共享钱包' })).toContainText('one、two')
+  await click(admin, '共享池 1')
+  await expect(admin.getByRole('table', { name: '共享池' })).toContainText('shared-slot')
   stage = 'policy preview'
   await click(admin, '策略与范围')
   const card = (name: RegExp) =>
@@ -114,7 +124,9 @@ try {
     args: ['--no-proxy-server', '--host-resolver-rules=MAP *.localhost 127.0.0.1'],
   })
   await exercise(browser, config)
-  console.log('Studio passed: owner choice, node preview, group impact, publication and rollback')
+  console.log(
+    'Studio verified owner choice, shared resources, node preview, group impact, publication and rollback',
+  )
 } catch {
   console.error('Studio verification failed at ' + stage)
   process.exitCode = 1

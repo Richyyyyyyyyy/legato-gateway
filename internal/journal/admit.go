@@ -149,9 +149,22 @@ func (i Intent) bindGrant(d policy.Decision) *grantBinding {
 	return &grantBinding{key: i.Key.ID, ingress: i.Key.Ingress, delegation: i.Idempotency, generation: generation, dispatch: i.DispatchGeneration != 0}
 }
 
+// Resolve the authenticated ID against this replica's approved snapshot.
+// Never take a wallet, a charge ceiling or a concurrency limit from a copy
+// that may have been prepared against a different binding.
+func (s Store) approvedIntent(i Intent) (Intent, bool) {
+	k, ok := s.Runtime.Keys[i.Key.ID]
+	if !ok || k.Mode != i.Key.Mode || k.Wallet != i.Key.Wallet || k.Concurrency != i.Key.Concurrency || k.MaxCharge != i.Key.MaxCharge || k.Ingress != i.Key.Ingress {
+		return Intent{}, false
+	}
+	i.Key = k
+	return i, i.validAuthority()
+}
+
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	var ticket Ticket
-	if !i.validAuthority() {
+	i, ok := s.approvedIntent(i)
+	if !ok {
 		return ticket, site.ErrDenied
 	}
 	m, bound, err := s.Runtime.Quote(i.Key, i.Route, i.Input)
@@ -160,7 +173,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	}
 	scope, meaning := i.identity(s.Runtime.Site)
 	err = s.Runtime.WithGrant(ctx, s.DB.Admission, i.Key.ID, func(tx pgx.Tx, head site.Release) error {
-		existing, err := i.bindScope(ctx, tx, scope, meaning)
+		existing, err := i.bindScope(ctx, tx, scope, meaning, m.ID)
 		if err != nil {
 			ticket.Request = existing
 			return err
@@ -170,7 +183,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return s.fenceRefusal(ctx, tx, i, head, &ticket, err)
 		}
 		d, facts, session := selection.decision, selection.facts, selection.affinity
-		if err = capacity(ctx, tx, "key", i.Key.ID, i.Key.Concurrency); err != nil {
+		if err = s.admissionCapacity(ctx, tx, i.Key); err != nil {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
@@ -181,13 +194,13 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		var expires time.Time
 		batch.Queue(`INSERT INTO requests
     (id,scope,meaning,key_id,mode,model,revision,generation,facts,decision,session_hash,session_version,
-     current_id,state,retail_max,retail_rates,deadline,expires_at,due_at)
+     current_id,state,retail_max,retail_rates,deadline,expires_at,due_at,public_model)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'planned',$14,$15,
      least(now()+$16::interval,$18::timestamptz),now()+$17::interval,
-     least(now()+$16::interval,$18::timestamptz)+interval '5 seconds')
+     least(now()+$16::interval,$18::timestamptz)+interval '5 seconds',nullif($19::text,$6))
     RETURNING deadline,expires_at`, ticket.Request, scope, meaning, i.Key.ID, i.Key.Mode, m.ID, head.Revision, head.Generation,
 			facts, d, session.hash, session.version, ticket.Attempt, bound, m.Retail,
-			s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil()).
+			s.Runtime.Timeout, s.Runtime.Hold, i.authorizedUntil(), i.Input.Model).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&ticket.Deadline, &expires) })
 		if err = s.queueAttempt(&batch, ticket, facts, 1); err != nil {
 			return err
@@ -199,7 +212,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 				return err
 			}
 			batch = pgx.Batch{}
-			if err = ledger.Reserve(ctx, tx, i.Key.ID, ticket.Request, bound, expires); err != nil {
+			if err = ledger.Reserve(ctx, tx, i.Key.WalletID(), ticket.Request, bound, expires); err != nil {
 				return err
 			}
 		}
@@ -259,7 +272,7 @@ func (i Intent) authorizedUntil() *time.Time {
 
 // Batch the trip, keeping the lock and reads in separate statements. Under
 // READ COMMITTED each read must see commits made while waiting for the lock.
-func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string) (string, error) {
+func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning, model string) (string, error) {
 	var batch pgx.Batch
 	batch.Queue(lockScopeSQL, scope)
 	var canceled, found bool
@@ -267,9 +280,9 @@ func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string)
 		batch.Queue("SELECT EXISTS(SELECT 1 FROM delegation_cancellations WHERE scope=$1)", scope).
 			QueryRow(func(row pgx.Row) error { return row.Scan(&canceled) })
 	}
-	var id, previous string
-	batch.Queue("SELECT id,meaning FROM requests WHERE scope=$1", scope).QueryRow(func(row pgx.Row) error {
-		err := row.Scan(&id, &previous)
+	var id, previous, boundModel string
+	batch.Queue("SELECT id,meaning,model FROM requests WHERE scope=$1", scope).QueryRow(func(row pgx.Row) error {
+		err := row.Scan(&id, &previous, &boundModel)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -296,7 +309,8 @@ func (i Intent) bindScope(ctx context.Context, tx pgx.Tx, scope, meaning string)
 	if !found {
 		return "", nil
 	}
-	if previous != meaning {
+	// A later release may bind the same public name to another catalog ID.
+	if previous != meaning || boundModel != model {
 		return "", ErrConflict
 	}
 	return id, ErrReplay
@@ -320,25 +334,4 @@ func (s Store) queueAttempt(batch *pgx.Batch, t Ticket, f policy.Facts, n int) e
 		}
 	}
 	return ErrNoRoute
-}
-
-// Serialize a scope only after planning and before acquiring ledger rows.
-// Otherwise a burst of new arrivals queues on the same wallet as settlement.
-// The fresh READ COMMITTED count excludes this not-yet-active claim.
-func capacity(ctx context.Context, tx pgx.Tx, kind, id string, limit int) error {
-	sql := `SELECT count(*) FROM requests WHERE key_id=$1 AND (state IN ('planned','sent') OR delivery='pending')`
-	if kind == "target" {
-		sql = "SELECT count(*) FROM attempts WHERE target=$1 AND state='sent'"
-	}
-	var n int
-	var batch pgx.Batch
-	batch.Queue("SELECT pg_advisory_xact_lock(hashtextextended($1, 2))", kind+":"+id)
-	batch.Queue(sql, id).QueryRow(func(row pgx.Row) error { return row.Scan(&n) })
-	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
-		return err
-	}
-	if n >= limit {
-		return ErrCapacity
-	}
-	return nil
 }

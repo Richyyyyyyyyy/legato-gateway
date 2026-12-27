@@ -8,8 +8,49 @@ import (
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
+
+func TestKeyAccessDoesNotDiscloseSharedFunds(t *testing.T) {
+	c := testdb.Config(t)
+	c.Wallets = []site.Wallet{{ID: "group-funds", Credits: 4444, Concurrency: 2}}
+	for n := range 2 {
+		c.Keys[n].Wallet = "group-funds"
+		c.Keys[n].Credits = 0
+	}
+	r := setupSite(t, c)
+	for _, env := range []string{ownerEnv, adminEnv} {
+		keys := r.call(t, env, "keys", "", 200)
+		if !strings.Contains(keys, `"one"`) || strings.Contains(keys, "balance") || strings.Contains(keys, "group-funds") || strings.Contains(keys, "4444") {
+			t.Fatal(keys)
+		}
+	}
+}
+
+func TestModelNamesFollowTheAudience(t *testing.T) {
+	c := testdb.Config(t)
+	c.Models = append(c.Models, c.Models[0])
+	c.Models[1].ID = "service"
+	c.Keys[2].Models = []string{"service"}
+	c.Models[0].PublicName = "visible"
+	r := setupSite(t, c)
+	i := journal.Intent{Key: r.Runtime.Keys["one"], Route: r.Runtime.Routes["/v1/chat/completions"], Idempotency: "first", Digest: "fixture"}
+	i.Input.Model = "visible"
+	i.Input.Limit = 4
+	record, err := r.Admit(t.Context(), i)
+	check(t, err)
+	for _, route := range []string{"keys", "requests", "requests/" + record.Request} {
+		owner := r.call(t, ownerEnv, route, "", 200)
+		operator := r.call(t, adminEnv, route, "", 200)
+		if !strings.Contains(owner, `"visible"`) || strings.Contains(owner, `"sample"`) || !strings.Contains(operator, `"sample"`) {
+			t.Fatalf("%s did not distinguish public and internal names", route)
+		}
+	}
+	scenario := fmt.Sprintf(`{"key":"one","model":"sample","limit":"4","tools":false,"stream":false,"policy":%s}`, once)
+	r.call(t, adminEnv, "preview", scenario, 200)
+	r.call(t, adminEnv, "preview", strings.Replace(scenario, "sample", "visible", 1), 403)
+}
 
 func TestScopedRequestViewsAndTotals(t *testing.T) {
 	r := setup(t)

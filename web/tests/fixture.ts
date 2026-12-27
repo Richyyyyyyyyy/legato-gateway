@@ -221,6 +221,12 @@ export async function site(page: Page, audience: Session['audience']) {
   ]
   const api = {
     resources: structuredClone(resources),
+    sharing: {
+      generation: session.generation,
+      models: [],
+      wallets: [],
+      capacity_pools: [],
+    } as Schema['Sharing'],
     trialGeneration: '',
     declineReason: 'dispatch_withheld',
     state,
@@ -297,6 +303,11 @@ export async function site(page: Page, audience: Session['audience']) {
     }
     if (!admin) throw new Error('Unexpected user endpoint ' + path)
     if (path === 'resources') return send(api.resources)
+    if (path === 'sharing') {
+      expect(req.method()).toBe('GET')
+      expect(url.search).toBe('')
+      return send(api.sharing)
+    }
     if (path === 'policies') return send({ items: policies })
     if (path === 'scopes') return send(state.current)
     if (path === 'publications') return send({ items: state.publications })

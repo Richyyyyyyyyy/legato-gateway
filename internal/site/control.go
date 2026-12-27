@@ -37,8 +37,8 @@ func (r *Runtime) ControlFacts(ctx context.Context, tx pgx.Tx, generation int64,
 	if !ok || limit < 1 || k.Mode == Delegated && affinity != "" {
 		return policy.Facts{}, ErrDenied
 	}
-	input := protocol.Input{Model: model, Limit: limit, Tools: tools, Streaming: stream}
-	m, _, err := r.Quote(k, Ingress{Name: r.Models[model].Protocol}, input)
+	// Administrative previews select the internal catalog ID explicitly.
+	m, _, err := r.quote(k, model, limit)
 	if err != nil {
 		return policy.Facts{}, err
 	}
@@ -46,5 +46,6 @@ func (r *Runtime) ControlFacts(ctx context.Context, tx pgx.Tx, generation int64,
 	if err != nil {
 		return policy.Facts{}, err
 	}
+	input := protocol.Input{Model: m.Name(), Limit: limit, Tools: tools, Streaming: stream}
 	return r.RunFacts(ctx, tx, k, m, input, affinity, blocked)
 }
