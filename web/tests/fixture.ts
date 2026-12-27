@@ -148,7 +148,7 @@ function row(i: number): RequestRow {
     created_at: at(2 + i * 4),
   }
 }
-function receipt(r: RequestRow): Receipt {
+function receipt(r: RequestRow, declineReason: string): Receipt {
   const unknown = r.state === 'unknown'
   const first: Receipt['attempts'][number] = {
     id: 'a-4512',
@@ -168,7 +168,7 @@ function receipt(r: RequestRow): Receipt {
       generation: '12',
       facts: { ...facts, delegated: true, affinity: undefined },
       decision: { ...decision, on_decline: undefined, stop: 'single_delegation' },
-      attempts: [{ ...first, reason: 'dispatch_withheld' }],
+      attempts: [{ ...first, reason: declineReason }],
       retail_max: '0',
       expires_at: at(-5),
     }
@@ -222,6 +222,7 @@ export async function site(page: Page, audience: Session['audience']) {
   const api = {
     resources: structuredClone(resources),
     trialGeneration: '',
+    declineReason: 'dispatch_withheld',
     state,
     policies,
     presets: [{ id: baseline.id }, { id: once.id }] as Pick<Schema['Policy'], 'id' | 'name'>[],
@@ -270,7 +271,7 @@ export async function site(page: Page, audience: Session['audience']) {
     if (path.startsWith('requests/')) {
       const item = requests.find((r) => r.request_id === path.slice(9))
       if (!item) return send({ error: { code: 'missing', message: 'missing' } }, 404)
-      return send(admin ? receipt(item) : item)
+      return send(admin ? receipt(item, api.declineReason) : item)
     }
     if (path === 'bindings') {
       const b = req.postDataJSON() as Bind

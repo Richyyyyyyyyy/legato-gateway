@@ -56,9 +56,13 @@ func (c *call) attempt() *journal.Ticket {
 		return nil
 	}
 	if c.delegated {
-		stopped, checkErr := c.store.Revoked(c.ctx, []string{c.ticket.Request})
-		if checkErr != nil || len(stopped) > 0 || c.ctx.Err() != nil {
+		allowed, checkErr := c.store.RecheckDispatch(c.ctx, c.ticket)
+		if checkErr != nil {
 			c.unknown("send_interrupted", 0, false)
+			return nil
+		}
+		if !allowed {
+			failure(c.w, http.StatusServiceUnavailable, "dispatch_withheld")
 			return nil
 		}
 	}

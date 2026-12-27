@@ -88,6 +88,22 @@ func dispatchExchange(t *testing.T, base, id, mode string, reply func(journal.Tr
 	return res.StatusCode, res.Header.Get(gateway.HeaderID)
 }
 
+func postDispatch(t *testing.T, r *rig, id string, grant journal.TrialGrant, want int) {
+	t.Helper()
+	body, err := json.Marshal(grant)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	q := command(id, "/dispatch", string(body))
+	q.RemoteAddr = "127.0.0.1:8000"
+	w := httptest.NewRecorder()
+	r.handler.ServeHTTP(w, q)
+	if w.Code != want {
+		t.Errorf("grant status %d, want %d", w.Code, want)
+	}
+}
+
 func TestDispatchFreshGrant(t *testing.T) {
 	r, base := dispatchRig(t)
 	for n, mode := range []string{"normal", "decline"} {
@@ -96,36 +112,63 @@ func TestDispatchFreshGrant(t *testing.T) {
 			if r.peer.Received.Load() != int64(n) {
 				t.Error("sent before approval")
 			}
-			post := func(grant journal.TrialGrant, want int) {
-				body, err := json.Marshal(grant)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				q := command(id, "/dispatch", string(body))
-				q.RemoteAddr = "127.0.0.1:8000"
-				w := httptest.NewRecorder()
-				r.handler.ServeHTTP(w, q)
-				if w.Code != want {
-					t.Errorf("grant status %d, want %d", w.Code, want)
-				}
-			}
+
 			wrong := g
 			wrong.Request = strings.Repeat("f", 32)
-			post(wrong, 409)
+			postDispatch(t, r, id, wrong, 409)
 			stale := g
 			stale.Generation++
-			post(stale, 409)
+			postDispatch(t, r, id, stale, 409)
 			stale = g
 			stale.Expires = time.Now().Add(-time.Second).UnixMilli()
-			post(stale, 409)
-			post(g, 204)
-			post(g, 409)
+			postDispatch(t, r, id, stale, 409)
+			postDispatch(t, r, id, g, 204)
+			postDispatch(t, r, id, g, 409)
 		})
 		want := []int{200, 429}[n]
 		if status != want || len(request) != 32 || r.peer.Received.Load() != int64(n+1) {
 			t.Fatal(status, request, r.peer.Received.Load())
 		}
+	}
+}
+
+// A fresh ingress approval cannot override a connector suspension that
+// was committed while the coordinator waited for the private 103 reply.
+func TestDispatchDriftWhileAwaitingGrant(t *testing.T) {
+	for _, source := range []string{"a", "sibling", "b"} {
+		t.Run(source, func(t *testing.T) {
+			r, base := strictTrial(t, func(cfg *site.Config) {
+				cfg.Keys[0].TrialSuccessor = false
+				cfg.Keys[0].RequireDispatchGrant = true
+				sibling := cfg.Targets[0]
+				sibling.ID = "sibling"
+				cfg.Targets = append(cfg.Targets, sibling)
+			})
+			ctx := t.Context()
+			id := strings.Repeat("d", 32)
+			status, request := dispatchExchange(t, base, id, "normal", func(g journal.TrialGrant) {
+				// The permit is durable but the peer has not been called.
+				if r.peer.Received.Load() != 0 {
+					t.Error("sent before grant")
+				}
+				_, err := r.store.DB.Finish.Exec(ctx, `INSERT INTO suspended_targets(generation,target,reason) VALUES(1,$1,'usage_missing')`, source)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				postDispatch(t, r, id, g, 204)
+			})
+			if source == "b" {
+				if status != 200 || r.peer.Received.Load() != 1 {
+					t.Fatal("independent connector blocked", status, r.peer.Received.Load())
+				}
+				return
+			}
+			if status != 503 || r.peer.Received.Load() != 0 {
+				t.Fatal("drift during approval", status, r.peer.Received.Load())
+			}
+			checkUnsentPermit(t, r, request, "connector_suspended")
+		})
 	}
 }
 
@@ -137,19 +180,23 @@ func TestDispatchNoGrantNoModel(t *testing.T) {
 	if status != 503 || request == "" || observed.Request != request || r.peer.Received.Load() != 0 {
 		t.Fatal(status, request, observed.Request)
 	}
-	raw, err := json.Marshal(observed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := command(id, "/dispatch", string(raw))
-	q.RemoteAddr = "127.0.0.1:8000"
-	r.run(t, q, 409)
-	v, err := r.store.Trace(t.Context(), request)
-	if err != nil || v.State != "declined" || len(v.Attempts) != 1 || v.Attempts[0].Reason != "dispatch_withheld" || v.Attempts[0].Sent == nil || v.Attempts[0].Cost == nil || *v.Attempts[0].Cost != 0 {
+	postDispatch(t, r, id, observed, 409)
+	checkUnsentPermit(t, r, request, "dispatch_withheld")
+}
+
+func checkUnsentPermit(t *testing.T, r *rig, request, reason string) {
+	t.Helper()
+	ctx := t.Context()
+	v, err := r.store.Trace(ctx, request)
+	if err != nil || v.State != "declined" || len(v.Attempts) != 1 {
 		t.Fatal(v, err)
 	}
+	a := v.Attempts[0]
+	if a.Reason != reason || a.Sent == nil || a.Status != nil || a.Cost == nil || *a.Cost != 0 {
+		t.Fatal(a)
+	}
 	var ok bool
-	if err = r.store.DB.Finish.QueryRow(t.Context(), "SELECT permits=1 AND pending=0 AND confirmed=0 AND NOT EXISTS(SELECT 1 FROM entries) FROM procurement").Scan(&ok); err != nil || !ok {
+	if err = r.store.DB.Finish.QueryRow(ctx, "SELECT permits=1 AND pending=0 AND confirmed=0 AND NOT EXISTS(SELECT 1 FROM entries) FROM procurement").Scan(&ok); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 }

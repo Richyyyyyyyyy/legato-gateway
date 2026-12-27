@@ -161,19 +161,24 @@ func (s Store) WithholdDispatch(ctx context.Context, c Challenge) error {
 	if !c.Dispatch() {
 		return ErrLost
 	}
-	t := c.ticket
+	return s.withhold(ctx, c.ticket, "dispatch_withheld")
+}
+
+// Only the live permit owner can attest that it has not called the
+// transport. Reconciliation cannot infer this from a missing response.
+func (s Store) withhold(ctx context.Context, t Ticket, reason string) error {
 	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
 		a, err := lock(ctx, tx, t, "sent")
 		if err != nil {
 			return err
 		}
-		if a.mode != site.Delegated || a.number != 1 || a.started {
+		if a.mode != site.Delegated || a.number != t.Version || a.started {
 			return ErrLost
 		}
 		if err = ledger.ConfirmCost(ctx, tx, t.Attempt, 0); err != nil {
 			return err
 		}
-		return terminate(ctx, tx, t, "declined", "dispatch_withheld", 0)
+		return terminate(ctx, tx, t, "declined", reason, 0)
 	})
 }
 

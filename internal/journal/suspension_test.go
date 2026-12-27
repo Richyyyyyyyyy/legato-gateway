@@ -129,3 +129,36 @@ func TestConnectorSuspensionCommitsWhilePermitWaits(t *testing.T) {
 	}
 	must(t, b.Cancel(ctx, next))
 }
+
+func TestRecheckDispatchRejectsStaleEvidence(t *testing.T) {
+	for _, op := range []string{"wrong-target", "canceled", "output-started", "replaced"} {
+		t.Run(op, func(t *testing.T) {
+			ctx := t.Context()
+			a, b := stores(t, testdb.Config(t))
+			i := intent(a, "bridge", "original")
+			ticket, err := a.Admit(ctx, i)
+			must(t, err)
+			must(t, a.Permit(ctx, ticket, "out"))
+			check := ticket
+			switch op {
+			case "wrong-target":
+				check.Target = "b"
+			case "canceled":
+				must(t, b.CancelDelegation(ctx, journal.Delegation{Key: i.Key, ID: i.Idempotency}))
+			case "output-started":
+				must(t, b.StartOutput(ctx, ticket))
+			case "replaced":
+				_, err = b.Runtime.Apply(ctx, b.DB, 1)
+				must(t, err)
+			}
+			if allowed, err := a.RecheckDispatch(ctx, check); allowed || err == nil {
+				t.Fatal("stale dispatch check succeeded", allowed, err)
+			}
+			var pending bool
+			must(t, b.DB.Finish.QueryRow(ctx, "SELECT permits=1 AND pending=16 AND confirmed=0 FROM procurement").Scan(&pending))
+			if !pending {
+				t.Fatal("unconfirmed send lost its commitment")
+			}
+		})
+	}
+}

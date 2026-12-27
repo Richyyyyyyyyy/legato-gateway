@@ -32,6 +32,7 @@ const reasons: Record<string, string> = {
   no_eligible_target: '没有符合条件的目标',
   verified_decline: '上游已确认执行前未受理',
   dispatch_withheld: '已取得网关许可，但未获得有效的入口授权，未向模型发送请求',
+  connector_suspended: '网关复核时连接已暂停，未向模型发送请求',
   ingress_revoked: '原入口已取消，本次尝试未发送',
   not_sent: '未取得发送许可',
   send_interrupted: '发送前复核中断，结果待核实',
