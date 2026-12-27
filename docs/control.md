@@ -39,6 +39,10 @@ Keep actual grants outside the checkout. Protect the file, environment, database
 - A `user` grant lists owned keys and their approved preset IDs. An empty list makes a key read-only. Changing a preset also requires `bind` and a standalone key. Only one user grant may claim each key. A delegated key accepts an empty list only and exposes metadata without request history, usage or binding rights.
 - Every operation checks the host, bearer, expiry, file contents and current approval. Replacing or removing the file invalidates access on that listener. Restart all control replicas with the reviewed file and freshly issued secrets after a change. A full `apply` changes the generation and requires new grants. A binding changes only the revision. The transaction rechecks authorization after writing the new revision and its audit receipt, before commit. Revocation after the final check does not undo a publication.
 
+To help a Key owner distinguish presets, a `user` grant may add `preset_names` next to `keys`. For example, use `"preset_names": {"once": "Choose by priority and send once"}` when `once` is selectable. A label must be 1–80 characters of visible text for a preset already listed on that grant. It grants no rights. Review the text against the approved rules before issuing the grant. Keep provider, procurement and internal account details out of labels.
+
+For a user, `GET /policies` returns only these selectable IDs and the optional per-grant `name`. Missing names fall back to IDs. The API never copies an administrator's policy names or rules to the user. Older access files remain valid. Deploy the updated control process before adding this field to a grant file.
+
 Host the two client distributions on distinct HTTPS hostnames. Plain HTTP is reserved for loopback trials. Preserve Host, Authorization and Origin at the proxy. Every POST requires a matching Origin. A GET may omit it. No cross-origin access is granted. Disable caching, header and body logging, and automatic retries at the proxy.
 
 ## Inspect, publish and undo

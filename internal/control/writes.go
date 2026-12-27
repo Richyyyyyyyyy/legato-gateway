@@ -98,6 +98,10 @@ func (a audit) record(ctx context.Context, tx pgx.Tx, revision int64, result any
 	return reply, err
 }
 
+func validPolicyName(name string) bool {
+	return validReason(name) && utf8.RuneCountInString(name) <= 80
+}
+
 func validReason(reason string) bool {
 	return strings.TrimSpace(reason) != "" && utf8.RuneCountInString(reason) <= 240 && strings.IndexFunc(reason, unicode.IsControl) < 0
 }

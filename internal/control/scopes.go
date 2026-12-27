@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"math"
 	"net/url"
-	"unicode/utf8"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
@@ -115,7 +114,7 @@ func (h *handler) approve(ctx context.Context, g *grant, raw []byte) ([]byte, er
 		return nil, forbidden
 	}
 	var p approval
-	if contract.Decode(raw, &p) != nil || !contract.ID(p.ID) || !validReason(p.Name) || utf8.RuneCountInString(p.Name) > 80 {
+	if contract.Decode(raw, &p) != nil || !contract.ID(p.ID) || !validPolicyName(p.Name) {
 		return nil, invalid
 	}
 	expect, ok := number(p.Revision)

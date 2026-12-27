@@ -75,6 +75,47 @@ func TestGrantIsolation(t *testing.T) {
 	}
 }
 
+func TestPublicPresetNamesStayInsideTheirGrant(t *testing.T) {
+	rt := testdb.Compile(t, testdb.Config(t))
+	for _, bad := range []map[string]string{
+		{"economy": "Another preset"}, {"once": " "}, {"once": "bad\nname"}, {"once": strings.Repeat("字", 81)},
+	} {
+		a := accessFile()
+		a.Grants[1].PresetNames = bad
+		if a.validate(rt, testdb.Secret) == nil {
+			t.Fatal("accepted invalid preset name")
+		}
+	}
+	a := accessFile()
+	a.Grants[0].PresetNames = map[string]string{"once": "Private"}
+	if a.validate(rt, testdb.Secret) == nil {
+		t.Fatal("accepted operator names in owner channel")
+	}
+
+	r := setup(t)
+	before := r.call(t, ownerEnv, "policies", "", 200)
+	if strings.Contains(before, `"name"`) {
+		t.Fatal("unnamed grant gained a label")
+	}
+	a = accessFile()
+	a.Grants[1].PresetNames = map[string]string{"once": "Only one attempt"}
+	raw, err := json.Marshal(a)
+	check(t, err)
+	check(t, os.WriteFile(r.path, raw, 0600))
+	r.call(t, ownerEnv, "policies", "", 401)
+	r.Handler, err = New(t.Context(), r.DB, r.Runtime, r.path, testdb.Secret)
+	check(t, err)
+	var result page[map[string]string]
+	check(t, json.Unmarshal([]byte(r.call(t, ownerEnv, "policies", "", 200)), &result))
+	if len(result.Items) != 2 || result.Items[0]["id"] != "once" || result.Items[0]["name"] != "Only one attempt" ||
+		len(result.Items[0]) != 2 || result.Items[1]["id"] != "session" || len(result.Items[1]) != 1 {
+		t.Fatal(result)
+	}
+	if strings.Contains(r.call(t, adminEnv, "policies", "", 200), "Only one attempt") {
+		t.Fatal("owner label changed the operator catalog")
+	}
+}
+
 func TestLosslessQuantities(t *testing.T) {
 	b, err := json.Marshal(map[string]any{"revision": int64(9007199254740993), "priority": 1}, quantities, json.Deterministic(true))
 	check(t, err)

@@ -148,15 +148,13 @@ func (h *handler) policies(ctx context.Context, tx pgx.Tx, g *grant) (any, error
 		}
 		return out, nil
 	}
-	ids := map[string]bool{}
-	for _, presets := range g.Keys {
-		for _, id := range presets {
-			ids[id] = true
-		}
-	}
 	var out page[map[string]string]
-	for _, id := range slices.Sorted(maps.Keys(ids)) {
-		out.Items = append(out.Items, map[string]string{"id": id})
+	for _, id := range slices.Sorted(maps.Keys(g.presets())) {
+		item := map[string]string{"id": id}
+		if name := g.PresetNames[id]; name != "" {
+			item["name"] = name
+		}
+		out.Items = append(out.Items, item)
 	}
 	return out, nil
 }

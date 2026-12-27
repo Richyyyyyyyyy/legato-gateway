@@ -211,6 +211,7 @@ export async function site(page: Page, audience: Session['audience']) {
     trialGeneration: '',
     state,
     policies,
+    presets: [{ id: baseline.id }, { id: once.id }] as Pick<Schema['Policy'], 'id' | 'name'>[],
     previews: [] as (Schema['Replay'] | Schema['Scenario'])[],
     keys,
     session,
@@ -239,6 +240,7 @@ export async function site(page: Page, audience: Session['audience']) {
     }
     if (path === 'session') return send(session)
     if (path === 'keys') return send({ items: keys })
+    if (!admin && path === 'policies') return send({ items: api.presets })
     if (path === 'summary') return send(summary)
     if (path === 'requests') {
       const filtered = requests.filter((r) =>

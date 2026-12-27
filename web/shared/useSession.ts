@@ -5,6 +5,7 @@ import type { Session, Key, Summary, RequestRow, Page } from './sdk/types'
 export interface Snapshot {
   session: Session
   keys: Key[]
+  presetNames: ReadonlyMap<string, string>
   summary: Summary
   requests: Page<RequestRow>
   updated: Date
@@ -39,9 +40,18 @@ export function useSession(audience: Session['audience']) {
     try {
       const session = await api.session()
       if (session.audience !== audience) throw new ApiError(403)
-      const [keys, summary, requests] = await Promise.all([api.keys(), api.summary(), api.requests()])
+      const [keys, summary, requests, presets] = await Promise.all([
+        api.keys(),
+        api.summary(),
+        api.requests(),
+        audience === 'user' ? api.presets() : undefined,
+      ])
       if (version !== generation) return
-      data.value = { session, keys: keys.items, summary, requests, updated: new Date() }
+      const presetNames = new Map<string, string>()
+      for (const item of presets?.items ?? []) {
+        if (item.name) presetNames.set(item.id, item.name)
+      }
+      data.value = { session, keys: keys.items, presetNames, summary, requests, updated: new Date() }
     } catch (err) {
       if (version !== generation) return
       if (!data.value || (err instanceof ApiError && err.status === 403)) signOut(explain(err))

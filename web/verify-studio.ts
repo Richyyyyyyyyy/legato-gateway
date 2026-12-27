@@ -45,7 +45,9 @@ async function exercise(browser: Browser, config: Awaited<ReturnType<typeof bann
   const owner = await login(browser, 'user', config)
   stage = 'one Key'
   await click(owner, '我的 Key')
-  await click(owner, 'once')
+  await owner.getByRole('button', { name: /只尝试一次.*once/ }).click()
+  await expect(owner.getByRole('dialog')).toContainText('优先沿用会话')
+  await expect(owner.getByRole('dialog')).toContainText('恢复继承')
   await owner.getByLabel('变更原因').fill('单次合成请求')
   await click(owner, '确认切换预设')
   await expect(owner.getByRole('status')).toContainText('v2')

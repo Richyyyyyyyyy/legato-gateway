@@ -35,7 +35,7 @@ Open both printed URLs manually. Paste only the **Admin token** into `admin.loca
 
 1. In the administrator's **请求诊断**, inspect both requests for Key `one`. One succeeded on `b` after `a` explicitly declined before execution. The other stopped on `a` with an unknown outcome. The successful write uses an in-memory recorder. The second hold expires after 60 seconds. Refresh to see settlement.
 2. In **策略与范围**, open **查看与试跑** on **优先沿用会话，工具仅一次** (`session`). Compare ordinary text and tool requests with model `sample` and output limit `4`. A preview makes no upstream call. Editing and approving a new policy leaves bindings unchanged until publication.
-3. In the user tab, open **我的 Key**. Select `once` for `one` and confirm. This creates a Key override. Only `one` is visible here and only `session` and `once` are selectable.
+3. In the user tab, open **我的 Key**. Select `once` for `one` and confirm. This preset uses priority and permits one attempt. The original `session` prefers affinity and can switch once for plain text after a verified refusal. The owner sees only `one`. Switching back to the original preset still leaves a Key override. An administrator must clear it to restore inheritance.
 4. Click the administrator console's **刷新** button. Under **策略与范围**, choose **应用策略** on **采购上限较低，仅一次** (`economy`). Open **高级范围（实验）**, choose **按分组**, select **Lab pair** and click **查看影响**. Verify that `two` changes and `one` keeps its override. Confirm with a synthetic reason.
 5. In **发布记录**, review the impact of rolling back that group change and confirm. A new revision restores the previous group setting. The Key override and original request evidence remain intact. Studio exposes no inference endpoint.
 
