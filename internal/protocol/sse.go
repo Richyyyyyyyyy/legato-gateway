@@ -103,6 +103,7 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
+	order textOrderState
 	phase blockState
 	Exchange
 	spec       StreamSpec
@@ -177,10 +178,8 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if i := s.spec.Interruptions; i != nil {
-		if stop := i.match(stringValue(o[s.spec.EventField])); stop != nil {
-			return false, s.interrupt(f.name, o, stop)
-		}
+	if err := s.checkLifecycle(f.name, o); err != nil {
+		return false, err
 	}
 	if !s.Protocol.accepts(o) || !s.validMeterFields(o) || !s.spec.exactEvent(o) {
 		return false, ErrInvalid

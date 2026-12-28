@@ -68,6 +68,7 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
+	Order         *TextOrder     `json:"order,omitempty"`
 	Interruptions *Interruptions `json:"interruptions,omitempty"`
 	Phases        *PhaseSpec     `json:"phases,omitempty"`
 	Blocks        *BlockSpec     `json:"blocks,omitempty"`
@@ -230,6 +231,9 @@ func (p Protocol) validateStream() error {
 	if p.Stream != nil {
 		if err := p.Stream.validate(); err != nil {
 			return err
+		}
+		if ord := p.Stream.Order; ord != nil && !ord.valid(p) {
+			return errors.New("order requires a single named text lifecycle with distinct event fields")
 		}
 		if i := p.Stream.Interruptions; i != nil {
 			if err := i.validate(p); err != nil {

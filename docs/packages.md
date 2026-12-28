@@ -194,6 +194,26 @@ The event object must contain exactly the event discriminator, an integer sequen
 
 A recognized interruption closes the attempt without forwarding the event, its text or diagnostics. The request stays `unknown`. No success signal or second attempt is authorized. Before the first write the caller receives a generic HTTP 502. After an earlier write the gateway retains the visible prefix and can send its generic interruption signal. See [settlement and suspension](operations.md#connector-suspension) and the [synthetic acceptance tests](../internal/gateway/interruptions_test.go). An unrecognized status, conflicting terminal, malformed count or unapproved field still triggers protocol drift.
 
+### Ordered single-text streams
+
+The opt-in [Responses 1.7.0 protocol](../examples/packages/ordered/responses.json) and [connector](../examples/packages/ordered/local-responses.json) extend the [interruption profile](#recognized-unsuccessful-events) with `stream.order`. They support a single text item and a single content part. The [synthetic event sequence](../internal/gateway/testdata/ordered.sse) shows the required wire fields. Existing packages retain their previous behavior.
+
+With this declaration, the eight names in `stream.events` have these positions in order. The ninth event uses the separate `terminal` name.
+
+| Position | Required behavior |
+| --- | --- |
+| 1 and optional 2 | Open a response, then optionally report progress once. Both envelopes carry the same response ID, object label, native model, active status and empty output. Usage must be absent or null. |
+| 3 and 4 | Open the one item and its empty text part. Pin the item ID separately from the response ID. Require the declared item and part tags and speaker. |
+| 5 | Append one or more nonempty string fragments. The aggregate limit is 64 KiB of decoded UTF-8 text. |
+| 6, 7 and 8 | Finish text, part and item. Each must repeat the exact accumulated text. The final item contains exactly one part. |
+| Terminal | Require the original response identity, successful status, item and complete text. The usual usage, commit and delivery checks still apply. |
+
+Number every JSON event consecutively, beginning at zero or one. An item position and a part position must each be the integer zero wherever they occur. Content and text events carry the bound item ID. The declared `part_list` must be an empty array on a part. The declared `text_list` must be an empty array on each text event and may also occur as an empty array on a part. Additional event or output fields, multiple items, annotations, tools, hidden reasoning and resuming a previous stream are outside this profile. A recognized interruption can also be the first frame. Require the same consecutive numbering and response identity on interruptions, with either empty output or the corresponding previously opened item and exact text.
+
+An inconsistent frame stops the stream before that frame is forwarded. Earlier progress can remain visible. Identical consecutive text with distinct event numbers can be legitimate. An inconsistent closing copy can therefore be detected only when it arrives. The [admission tests](../internal/gateway/order_test.go) cover both cases. No structural failure confirms a supplier invoice, authorizes a new attempt or captures a customer charge.
+
+Upgrade all readers first. To test in isolation, use a copy of the [discovery site](../examples/discovery.json) with its Responses pin replaced by `{"file":"packages/ordered/local-responses.legato","sha256":"f0094bfa2b96b0442a1ace095af824cd855afa6b6e7c58aa61715f17c0102c58"}`. Review and explicitly approve the changed site. Keep the earlier approved archive for rollback under a new revision.
+
 ### Conflicting completion evidence
 
 The following example protocols check for explicit errors on JSON responses and on every JSON stream frame. `absent: true` allows either an omitted field or JSON null. A non-null value rejects the object even when the finish signal and usage counts look valid.

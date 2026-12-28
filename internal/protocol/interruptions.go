@@ -114,7 +114,7 @@ func (s *streamState) interrupt(name string, o object, stop *StopEvent) error {
 		return ErrInvalid
 	}
 	body, err := o.unwrap(s.spec.Envelope)
-	if err != nil || !i.validBody(body, r, u.Path) || stringValue(body[r.Model]) != s.Native || stringValue(body[r.Finish]) != stop.Status {
+	if err != nil || !i.validBody(body, r, u.Path) || !s.validStopOutput(body[r.Result], stop.Status) || stringValue(body[r.Model]) != s.Native || stringValue(body[r.Finish]) != stop.Status {
 		return ErrInvalid
 	}
 	reason := i.classify(body, stop)
@@ -149,12 +149,19 @@ func (i *Interruptions) validBody(o object, r ResponseSpec, usage string) bool {
 	if (o[i.ID] != nil || o[i.Object] != nil) && (!contract.ID(stringValue(o[i.ID])) || stringValue(o[i.Object]) != i.ObjectValue) {
 		return false
 	}
-	out := o[r.Result]
+	return true
+}
+
+func (s *streamState) validStopOutput(out jsontext.Value, status string) bool {
+	i := s.spec.Interruptions
 	if out.Kind() != '[' {
 		return false
 	}
 	if len(bytes.TrimSpace(out[1:len(out)-1])) == 0 {
 		return true
+	}
+	if s.spec.Order != nil {
+		return s.orderedOutput(out, status)
 	}
 	shape := PublicSummary{Kind: i.Kind, Text: i.Text, Answer: i.Answer}
 	return shape.validItems(out, false)
