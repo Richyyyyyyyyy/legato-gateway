@@ -3,6 +3,7 @@ package journal
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
@@ -146,7 +147,62 @@ func drainBatch(ctx context.Context, reconcile func(context.Context) (bool, erro
 	return 0, nil
 }
 
+const (
+	slowReceipt = 75 * time.Millisecond
+	quietRetry  = 250 * time.Millisecond
+)
+
+// Keep two of the four completion connections available for delivery.
+// The poller owns durable recovery and pruning. At most one extra worker
+// can drain receipts when a single close is slow. Idle time costs no extra queries.
 func (s Store) Run(ctx context.Context, wake <-chan struct{}, report func(error)) {
+	var mu sync.Mutex
+	notify := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		report(err)
+	}
+	slow := time.NewTicker(slowReceipt)
+	slow.Stop()
+	var workers sync.WaitGroup
+	workers.Go(func() { s.assist(ctx, slow.C, notify) })
+	s.poll(ctx, wake, slow, notify)
+	workers.Wait()
+}
+
+// The poller arms this ticker only while it is processing one receipt.
+// If that receipt stalls, a second worker can pick up unrelated work,
+// even after a restart with no new delivery notification.
+func (s Store) assist(ctx context.Context, slow <-chan time.Time, report func(error)) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-slow:
+		}
+		delay, err := drainBatch(ctx, s.Reconcile)
+		if err != nil {
+			report(err)
+		} else if delay > 0 {
+			// An empty queue during a long lock wait should stay cheap.
+			delay = quietRetry
+		}
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+		}
+	}
+}
+
+func (s Store) poll(ctx context.Context, wake <-chan struct{}, slow *time.Ticker, report func(error)) {
+	reconcile := func(ctx context.Context) (bool, error) {
+		slow.Reset(slowReceipt)
+		defer slow.Stop()
+		return s.Reconcile(ctx)
+	}
 	poll := time.NewTimer(0)
 	defer poll.Stop()
 	prune := time.NewTicker(5 * time.Minute)
@@ -156,7 +212,11 @@ func (s Store) Run(ctx context.Context, wake <-chan struct{}, report func(error)
 		case <-ctx.Done():
 			return
 		case <-poll.C:
-		case <-wake:
+		case _, ok := <-wake:
+			if !ok {
+				wake = nil
+				continue
+			}
 		case <-prune.C:
 			_, err := s.DB.Finish.Exec(ctx, `DELETE FROM sessions WHERE hash IN
     (SELECT hash FROM sessions WHERE expires_at<now()-interval '1 hour' LIMIT 1024 FOR UPDATE SKIP LOCKED)`)
@@ -165,7 +225,7 @@ func (s Store) Run(ctx context.Context, wake <-chan struct{}, report func(error)
 			}
 			continue
 		}
-		delay, err := drainBatch(ctx, s.Reconcile)
+		delay, err := drainBatch(ctx, reconcile)
 		if err != nil {
 			report(err)
 		}
