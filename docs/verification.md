@@ -4,6 +4,14 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Single-call records and recovery
+
+The [record tests](../internal/gateway/records_test.go) use a synthetic peer. The connector must report exactly one call, independently of the number of rows. An interrupted client write can leave procurement evidenced without a customer charge. Missing metering cannot authorize a charge or an automatic second attempt.
+
+The [mixed account test](../internal/gateway/account_calls_test.go) starts with the original four account functions. Publishing a call model requires the extension. A token receipt keeps its earlier quote after publication. A managed call reserves 37 account atoms and records three independent procurement units. Removing the model and its settlement function leaves the open request pending. Restoring the function lets the original request settle without another send. A separate case exercises release when usage evidence is missing.
+
+This test changes the catalog within one binary. Follow the [migration instructions](operations.md#upgrade-an-existing-site) before starting it against an existing database.
+
 ## Account authority upgrade
 
 A local rehearsal used the published v0.4.0 Windows amd64 toolkit and a v0.5.0 candidate built with the release flags. A single PostgreSQL 17 instance held two disposable databases. Each writer stopped before another version started. All requests, accounts and peer responses were synthetic.

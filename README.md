@@ -6,6 +6,8 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
+**v0.6.0 adds [single-call records](docs/packages.md#single-call-records).** A bounded JSON query can return a list of records. Charge once only when the connector confirms a single call and the response is delivered. A site can use a test wallet or install the [account extension](docs/account-v1.md#single-call-extension). Upgrade the schema and strict receipt readers before enabling this profile.
+
 **v0.5.1 can reuse a pinned direct HTTP/1 connection across requests with independent write deadlines.** A sender retains at most one idle connection. Every request needs a new permit. The gateway continues to reject late writes and never resends after an uncertain outcome. Check [connection eligibility](docs/operations.md#egress-and-cost) and the [verification record](docs/verification.md#direct-connection-write-windows).
 
 **v0.5.0 added a [local account contract](docs/account-v1.md) for isolated integration.** A fresh site can authorize customers, reserve an approved amount and settle a delivered request with its own account implementation in the same PostgreSQL database. The included [test wallets](docs/operations.md#shared-test-wallets) remain the default. Live customer traffic, payments and migration require separate acceptance.
@@ -14,7 +16,7 @@ Legato is a small, self-hosted Go service with PostgreSQL. The included packages
 
 **Shared connectors.** A response contract violation [suspends all targets using the same connector](docs/operations.md#connector-suspension). Existing suspension records also take effect across those targets after upgrade. Check the affected routes before resuming service.
 
-**Upgrading an existing site?** Verify a restorable backup, drain requests and stop all old writers. Migrations 014 and 015 record route ownership and fix the account authority. Migration 016 separates call quotes from token quotes. Older releases did not preserve path history. Inventory the old routes and explicitly reapprove the current site before adding aliases. A full approval resets manual bindings and reopens suspended targets. Follow the [upgrade guide](docs/operations.md#upgrade-an-existing-site) and review the [rehearsal](docs/verification.md#account-authority-upgrade).
+**Upgrading an existing site?** Verify a restorable backup, drain requests and stop all old writers. Migrations 014 and 015 record route ownership and fix the account authority. Migration 016 separates call quotes from token quotes. Releases before v0.5.0 did not preserve path history. Inventory the old routes and explicitly reapprove the current site before adding aliases. A full approval resets manual bindings and reopens suspended targets. Follow the [upgrade guide](docs/operations.md#upgrade-an-existing-site) and review the [rehearsal](docs/verification.md#account-authority-upgrade).
 
 **Upgrading a protocol that declares `request.tools`?** Read the [tool output contract](docs/packages.md#tool-output-authorization) first. Repack the protocol and every sharing connector together, including text-only targets with `tools: false`. The previous Chat 1.0.1 archives lack the required output declaration.
 
