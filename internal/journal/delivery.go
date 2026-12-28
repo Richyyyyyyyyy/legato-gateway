@@ -20,11 +20,15 @@ func (s Store) StartOutput(ctx context.Context, t Ticket) error {
 	return err
 }
 
+// WithinQuote checks the dimensions fixed at admission. It does not prove
+// successful execution, delivery or liability for a charge.
+func (t Ticket) WithinQuote(u meter.Units) bool {
+	return (t.Model.Retail.Call != nil) == u.SingleCall() && u.Input+u.Cached+u.CacheWrite <= t.Model.MaxInput && u.Output <= t.Limit
+}
+
 func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *meter.Evidence) (*int64, error) {
-	if e.State == meter.Verified {
-		if (t.Model.Retail.Call != nil) != e.Units.SingleCall() || e.Units.Input+e.Units.Cached+e.Units.CacheWrite > t.Model.MaxInput || e.Units.Output > t.Limit {
-			e.State = meter.Conflict
-		}
+	if e.State == meter.Verified && !t.WithinQuote(e.Units) {
+		e.State = meter.Conflict
 	}
 	if e.State != meter.Verified {
 		return nil, s.Runtime.Suspend(ctx, tx, a.generation, t.Target, "usage_"+e.State)

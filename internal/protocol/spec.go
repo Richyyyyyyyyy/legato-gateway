@@ -68,11 +68,12 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
-	Phases *PhaseSpec `json:"phases,omitempty"`
-	Blocks *BlockSpec `json:"blocks,omitempty"`
-	Marker string     `json:"marker,omitempty"`
-	Chunk  string     `json:"chunk,omitempty"`
-	Tools  *ToolSpec  `json:"tools,omitempty"`
+	Interruptions *Interruptions `json:"interruptions,omitempty"`
+	Phases        *PhaseSpec     `json:"phases,omitempty"`
+	Blocks        *BlockSpec     `json:"blocks,omitempty"`
+	Marker        string         `json:"marker,omitempty"`
+	Chunk         string         `json:"chunk,omitempty"`
+	Tools         *ToolSpec      `json:"tools,omitempty"`
 
 	EventField string   `json:"event_field,omitempty"`
 	Events     []string `json:"events,omitempty"`
@@ -207,16 +208,8 @@ func (p Protocol) Validate() error {
 		len(r.Success) < 1 || len(r.Success) > 8 || !unique(r.Success, contract.ID) {
 		return errors.New("invalid response model, result or completion condition")
 	}
-	if (p.Stream != nil) != (p.Request.Stream != "") {
-		return errors.New("streaming requires an input flag and an event contract")
-	}
-	if p.Stream != nil {
-		if err := p.Stream.validate(); err != nil {
-			return err
-		}
-		if err := p.validatePhases(); err != nil {
-			return err
-		}
+	if err := p.validateStream(); err != nil {
+		return err
 	}
 	if err := p.Usage.validateIngress(); err != nil {
 		return err
@@ -228,6 +221,26 @@ func (p Protocol) Validate() error {
 		return err
 	}
 	return p.validateSummary()
+}
+
+func (p Protocol) validateStream() error {
+	if (p.Stream != nil) != (p.Request.Stream != "") {
+		return errors.New("streaming requires an input flag and an event contract")
+	}
+	if p.Stream != nil {
+		if err := p.Stream.validate(); err != nil {
+			return err
+		}
+		if i := p.Stream.Interruptions; i != nil {
+			if err := i.validate(p); err != nil {
+				return err
+			}
+		}
+		if err := p.validatePhases(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r RequestSpec) validate() error {
@@ -384,6 +397,13 @@ func (c Connector) Validate(p Protocol) error {
 	}
 	if c.Decline != nil && !c.Decline.valid() {
 		return errors.New("a decline requires an error status and exact rejection code")
+	}
+	return c.validateMetering(p)
+}
+
+func (c Connector) validateMetering(p Protocol) error {
+	if p.Stream != nil && p.Stream.Interruptions != nil && (c.Envelope != "" || c.Usage != nil) {
+		return errors.New("interruptions require direct framing and exact protocol usage")
 	}
 	if p.Usage.Unit == "call" {
 		if c.Envelope != "" || c.Decline != nil || c.MeterTest == nil || c.Usage != nil {

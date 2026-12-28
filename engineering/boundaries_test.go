@@ -145,6 +145,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"chat", "alpha"}, {"chat", "beta"}, {"chat", "local-chat"}, {"responses", "local-responses"},
 		{"discovery/chat", "discovery/local-chat"}, {"discovery/responses", "discovery/local-responses"},
+		{"interruptions/responses", "interruptions/local-responses"},
 		{"summary/responses", "summary/local-responses"}, {"options/responses", "options/local-responses"},
 		{"records", "local-records"}, {"messages", "local-messages"}, {"history/responses", "history/local-responses"},
 		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},

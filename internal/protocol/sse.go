@@ -177,6 +177,11 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if i := s.spec.Interruptions; i != nil {
+		if stop := i.match(stringValue(o[s.spec.EventField])); stop != nil {
+			return false, s.interrupt(f.name, o, stop)
+		}
+	}
 	if !s.Protocol.accepts(o) || !s.validMeterFields(o) || !s.spec.exactEvent(o) {
 		return false, ErrInvalid
 	}
@@ -255,9 +260,29 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	return nil
 }
 
+func (s *streamState) terminalStatus(body object) bool {
+	status := stringValue(body.get(s.Protocol.Response.Finish))
+	i := s.spec.Interruptions
+	return slices.Contains(s.Protocol.Response.Success, status) || i != nil &&
+		(status == i.Failure.Status || status == i.Cancel.Status || status == i.Partial.Status)
+}
+
+// In a named interruption profile the outcome belongs exclusively to the
+// response object. A second status at event level is ambiguous, even null.
+func (s *streamState) validEventName(o object, name, kind string) bool {
+	if kind == "" || name != "" && name != kind {
+		return false
+	}
+	if s.spec.Interruptions == nil {
+		return true
+	}
+	value, exact := o.exactField(s.Protocol.Response.Finish)
+	return exact && value == nil
+}
+
 func (s *streamState) event(f *frame, o object) (bool, error) {
 	kind := stringValue(o[s.spec.EventField])
-	if kind == "" || f.name != "" && f.name != kind {
+	if !s.validEventName(o, f.name, kind) {
 		return false, ErrInvalid
 	}
 	terminal := kind == s.spec.Terminal
@@ -276,7 +301,7 @@ func (s *streamState) event(f *frame, o object) (bool, error) {
 			if !s.complete(nested) {
 				return false, ErrIncomplete
 			}
-		} else if !s.model(nested, false) || slices.Contains(s.Protocol.Response.Success, stringValue(nested.get(s.Protocol.Response.Finish))) {
+		} else if !s.model(nested, false) || s.terminalStatus(nested) {
 			return false, ErrInvalid
 		}
 		if err = o.set(s.spec.Envelope, nested); err != nil {

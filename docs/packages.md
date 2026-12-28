@@ -178,6 +178,22 @@ Choose exactly one streaming contract, or omit streaming.
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
+### Recognized unsuccessful events
+
+The optional [Responses 1.6.0 protocol](../examples/packages/interruptions/responses.json) and [connector](../examples/packages/interruptions/local-responses.json) extend the 1.4.1 options profile with `stream.interruptions`. The example covers a limited subset of named text events. With this profile, the finish field belongs only to the nested response. A second occurrence at the event root, including null or a case variant, is invalid. This restriction does not affect non-streaming responses. It does not include the separate summary profile. No existing site opts in by default. Upgrade all binaries that read the archive before trying it. In a copy of the [discovery site](../examples/discovery.json), replace the Responses archive entry with `{"file":"packages/interruptions/local-responses.legato","sha256":"e119adf40465bd4586c5c1d6102f5e2cce65e8ae0053cfaa52a67788b7a3db2c"}`. Review the peer and approve the complete changed site as a new revision.
+
+| Branch | Matching event and status in the sample | Required evidence | Attempt reason |
+| --- | --- | --- | --- |
+| Failure | `response.failed` and `failed` | A problem object with only an ID-shaped code and nonblank message of at most 4,096 UTF-8 bytes | `peer_failed` |
+| Cancellation | `response.cancelled` and `cancelled` | Neither a problem nor partial details | `peer_cancelled` |
+| Partial output | `response.incomplete` and `incomplete` | A details object with only the declared reason. This sample accepts `max_output_tokens` | `peer_partial` |
+
+Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. Only direct named text streams with cumulative nested usage are eligible. Marker streams, phases, new tool calls, public summaries, connector wrappers and usage overrides are outside this contract.
+
+The event object must contain exactly the event discriminator, an integer sequence from 0 through 300,000,000 and the envelope. An SSE event name, when supplied, must match the discriminator. The envelope must contain the matching native model, status and an output array. An optional ID and the exact object label must occur together. Only the declared diagnostics and usage can accompany these fields. The output may be empty or contain up to 32 text items with at most 256 nonblank parts in total. Each item and part must have exactly its two declared fields. Any present non-null usage must agree with the cumulative counts, approved dimensions and request bounds. These checks validate one event and do not reconstruct sequence continuity or missing text.
+
+A recognized interruption closes the attempt without forwarding the event, its text or diagnostics. The request stays `unknown`. No success signal or second attempt is authorized. Before the first write the caller receives a generic HTTP 502. After an earlier write the gateway retains the visible prefix and can send its generic interruption signal. See [settlement and suspension](operations.md#connector-suspension) and the [synthetic acceptance tests](../internal/gateway/interruptions_test.go). An unrecognized status, conflicting terminal, malformed count or unapproved field still triggers protocol drift.
+
 ### Conflicting completion evidence
 
 The following example protocols check for explicit errors on JSON responses and on every JSON stream frame. `absent: true` allows either an omitted field or JSON null. A non-null value rejects the object even when the finish signal and usage counts look valid.
