@@ -105,6 +105,7 @@ type UsageSpec struct {
 }
 
 type Connector struct {
+	CallHistory   bool              `json:"call_history,omitzero"`
 	AttemptHeader string            `json:"attempt_header,omitempty"`
 	Headers       map[string]string `json:"headers,omitempty"`
 	SessionHeader string            `json:"session_header,omitempty"`
@@ -345,14 +346,24 @@ func (c Connector) Validate(p Protocol) error {
 	if c.Envelope != "" && !fieldPattern.MatchString(c.Envelope) {
 		return errors.New("invalid connector envelope")
 	}
+	if err := c.checkCapabilities(p); err != nil {
+		return err
+	}
+	if c.Decline != nil && !c.Decline.valid() {
+		return errors.New("a decline requires an error status and exact rejection code")
+	}
+	return c.checkMeter(p.Usage)
+}
+
+func (c Connector) checkCapabilities(p Protocol) error {
+	if c.CallHistory && !p.Request.HasCallHistory() {
+		return errors.New("call history requires an input contract")
+	}
 	if c.Streaming && p.Stream == nil || c.Tools && p.Request.Tools == "" {
 		return errors.New("unsupported connector capability")
 	}
 	if c.Streaming && c.Tools && p.Stream.Tools == nil {
 		return errors.New("missing stream tool fragment contract")
 	}
-	if c.Decline != nil && !c.Decline.valid() {
-		return errors.New("a decline requires an error status and exact rejection code")
-	}
-	return c.checkMeter(p.Usage)
+	return nil
 }

@@ -21,6 +21,14 @@ The [Messages exercise](../internal/gateway/cache_write_test.go) ran against a s
 
 Two replays caused no additional sends. The control summary counted six writes. In a separate run, one extra write exceeded the combined input limit. Neither invoice settled automatically and the next request found no eligible target. The [protocol tests](../internal/protocol/cache_write_test.go) cover cumulative and incremental duplicates, conflicting totals, unknown dimensions and incomplete streams. The [browser fixture](../web/tests/console.spec.ts) checks sparse hourly counts and receipt rendering using synthetic control responses. These checks do not establish compatibility with a live provider, cache lifetime pricing or paid billing.
 
+## Completed function history
+
+A [loopback gateway test](../internal/gateway/history_test.go) used PostgreSQL, two connectors sharing the same protocol and synthetic client-supplied history. The preferred connector lacked history permission. The authorized peer received one JSON and one streaming request in the original item order. Both followed the single-attempt tool rule. Each receipt showed two ordinary inputs, one cached read and one output. Both retail and procurement recorded three test units per request. Replaying the same request returned its original ID. Changing a historical result under the same idempotency key conflicted without another send.
+
+A [control API test](../internal/gateway/history_preview_test.go) compared synthetic previews, live HTTP admissions and recorded replays for completed history, plain text and an existing live-definition protocol. Candidate exclusions, quoted costs, rules and selected targets agreed in all three scenarios.
+
+Undeclared names, file results, live tool definitions and tool selection failed before dispatch. Unapproved function items in a JSON result or an SSE progress event failed before release. [Parser tests](../internal/protocol/history_test.go) cover parallel groups, ID reuse, byte and count limits, alternate field names and repeated outbound mapping. No actual function, model or external service was contacted. This evidence excludes generating new calls or assembling function events from a named stream.
+
 ## Multi-turn text inputs
 
 A [gateway test](../internal/gateway/names_test.go) with disposable PostgreSQL and a loopback HTTP peer exercised the optional [text part declarations](packages.md#request). The original profiles rejected both new arrays. After a site update, one Chat request and one Responses request using the same public name reached the peer with the expected native model and ordered messages. Replays, swapped part kinds, malformed fields, media and unauthorized tools produced no additional sends. Restoring the original pins rejected both arrays again.

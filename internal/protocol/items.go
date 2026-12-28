@@ -13,11 +13,12 @@ import (
 // TextItems keeps the wire names and accepted speaker values in the protocol.
 // A text-only route cannot silently pass through file references or media.
 type TextItems struct {
-	Actor string     `json:"actor"`
-	Text  string     `json:"text"`
-	Roles []string   `json:"roles"`
-	Tag   *ItemTag   `json:"tag,omitempty"`
-	Parts *TextParts `json:"parts,omitempty"`
+	Actor   string       `json:"actor"`
+	Text    string       `json:"text"`
+	Roles   []string     `json:"roles"`
+	Tag     *ItemTag     `json:"tag,omitempty"`
+	Parts   *TextParts   `json:"parts,omitempty"`
+	History *CallHistory `json:"call_history,omitempty"`
 }
 
 // ItemTag permits one optional discriminator with a fixed value.
@@ -44,6 +45,9 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
+		if s.HasCallHistory() && s.Tools != "" {
+			return errors.New("call history cannot authorize new tool definitions")
+		}
 		return s.Items.validate()
 	default:
 		return errors.New("content_type must be array, text or text_or_array")
@@ -63,6 +67,11 @@ func (i TextItems) validate() error {
 	}
 	if len(i.Roles) < 1 || len(i.Roles) > 32 || !unique(i.Roles, contract.ID) {
 		return errors.New("invalid actor roles")
+	}
+	if i.History != nil {
+		if err := i.History.validate(i); err != nil {
+			return err
+		}
 	}
 	if i.Parts != nil {
 		return i.Parts.validate(i.Roles)
@@ -85,7 +94,7 @@ func (p TextParts) validate(roles []string) error {
 	return nil
 }
 
-func (s RequestSpec) validContent(v jsontext.Value) bool {
+func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 	if v.Kind() == '"' {
 		return (s.ContentType == "text" || s.ContentType == "text_or_array") && strings.TrimSpace(stringValue(v)) != ""
 	}
@@ -94,23 +103,35 @@ func (s RequestSpec) validContent(v jsontext.Value) bool {
 		return false
 	}
 	remaining := 1024 // Shared by every part array in this request.
-	return validObjects(v, 1024, func(item object) bool {
-		actor := stringValue(item[i.Actor])
-		if !slices.Contains(i.Roles, actor) || !i.validShape(item) {
-			return false
+	var history historyState
+	ok := validObjects(v, 1024, func(item object) bool {
+		if i.History != nil && i.Tag != nil && item[i.Tag.Field] != nil {
+			if kind := stringValue(item[i.Tag.Field]); kind != i.Tag.Value {
+				return history.accept(i.History, kind, item)
+			}
 		}
-		content := item[i.Text]
-		if content.Kind() == '"' {
-			return true
-		}
-		p := i.Parts
-		if p == nil || p.ByRole[actor] == "" {
-			return false
-		}
-		return validObjects(content, remaining, func(part object) bool {
-			remaining--
-			return len(part) == 2 && stringValue(part[p.Kind]) == p.ByRole[actor] && stringValue(part[p.Text]) != ""
-		})
+		return history.pending == 0 && i.validMessage(item, &remaining)
+	})
+	in.CallHistory = len(history.seen) != 0
+	return ok && history.pending == 0
+}
+
+func (i TextItems) validMessage(item object, remaining *int) bool {
+	actor := stringValue(item[i.Actor])
+	if !slices.Contains(i.Roles, actor) || !i.validShape(item) {
+		return false
+	}
+	content := item[i.Text]
+	if content.Kind() == '"' {
+		return true
+	}
+	p := i.Parts
+	if p == nil || p.ByRole[actor] == "" {
+		return false
+	}
+	return validObjects(content, *remaining, func(part object) bool {
+		(*remaining)--
+		return len(part) == 2 && stringValue(part[p.Kind]) == p.ByRole[actor] && stringValue(part[p.Text]) != ""
 	})
 }
 

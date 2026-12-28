@@ -34,7 +34,7 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 | Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
 | Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
-| Connector | `tools`, `streaming` | Booleans, off by default. The protocol must declare matching support. |
+| Connector | `tools`, `streaming`, `call_history` | Booleans, off by default. The protocol must declare matching support. History and new tool calls have separate permissions. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
 
 ### Connector-specific mappings
@@ -78,6 +78,32 @@ These profiles preserve message and part order. They reject tool history, media,
 An omitted output limit uses `default_limit`, a positive integer. The final request always contains this limit and the target's native model. Both are re-read after mapping. Streaming uses a boolean flag. Optional `stream_flag` inserts a single nested true flag declared by `field` and `key`. An incoming override must exactly match it and requires streaming. `tools` must contain 1 to 32 nonempty objects when present. Only grant tool capability to peers that can safely interpret the approved tool definitions.
 
 `options` maps up to 16 additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+
+### Completed function history
+
+The optional [history protocol](../examples/packages/history/responses.json) and [connector](../examples/packages/history/local-responses.json) transport completed calls as client-supplied context. No function is executed. These records do not prove that an external operation occurred. The example still permits only text responses in JSON and named SSE. It does not accept new tool definitions, tool selection, media or private continuation references.
+
+`request.items.call_history` requires `items.tag` and an array-capable request. Its `call` and `result` literals share the message discriminator field. Use three distinct identifier values. Within a message or history item the speaker, content, tag, `id`, `name`, `arguments` and `output` field names must all be distinct even ignoring case.
+
+- A call has exactly four fields. Supply the call tag, a unique identifier, an approved function name and a JSON object encoded as a string. `functions` maps 1–32 names to the exact required argument field names. Declare up to 16 fields per function. All argument values must be strings. An empty field list requires an empty object.
+- A result has exactly three fields. Supply the result tag, a pending ID and a nonblank string. Calls in a group may have their results returned in any order. Once the first result arrives, supply all remaining results before the next call. Every pending call needs its result before any message or the end of input.
+- Each request permits at most 32 calls and 512 KiB combined UTF-8 bytes of decoded argument strings and result strings. All records count toward the message limit. The host preserves order and rechecks the same contract after outbound mapping.
+
+```json
+{
+  "model": "sample",
+  "input": [
+    {"role": "user", "content": "What is an oak?"},
+    {"type": "function_call", "call_id": "one", "name": "lookup", "arguments": "{\"term\":\"oak\"}"},
+    {"type": "function_call_output", "call_id": "one", "output": "tree"}
+  ],
+  "max_output_tokens": 4
+}
+```
+
+The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. History cannot be combined with `request.tools` or grant permission for [new tool output](#tool-output-authorization). Configure the peer to return text only and constrain its output item types with guards.
+
+Approve the history protocol and repack every sharing connector together. To withdraw the capability, restore the prior reviewed pins under a new site revision. Earlier receipts retain their original facts and meter evidence.
 
 ### Completion and streaming
 

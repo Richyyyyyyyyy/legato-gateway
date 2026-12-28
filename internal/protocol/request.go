@@ -8,11 +8,18 @@ import (
 )
 
 type Input struct {
-	Model     string
-	Limit     int64
-	Streaming bool
-	Tools     bool
-	body      object
+	Model       string
+	Limit       int64
+	Streaming   bool
+	Tools       bool
+	CallHistory bool
+	body        object
+}
+
+// AcceptsToolInput checks the two independent transport permissions. Only
+// a live definition can authorize tool output in Exchange.
+func (c Connector) AcceptsToolInput(in Input) bool {
+	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory)
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
@@ -21,7 +28,7 @@ func (s RequestSpec) Parse(raw []byte) (Input, error) {
 		return Input{}, err
 	}
 	in := Input{Model: stringValue(obj[s.Model]), Limit: s.DefaultLimit, body: obj}
-	if in.Model == "" || len(in.Model) > 128 || !s.validContent(obj[s.Content]) {
+	if in.Model == "" || len(in.Model) > 128 || !s.validContent(obj[s.Content], &in) {
 		return Input{}, ErrInvalid
 	}
 	for k, v := range obj {
@@ -82,7 +89,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
 	o := maps.Clone(in.body)
-	if o == nil || model == "" {
+	if o == nil || model == "" || in.CallHistory && !c.CallHistory {
 		return nil, ErrInvalid
 	}
 	if err := o.set(s.Model, model); err != nil {
@@ -115,7 +122,7 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 
 func (s RequestSpec) check(out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
-	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools {
+	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {

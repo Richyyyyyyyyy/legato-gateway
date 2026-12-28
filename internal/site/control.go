@@ -46,6 +46,16 @@ func (r *Runtime) ControlFacts(ctx context.Context, tx pgx.Tx, generation int64,
 	if err != nil {
 		return policy.Facts{}, err
 	}
-	input := protocol.Input{Model: m.Name(), Limit: limit, Tools: tools, Streaming: stream}
+	input := protocol.Input{Model: m.Name(), Limit: limit, Streaming: stream}
+	if tools {
+		// The scenario carries the policy fact. Resolve its transport permission
+		// from the approved protocol before using the normal admission filters.
+		route, ok := r.routeForProtocol(m.Protocol)
+		if !ok {
+			return policy.Facts{}, ErrDenied
+		}
+		input.CallHistory = route.Request.HasCallHistory()
+		input.Tools = !input.CallHistory
+	}
 	return r.RunFacts(ctx, tx, k, m, input, affinity, blocked)
 }
