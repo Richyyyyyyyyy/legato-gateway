@@ -41,3 +41,32 @@ func TestApprovalCoversContent(t *testing.T) {
 		}
 	}
 }
+
+func TestPackRequiresExactOptionApproval(t *testing.T) {
+	p, c := testPair()
+	p.Spec.Request.EnumObjects = map[string]map[string][]string{"mode": {"depth": {"low", "high"}}}
+	p.Spec.Request.FixedFlags = map[string]*bool{"persist": new(bool)}
+	if _, err := Pack(p, c); err == nil {
+		t.Fatal("implicit approval")
+	}
+	c.Spec.EnumObjects = map[string]map[string][]string{"mode": {"depth": {"low", "high"}}}
+	c.Spec.FixedFlags = map[string]*bool{"persist": new(bool)}
+	raw, err := Pack(p, c)
+	if err != nil || bytes.Count(raw, []byte(`"persist":false`)) != 2 {
+		t.Fatal(err)
+	}
+	if _, err = Verify(raw, contract.Digest(raw)); err != nil {
+		t.Fatal(err)
+	}
+	*c.Spec.FixedFlags["persist"] = true
+	if _, err = Pack(p, c); err == nil {
+		t.Fatal("changed flag")
+	}
+	*c.Spec.FixedFlags["persist"] = false
+	for _, values := range [][]string{{"high"}, {"low", "high", "auto"}, {"high", "low"}} {
+		c.Spec.EnumObjects["mode"]["depth"] = values
+		if _, err = Pack(p, c); err == nil {
+			t.Fatal("different permitted values", values)
+		}
+	}
+}

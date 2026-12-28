@@ -4,7 +4,6 @@ package protocol
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,6 +36,7 @@ type Protocol struct {
 }
 
 type RequestSpec struct {
+	OptionConstraints
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
@@ -106,6 +106,7 @@ type UsageSpec struct {
 }
 
 type Connector struct {
+	OptionConstraints
 	CallHistory   bool              `json:"call_history,omitzero"`
 	AttemptHeader string            `json:"attempt_header,omitempty"`
 	Headers       map[string]string `json:"headers,omitempty"`
@@ -226,17 +227,10 @@ func (r RequestSpec) validate() error {
 		}
 		fields = append(fields, r.StreamFlag.Field)
 	}
-	if len(r.Options) > 16 {
-		return errors.New("too many optional fields")
+	if err := r.validateOptions(); err != nil {
+		return err
 	}
-	for name, kind := range r.Options {
-		switch kind {
-		case "text", "boolean", "number", "probability":
-		default:
-			return fmt.Errorf("field %s: unsupported option type", name)
-		}
-		fields = append(fields, name)
-	}
+	fields = append(fields, r.optionNames()...)
 	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
 		return errors.New("invalid or overlapping request fields")
 	}
@@ -366,6 +360,9 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if !c.approves(p.Request.OptionConstraints) {
+		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
+	}
 	if c.CallHistory && !p.Request.HasCallHistory() {
 		return errors.New("call history requires an input contract")
 	}

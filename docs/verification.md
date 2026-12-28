@@ -29,6 +29,12 @@ The combined Responses 1.3.0 test used the same approved site and Key to discove
 
 An account lookup waited on a publication lock while a separate transaction revoked access. The read returned 401 after the lock was released. Unpublished and stale configurations and a missing account routine returned 503. [Package tests](../engineering/boundaries_test.go) reproduced the original and new archives byte for byte. No external model catalog or SDK compatibility was tested.
 
+## Constrained request options
+
+The [gateway exercise](../internal/gateway/options_test.go) submitted a completed call history, enum object and explicit false flag through an alias. The peer received one valid request. Synthetic preview, admission and recorded replay agreed. Repeating through the canonical path with reordered fields returned the original identifier. A different approved enum value or dropping the flag conflicted without another send. An unapproved JSON reasoning item and named summary event each failed before release.
+
+[Parser and mapping tests](../internal/protocol/options_test.go) cover the 4,096-byte object boundary, exact booleans and renamed fields. [Packing tests](../internal/bundle/bundle_test.go) reject connector declarations that differ from the protocol. These checks used synthetic data and a loopback peer. They do not establish provider support for any particular reasoning behavior.
+
 ## Completed function history
 
 A [loopback gateway test](../internal/gateway/history_test.go) used PostgreSQL, two connectors sharing the same protocol and synthetic client-supplied history. The preferred connector lacked history permission. The authorized peer received one JSON and one streaming request in the original item order. Both followed the single-attempt tool rule. Each receipt showed two ordinary inputs, one cached read and one output. Both retail and procurement recorded three test units per request. Replaying the same request returned its original ID. Changing a historical result under the same idempotency key conflicted without another send.

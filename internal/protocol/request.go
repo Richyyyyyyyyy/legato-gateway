@@ -58,7 +58,7 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 		var opts object
 		return json.Unmarshal(v, &opts) == nil && len(opts) == 1 && opts[flag.Key].Kind() == 't'
 	}
-	return validOption(s.Options[k], v)
+	return validOption(s.Options[k], v) || s.accepts(k, v)
 }
 
 func validOption(kind string, v jsontext.Value) bool {
@@ -89,7 +89,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
 	o := maps.Clone(in.body)
-	if o == nil || model == "" || in.CallHistory && !c.CallHistory {
+	if o == nil || model == "" || in.CallHistory && !c.CallHistory || !c.approves(s.OptionConstraints) {
 		return nil, ErrInvalid
 	}
 	if err := o.set(s.Model, model); err != nil {
@@ -103,26 +103,20 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 			return nil, err
 		}
 	}
-	wire := s
-	if len(c.Rename) > 0 {
-		for from, to := range c.Rename {
-			if v, ok := o[from]; ok {
-				o[to] = v
-				delete(o, from)
-			}
-		}
-		wire = c.wireSpec(s)
-	}
+	wire := c.wireSpec(s, o)
 	out, err := encode(o)
 	if err != nil || len(out) > MaxBody {
 		return nil, ErrInvalid
 	}
-	return out, wire.check(out, in, model)
+	return out, c.check(wire, out, in, model)
 }
 
-func (s RequestSpec) check(out []byte, in Input, model string) error {
+func (c Connector) check(s RequestSpec, out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory {
+		return ErrInvalid
+	}
+	if !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {

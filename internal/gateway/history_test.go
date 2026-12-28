@@ -25,14 +25,20 @@ const historyReply = `{"model":"native","status":"completed","output":[{"type":"
 
 func historyRig(t *testing.T, peer http.HandlerFunc) *rig {
 	t.Helper()
+	return historyProfile(t, "history", peer)
+}
+
+func historyProfile(t *testing.T, profile string, peer http.HandlerFunc, aliases ...site.RouteAlias) *rig {
+	t.Helper()
 	db, _ := testdb.New(t)
 	srv := httptest.NewServer(peer)
 	t.Cleanup(srv.Close)
 	c := testdb.Config(t)
 	c.Models[0].Protocol = "text.responses"
 	c.Keys = c.Keys[:1]
+	c.RouteAliases = aliases
 	dir := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages/history/local-responses.legato"))
+	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages", profile, "local-responses.legato"))
 	if err != nil {
 		t.Fatal(err)
 	}

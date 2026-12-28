@@ -96,7 +96,42 @@ These profiles preserve message and part order. They reject tool history, media,
 
 An omitted output limit uses `default_limit`, a positive integer. The final request always contains this limit and the target's native model. Both are re-read after mapping. Streaming uses a boolean flag. Optional `stream_flag` inserts a single nested true flag declared by `field` and `key`. An incoming override must exactly match it and requires streaming. `tools` must contain 1 to 32 nonempty objects when present. Only grant tool capability to peers that can safely interpret the approved tool definitions.
 
-`options` maps up to 16 additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+`options` maps additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+
+### Constrained request options
+
+The [Responses 1.4.0 protocol](../examples/packages/options/responses.json) adds bounded input fields to the discovery and completed-history example. Declare the following in the protocol's `spec.request` and repeat the exact declarations in every [connector's `spec`](../examples/packages/options/local-responses.json). An omitted field, changed boolean or different enum list, including a different value order, prevents packing. The site never needs a second routing decision for these options.
+
+```json
+{
+  "enum_objects": {
+    "reasoning": {
+      "effort": ["low", "medium", "high"],
+      "summary": ["auto", "concise", "detailed"]
+    }
+  },
+  "fixed_flags": {"store": false}
+}
+```
+
+- `options`, `enum_objects` and `fixed_flags` together allow 16 additional top-level fields. Their names must be distinct from one another and from all other request fields, ignoring case.
+- An enum object declares 1–8 distinct field names. Each field allows 1–16 distinct identifier strings. A supplied object must contain a nonempty subset of those fields, use exact spelling and fit in 4,096 JSON bytes. Extra levels, arrays, other value types and duplicate names fail.
+- A fixed flag accepts only the declared JSON boolean. Omission stays omission. The gateway never inserts a default, so `"store": false` here restricts a submitted value without establishing the peer's storage policy.
+- Connector renames apply only to the top-level option names. Declare the original names on both sides. The host rechecks the mapped request and rejects additions, omissions and substitutions even if the replacement would also be valid.
+
+To try the sample, copy [the discovery site](../examples/discovery.json) and replace its Responses archive entry with `{"file":"packages/options/local-responses.legato","sha256":"b7be3977ed033efda58ec29c3ed07180e8e7ebdab84f5862c77de7f54ad39f50"}`. Check and approve the complete site. Submit this synthetic request through a compatible isolated peer.
+
+```json
+{
+  "model": "grove",
+  "input": "Name a tree.",
+  "reasoning": {"effort": "high", "summary": "concise"},
+  "store": false,
+  "max_output_tokens": 4
+}
+```
+
+This example approves input only. The original text output guards and named event list remain in force. A peer returning a reasoning item or summary event outside that contract interrupts the attempt. Test peer behavior before approval. To roll back, restore the previous set of pins in a new revision. Existing receipts keep their original facts and usage.
 
 ### Completed function history
 

@@ -73,7 +73,7 @@ func (c Connector) checkMapping(s RequestSpec) error {
 	if s.StreamFlag != nil {
 		allowed[s.StreamFlag.Field] = true
 	}
-	for k := range s.Options {
+	for _, k := range s.optionNames() {
 		allowed[k] = true
 	}
 	seen := map[string]bool{}
@@ -90,22 +90,31 @@ func (c Connector) checkMapping(s RequestSpec) error {
 	return nil
 }
 
-func (c Connector) wireSpec(s RequestSpec) RequestSpec {
-	field := func(name string) string {
-		if renamed, ok := c.Rename[name]; ok {
-			return renamed
-		}
-		return name
+func (c Connector) wireName(name string) string {
+	if renamed, ok := c.Rename[name]; ok {
+		return renamed
 	}
+	return name
+}
+
+func (c Connector) wireSpec(s RequestSpec, o object) RequestSpec {
+	if len(c.Rename) == 0 {
+		return s
+	}
+	for from, to := range c.Rename {
+		if v, ok := o[from]; ok {
+			o[to] = v
+			delete(o, from)
+		}
+	}
+	field := c.wireName
 	s.Model, s.Content, s.Limit = field(s.Model), field(s.Content), field(s.Limit)
 	s.Stream, s.Tools = field(s.Stream), field(s.Tools)
 	if f := s.StreamFlag; f != nil {
 		s.StreamFlag = &Flag{Field: field(f.Field), Key: f.Key}
 	}
-	opts := make(map[string]string, len(s.Options))
-	for k, v := range s.Options {
-		opts[field(k)] = v
-	}
-	s.Options = opts
+	s.Options = remapOptions(s.Options, field)
+	s.EnumObjects = remapOptions(s.EnumObjects, field)
+	s.FixedFlags = remapOptions(s.FixedFlags, field)
 	return s
 }
