@@ -204,6 +204,9 @@ func (spec StreamSpec) exactEvent(o object) bool {
 }
 
 func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
+	if summary := s.Protocol.Response.PublicSummary; summary != nil && !summary.frame(s.spec, o) {
+		return false, ErrInvalid
+	}
 	f.observed = s.observe(o, s.counter)
 	var terminal bool
 	var err error

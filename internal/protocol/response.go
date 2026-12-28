@@ -9,19 +9,21 @@ import (
 )
 
 type Exchange struct {
-	AllowTools bool
-	Source     *UsageSpec
-	Protocol   Protocol
-	Envelope   string
-	Native     string
-	Public     string
+	allowSummary bool
+	AllowTools   bool
+	Source       *UsageSpec
+	Protocol     Protocol
+	Envelope     string
+	Native       string
+	Public       string
 }
 
 // Exchange creates an output contract for one physical attempt. A shared
 // protocol cannot grant a connector or a caller extra capabilities.
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
+	s := p.Response.PublicSummary
 	return Exchange{
-		Protocol: p, Source: c.Usage, Envelope: c.Envelope,
+		allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)), Protocol: p, Source: c.Usage, Envelope: c.Envelope,
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
 	}
 }
@@ -50,6 +52,9 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
+	if r.PublicSummary != nil && !x.closedResult(o) {
+		return false
+	}
 	if !o.oneResult(r.Result, r.Finish) || !x.validToolResult(o) {
 		return false
 	}

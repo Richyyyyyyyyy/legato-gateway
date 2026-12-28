@@ -29,6 +29,12 @@ The combined Responses 1.3.0 test used the same approved site and Key to discove
 
 An account lookup waited on a publication lock while a separate transaction revoked access. The read returned 401 after the lock was released. Unpublished and stale configurations and a missing account routine returned 503. [Package tests](../engineering/boundaries_test.go) reproduced the original and new archives byte for byte. No external model catalog or SDK compatibility was tested.
 
+## Public summary release
+
+The [protocol cases](../internal/protocol/public_summary_test.go) show why a tag allowlist alone cannot authorize an entire item. Tests exercise public summaries before, after and between answer items, exact selection, aggregate limits, malformed siblings and usage conflicts. The narrower [output contract](packages.md#public-summaries-at-completion) rejects additional fields at every level.
+
+The [loopback gateway test](../internal/gateway/public_summary_test.go) inspected the database when the first summary bytes were written. JSON and named SSE both had committed completion and verified usage before that write. The meter recorded two ordinary inputs, one cached read and one output. Both invoices settled at three test units per request. Replays caused no additional sends. Unselected summaries, unauthorized tools, an unapproved incremental event and an interrupted stream left one unknown attempt and no posted charge. This is synthetic structural evidence only. It does not certify any provider's content classification, live stream format or client support.
+
 ## Constrained request options
 
 The [gateway exercise](../internal/gateway/options_test.go) submitted a completed call history, enum object and explicit false flag through an alias. The peer received one valid request. Synthetic preview, admission and recorded replay agreed. Repeating through the canonical path with reordered fields returned the original identifier. A different approved enum value or dropping the flag conflicted without another send. An unapproved JSON reasoning item and named summary event each failed before release.

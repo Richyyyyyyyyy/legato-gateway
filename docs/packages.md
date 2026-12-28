@@ -177,6 +177,27 @@ Choose exactly one streaming contract, or omit streaming.
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
+### Public summaries at completion
+
+The [Responses 1.5.0 example](../examples/packages/summary/responses.json) is an opt-in, narrower output contract. Its [connector](../examples/packages/summary/local-responses.json) must explicitly set `public_summary: true`. It retains the 1.4.0 input options, completed call history and discovery. It cannot be combined with new tool definitions, a connector envelope or a measurement override. Use only a peer that guarantees the selected summary field contains a public explanation suitable for the caller. Structural checks cannot determine whether text inside an approved field is private.
+
+The following declaration belongs under `response.public_summary`.
+
+```json
+{
+  "when": {"path": "reasoning.summary", "values": ["auto", "concise", "detailed"]},
+  "kind": "type", "text": "text", "delta": "delta",
+  "answer": {"item": "message", "parts": "content", "part": "output_text"},
+  "summary": {"item": "reasoning", "parts": "summary", "part": "summary_text"}
+}
+```
+
+- `when.path` selects a declared enum object field. Its nonempty `values` must be a subset of the approved strings. The caller must explicitly supply one of those values for a summary to appear. An answer without a summary is always permitted by this gate.
+- The JSON completion may contain only the direct model, finish, result and usage fields. The result contains 1–32 items and must include an answer. Each item contains only the discriminator and the matching nonempty parts array. Each part contains only the matching discriminator and a nonblank text string. At most 256 parts and 64 KiB of decoded UTF-8 summary text are allowed in aggregate. Items keep their original order.
+- Use cumulative, object-only usage selectors. Only declared numeric counters and their object parents may appear, with missing and conflicting counts still subject to the usual metering rules. The JSON shape uses one top-level usage field. With streaming, set `alternate` to the same field inside the terminal envelope.
+- A named stream declares exactly one nonterminal text event. Its object must contain only the event field and a string at `delta`. The terminal event must contain only the event field and the same completion object inside its envelope. A JSON-only profile omits `delta` and `alternate`. No summary progress events or auxiliary payloads are accepted. An unexpected field, event or missing terminal interrupts the attempt. Clients may already have received approved answer text.
+- Broader event sets and extra metadata accepted by other peers require a separate review. To exercise this sample, replace only the Responses entry in a copy of [the discovery site](../examples/discovery.json) with `{"file":"packages/summary/local-responses.legato","sha256":"4215962b113a9890480a5a0268ad3a2f932d7721b08e34ee1ca0e9b859e11b61"}`. Check the peer against this contract before approval. Restore the previous complete package set in another revision to roll back. Earlier receipts retain their original evidence.
+
 ### Tool output authorization
 
 An execution may return tool calls only when the request included valid tool definitions and the selected connector declared `tools: true`. This is a transport capability. The client still has to check names, arguments and its own execution permissions. Legato never executes a tool.

@@ -57,12 +57,13 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	Tools   *ToolOutput `json:"tools,omitempty"`
-	Guards  []Guard     `json:"guards,omitempty"`
-	Model   string      `json:"model"`
-	Result  string      `json:"result"`
-	Finish  string      `json:"finish"`
-	Success []string    `json:"success"`
+	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
+	Tools         *ToolOutput    `json:"tools,omitempty"`
+	Guards        []Guard        `json:"guards,omitempty"`
+	Model         string         `json:"model"`
+	Result        string         `json:"result"`
+	Finish        string         `json:"finish"`
+	Success       []string       `json:"success"`
 }
 
 type StreamSpec struct {
@@ -107,6 +108,7 @@ type UsageSpec struct {
 
 type Connector struct {
 	OptionConstraints
+	PublicSummary bool              `json:"public_summary,omitzero"`
 	CallHistory   bool              `json:"call_history,omitzero"`
 	AttemptHeader string            `json:"attempt_header,omitempty"`
 	Headers       map[string]string `json:"headers,omitempty"`
@@ -204,7 +206,10 @@ func (p Protocol) Validate() error {
 	if err := p.Usage.validateIngress(); err != nil {
 		return err
 	}
-	return p.validateSelectors()
+	if err := p.validateSelectors(); err != nil {
+		return err
+	}
+	return p.validateSummary()
 }
 
 func (r RequestSpec) validate() error {
@@ -360,6 +365,9 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if c.PublicSummary != (p.Response.PublicSummary != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
+		return errors.New("public summary requires exact connector approval without envelope or meter overrides")
+	}
 	if !c.approves(p.Request.OptionConstraints) {
 		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
 	}
