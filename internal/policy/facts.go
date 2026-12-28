@@ -58,7 +58,20 @@ func (c *Candidate) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (f Facts) validateUnit() error {
+	if f.Unit != "" && f.Unit != "call" {
+		return errors.New("unknown decision unit")
+	}
+	if f.Unit == "call" && (f.Tools || f.Stream || f.Delegated || f.TrialGeneration != 0) {
+		return errors.New("single-call decisions require plain, non-delegated requests")
+	}
+	return nil
+}
+
 func (f Facts) Validate() error {
+	if err := f.validateUnit(); err != nil {
+		return err
+	}
 	if len(f.Candidates) > MaxCandidates {
 		return errors.New("candidate limit exceeded")
 	}

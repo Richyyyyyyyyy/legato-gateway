@@ -41,6 +41,25 @@ func TestInvalidRules(t *testing.T) {
 	}
 }
 
+func TestDecisionUnits(t *testing.T) {
+	for _, f := range []Facts{
+		{}, {Tools: true, Stream: true}, {Delegated: true, TrialGeneration: 1}, {Unit: "call"},
+	} {
+		if err := f.Validate(); err != nil {
+			t.Fatalf("rejected %+v: %v", f, err)
+		}
+	}
+	for _, f := range []Facts{
+		{Unit: "calls"}, {Unit: "CALL"}, {Unit: "tokens"},
+		{Unit: "call", Tools: true}, {Unit: "call", Stream: true},
+		{Unit: "call", Delegated: true}, {Unit: "call", TrialGeneration: 1},
+	} {
+		if err := f.Validate(); err == nil {
+			t.Fatalf("accepted %+v", f)
+		}
+	}
+}
+
 func BenchmarkDecide(b *testing.B) {
 	plan, _ := Compile(Document{"test", []Rule{{ID: "r", When: "always", Order: []string{"affinity", "cost", "priority"}, Attempts: 2, DistinctDomain: true}}})
 	var f Facts
