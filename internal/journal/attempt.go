@@ -24,16 +24,27 @@ type active struct {
 // All transitions serialize on the logical request. Delayed work from a
 // predecessor must fail even if it belongs to the same process or destination.
 // Lock the attempt here too, before a permit checks for contract drift.
-func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
-	var a active
-	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none'),r.account_quote IS NOT NULL
+const lockActive = `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none'),r.account_quote IS NOT NULL
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
-  FOR UPDATE OF r,a`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started, &a.managed)
+  FOR UPDATE OF r,a`
+
+func (t Ticket) lockArgs(state string) []any {
+	return []any{t.Request, t.Attempt, t.Version, t.Target, state}
+}
+
+func (a *active) scan(row pgx.Row) error {
+	err := row.Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started, &a.managed)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return a, ErrLost
+		return ErrLost
 	}
+	return err
+}
+
+func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
+	var a active
+	err := a.scan(tx.QueryRow(ctx, lockActive, t.lockArgs(state)...))
 	return a, err
 }
 
