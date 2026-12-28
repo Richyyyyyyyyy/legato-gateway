@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -126,7 +127,7 @@ func Identify(ctx context.Context, q Reader, site, secret string) (Grant, error)
 
 // Reserve, Permit and Settle must use the journal's own transaction.
 func Reserve(ctx context.Context, tx pgx.Tx, r Reservation) (Quote, error) {
-	if !r.Grant.Valid() || !contract.ID(r.Site) || !contract.ID(r.Request) || !contract.ID(r.Model) ||
+	if !r.Grant.Valid() || !slices.Contains(r.Grant.Models, r.Model) || !contract.ID(r.Site) || !contract.ID(r.Request) || !contract.ID(r.Model) ||
 		min(r.Input, r.Output) <= 0 || max(r.Input, r.Output) > meter.MaxCount || r.Expires.IsZero() {
 		return Quote{}, ErrContract
 	}

@@ -95,8 +95,9 @@ func setDeadline(i *journal.Intent, id string, subject, deadline []string) error
 }
 
 func (h *Handler) delegation(w http.ResponseWriter, r *http.Request) {
-	k, ok := h.authenticate(r, protocol.Header{Name: "Authorization", Prefix: "Bearer "})
-	if !ok || k.Mode != site.Delegated {
+	secret, ok := credential(r, protocol.Header{Name: "Authorization", Prefix: "Bearer "})
+	k, static := h.store.Runtime.Authenticate(secret)
+	if !ok || !static || k.Mode != site.Delegated {
 		failure(w, 401, "unauthorized")
 		return
 	}

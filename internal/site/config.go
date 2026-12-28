@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/bundle"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/egress"
@@ -28,23 +29,24 @@ const (
 )
 
 type Config struct {
-	ValidUntil    time.Time         `json:"valid_until,omitzero"`
-	Procurement   ledger.Terms      `json:"procurement_terms,omitzero"`
-	Format        string            `json:"format"`
-	Site          string            `json:"site"`
-	Budget        int64             `json:"procurement_limit"`
-	Timeout       int               `json:"timeout_seconds"`
-	Hold          int               `json:"hold_seconds"`
-	Pending       int               `json:"pending_limit"`
-	Archives      []Lock            `json:"archives"`
-	RouteAliases  []RouteAlias      `json:"route_aliases,omitempty"`
-	Models        []Model           `json:"models"`
-	Targets       []Target          `json:"targets"`
-	Policies      []policy.Document `json:"policies"`
-	Groups        []Group           `json:"groups,omitempty"`
-	Keys          []Key             `json:"keys"`
-	CapacityPools []CapacityPool    `json:"capacity_pools,omitempty"`
-	Wallets       []Wallet          `json:"wallets,omitempty"`
+	AccountContract OptionalID        `json:"account_contract,omitzero"`
+	ValidUntil      time.Time         `json:"valid_until,omitzero"`
+	Procurement     ledger.Terms      `json:"procurement_terms,omitzero"`
+	Format          string            `json:"format"`
+	Site            string            `json:"site"`
+	Budget          int64             `json:"procurement_limit"`
+	Timeout         int               `json:"timeout_seconds"`
+	Hold            int               `json:"hold_seconds"`
+	Pending         int               `json:"pending_limit"`
+	Archives        []Lock            `json:"archives"`
+	RouteAliases    []RouteAlias      `json:"route_aliases,omitempty"`
+	Models          []Model           `json:"models"`
+	Targets         []Target          `json:"targets"`
+	Policies        []policy.Document `json:"policies"`
+	Groups          []Group           `json:"groups,omitempty"`
+	Keys            []Key             `json:"keys"`
+	CapacityPools   []CapacityPool    `json:"capacity_pools,omitempty"`
+	Wallets         []Wallet          `json:"wallets,omitempty"`
 }
 
 type Model struct {
@@ -75,6 +77,7 @@ type Target struct {
 }
 
 type Key struct {
+	grant                *account.Grant
 	Wallet               OptionalID  `json:"wallet,omitzero"`
 	Group                string      `json:"group,omitempty"`
 	RequireDispatchGrant bool        `json:"require_dispatch_grant,omitzero"`
@@ -106,6 +109,7 @@ type Deployment struct {
 }
 
 type Runtime struct {
+	Managed          bool
 	connectorTargets map[string][]string
 	modelTargets     map[string][]string
 	names            map[modelName]string
@@ -184,6 +188,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
+		Managed:          c.AccountContract == account.Version,
 		connectorTargets: make(map[string][]string),
 		modelTargets:     make(map[string][]string),
 
@@ -265,6 +270,9 @@ func (c *Config) defaults() error {
 	}
 	if c.Timeout < 1 || c.Timeout > 600 || c.Hold < c.Timeout+5 || c.Hold > 86400 {
 		return errors.New("invalid timeout or hold duration")
+	}
+	if err := c.checkAuthority(); err != nil {
+		return err
 	}
 	return c.checkLimits()
 }
@@ -426,7 +434,7 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 	if k.Group != "" && r.Groups[k.Group].ID == "" {
 		return errors.New("unknown group")
 	}
-	if !contract.ID(k.ID) || r.Keys[k.ID].ID != "" || !keyRef.MatchString(k.Secret) {
+	if !contract.ID(k.ID) || r.Keys[k.ID].ID != "" || (!r.Managed && !keyRef.MatchString(k.Secret)) {
 		return errors.New("invalid id or secret reference")
 	}
 	if err := r.CheckPolicy(k, k.Policy); err != nil {
@@ -446,15 +454,11 @@ func (r *Runtime) authorize(k Key, secret func(string) string) error {
 	if err := k.validateAuthority(); err != nil {
 		return err
 	}
-	raw := secret(k.Secret)
-	if !token.MatchString(raw) {
-		return errors.New("secret must have 32..256 URL-safe characters")
+	if !r.Managed {
+		if err := r.registerSecret(k.ID, secret(k.Secret)); err != nil {
+			return err
+		}
 	}
-	h := sha256.Sum256([]byte(raw))
-	if r.auth[h] != "" {
-		return errors.New("credentials cannot be shared between keys")
-	}
-	r.auth[h] = k.ID
 	r.Keys[k.ID] = k
 	return nil
 }

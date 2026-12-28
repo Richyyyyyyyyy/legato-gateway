@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
@@ -91,9 +92,8 @@ func (h *Handler) operation(w http.ResponseWriter, r *http.Request) (journal.Int
 		failure(w, 404, "unknown_operation")
 		return journal.Intent{}, false
 	}
-	key, ok := h.authenticate(r, route.Auth)
+	key, ok := h.identify(w, r, route.Auth)
 	if !ok {
-		failure(w, 401, "unauthorized")
 		return journal.Intent{}, false
 	}
 	if path != route.Path && key.Mode != site.Standalone {
@@ -146,19 +146,30 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	c.run()
 }
 
-func (h *Handler) authenticate(r *http.Request, spec protocol.Header) (site.Key, bool) {
+func credential(r *http.Request, spec protocol.Header) (string, bool) {
 	values := r.Header.Values(spec.Name)
-	if len(values) != 1 {
-		return site.Key{}, false
-	}
-	if !strings.EqualFold(spec.Name, "Authorization") && len(r.Header.Values("Authorization")) > 0 {
-		return site.Key{}, false
+	if len(values) != 1 || (!strings.EqualFold(spec.Name, "Authorization") && len(r.Header.Values("Authorization")) > 0) {
+		return "", false
 	}
 	token, ok := strings.CutPrefix(values[0], spec.Prefix)
-	if !ok || len(token) > 256 {
+	return token, ok && len(token) > 0 && len(token) <= 256
+}
+
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, spec protocol.Header) (site.Key, bool) {
+	token, ok := credential(r, spec)
+	if !ok {
+		failure(w, 401, "unauthorized")
 		return site.Key{}, false
 	}
-	return h.store.Runtime.Authenticate(token)
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	key, err := h.store.Runtime.Identify(ctx, h.store.DB.Admission, token)
+	if errors.Is(err, account.ErrGrant) {
+		failure(w, 401, "unauthorized")
+	} else if err != nil {
+		failure(w, 503, "unavailable")
+	}
+	return key, err == nil
 }
 
 func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, error) {
@@ -221,9 +232,8 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
 		return
 	}
-	key, ok := h.authenticate(r, protocol.Header{Name: "Authorization", Prefix: "Bearer "})
+	key, ok := h.identify(w, r.WithContext(ctx), protocol.Header{Name: "Authorization", Prefix: "Bearer "})
 	if !ok {
-		failure(w, 401, "unauthorized")
 		return
 	}
 	if _, err := h.store.Runtime.Head(ctx, h.store.DB); err != nil {
@@ -268,7 +278,7 @@ func respondError(w http.ResponseWriter, err error) {
 		failure(w, 413, "body_too_large")
 	case errors.Is(err, protocol.ErrInvalid):
 		failure(w, 400, "invalid_request")
-	case errors.Is(err, site.ErrDenied):
+	case errors.Is(err, site.ErrDenied), errors.Is(err, account.ErrGrant):
 		failure(w, 403, "not_allowed")
 	case errors.Is(err, journal.ErrCanceled):
 		failure(w, 409, "delegation_canceled")
@@ -276,9 +286,11 @@ func respondError(w http.ResponseWriter, err error) {
 		failure(w, 409, "idempotency_conflict")
 	case errors.Is(err, journal.ErrReplay):
 		failure(w, 409, "request_already_admitted")
+	case errors.Is(err, account.ErrLimit):
+		failure(w, 402, "account_limit")
 	case errors.Is(err, ledger.ErrFunds):
 		failure(w, 402, "insufficient_credits")
-	case errors.Is(err, journal.ErrCapacity):
+	case errors.Is(err, journal.ErrCapacity), errors.Is(err, account.ErrBusy):
 		failure(w, 429, "capacity_exhausted")
 	case errors.Is(err, journal.ErrNoRoute):
 		failure(w, 503, "no_eligible_target")

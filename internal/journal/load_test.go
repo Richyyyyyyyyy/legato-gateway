@@ -25,7 +25,7 @@ func TestCapacitySnapshotIsFrozenAcrossReplay(t *testing.T) {
 	ctx := t.Context()
 	first, err := a.Admit(ctx, intent(a, "one", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, first, "out"))
+	must(t, permit(a, ctx, first, "out"))
 	second, err := b.Admit(ctx, intent(b, "two", "next"))
 	must(t, err)
 	if second.Target != "b" {

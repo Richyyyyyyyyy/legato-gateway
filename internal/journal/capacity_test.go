@@ -38,7 +38,7 @@ func TestPoolHasOneHardLimitAcrossTargetsAndReplicas(t *testing.T) {
 	if tickets[0].Target == tickets[1].Target {
 		t.Fatal("expected distinct targets")
 	}
-	results := race(func() error { return a.Permit(ctx, tickets[0], "out") }, func() error { return b.Permit(ctx, tickets[1], "out") })
+	results := race(func() error { return permit(a, ctx, tickets[0], "out") }, func() error { return permit(b, ctx, tickets[1], "out") })
 	win := slices.Index(results, nil)
 	if win < 0 || !errors.Is(results[1-win], journal.ErrCapacity) {
 		t.Fatal(results)
@@ -52,7 +52,7 @@ func TestPoolHasOneHardLimitAcrossTargetsAndReplicas(t *testing.T) {
 	_, err := b.Complete(ctx, tickets[win], 200, eight)
 	must(t, err)
 	// A terminal upstream result releases supplier capacity before downstream delivery.
-	must(t, a.Permit(ctx, tickets[1-win], "out"))
+	must(t, permit(a, ctx, tickets[1-win], "out"))
 }
 
 func TestPoolDoesNotWidenTargetOrAuthorizeASecondAttempt(t *testing.T) {
@@ -62,17 +62,17 @@ func TestPoolDoesNotWidenTargetOrAuthorizeASecondAttempt(t *testing.T) {
 	ctx := t.Context()
 	first := plan(t, a, "one", "a")
 	second := plan(t, b, "one", "b")
-	must(t, a.Permit(ctx, first, "out"))
-	if err := b.Permit(ctx, second, "out"); !errors.Is(err, journal.ErrCapacity) {
+	must(t, permit(a, ctx, first, "out"))
+	if err := permit(b, ctx, second, "out"); !errors.Is(err, journal.ErrCapacity) {
 		t.Fatal(err)
 	}
-	must(t, b.Permit(ctx, plan(t, b, "two", "other"), "out"))
+	must(t, permit(b, ctx, plan(t, b, "two", "other"), "out"))
 	next, err := a.Decline(ctx, first, 429, []byte(`{"error":{"code":"not_started"}}`), true)
 	must(t, err)
 	if next != nil {
 		t.Fatal("pool membership expanded the Key grant")
 	}
-	must(t, b.Permit(ctx, second, "out"))
+	must(t, permit(b, ctx, second, "out"))
 }
 
 func TestUnknownSendRetainsThePoolAcrossReleases(t *testing.T) {
@@ -80,7 +80,7 @@ func TestUnknownSendRetainsThePoolAcrossReleases(t *testing.T) {
 	a, b := stores(t, c)
 	ctx := t.Context()
 	first := plan(t, a, "one", "lost")
-	must(t, a.Permit(ctx, first, "out"))
+	must(t, permit(a, ctx, first, "out"))
 	proof := terminationFixture(t, a, first, "terminal-1")
 	if err := b.RecordTermination(ctx, proof); !errors.Is(err, journal.ErrTermination) {
 		t.Fatal("live release", err)
@@ -100,11 +100,11 @@ func TestUnknownSendRetainsThePoolAcrossReleases(t *testing.T) {
 	_, err := b.Runtime.Apply(ctx, b.DB, 1)
 	must(t, err)
 	waiting := plan(t, b, "one", "next")
-	if err = b.Permit(ctx, waiting, "out"); !errors.Is(err, journal.ErrCapacity) {
+	if err = permit(b, ctx, waiting, "out"); !errors.Is(err, journal.ErrCapacity) {
 		t.Fatal(err)
 	}
 	checkTermination(t, a, b, proof)
-	must(t, b.Permit(ctx, waiting, "out"))
+	must(t, permit(b, ctx, waiting, "out"))
 	must(t, b.Unknown(ctx, waiting, "interrupted", 0, false))
 	reused := terminationFixture(t, b, waiting, proof.Reference)
 	reused.Digest = contract.Digest([]byte("different"))

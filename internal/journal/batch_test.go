@@ -29,7 +29,7 @@ func TestPermitRollsBackTheEntireBatch(t *testing.T) {
 				CREATE TRIGGER skip_permit BEFORE UPDATE OF state ON `+tc.table+`
 				FOR EACH ROW WHEN (NEW.state='sent') EXECUTE FUNCTION miss_write()`)
 			must(t, err)
-			if err = s.Permit(ctx, q, "body"); !errors.Is(err, tc.want) {
+			if err = permit(s, ctx, q, "body"); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 			var unchanged bool

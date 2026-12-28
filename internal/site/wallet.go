@@ -52,6 +52,9 @@ func (k Key) WalletID() string {
 // Apply serializes all changes to membership. Record a Key's original
 // assignment permanently, including after the Key disappears from the file.
 func (r *Runtime) publishWallets(ctx context.Context, tx pgx.Tx) error {
+	if r.Managed {
+		return nil
+	}
 	for _, w := range r.Wallets {
 		if err := ledger.Initialize(ctx, tx, ledger.SharedWalletID(w.ID), w.Credits); err != nil {
 			return err

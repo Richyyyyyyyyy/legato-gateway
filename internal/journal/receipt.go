@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
@@ -14,6 +15,7 @@ import (
 // Status is the caller-facing view. It deliberately omits internal topology,
 // prices, decision inputs, credentials and session identifiers.
 type Status struct {
+	Quote      *account.Quote  `json:"account_quote,omitempty"`
 	Request    string          `json:"request_id"`
 	Model      string          `json:"model"`
 	State      string          `json:"state"`
@@ -56,12 +58,12 @@ func (s Store) Lookup(ctx context.Context, key site.Key, id string) (Status, err
 	return readStatus(s.DB.Admission.QueryRow(ctx, selectStatus+" WHERE r.id=$1 AND r.key_id=$2 AND r.model=ANY($3)", id, key.ID, key.Models))
 }
 
-const selectStatus = `SELECT r.id,coalesce(r.public_model,r.model),r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at
+const selectStatus = `SELECT r.id,coalesce(r.public_model,r.model),r.state,r.delivery,r.settlement,r.posted,a.evidence,r.created_at,r.account_quote
    FROM requests r JOIN attempts a ON a.id=r.current_id`
 
 func readStatus(row pgx.Row) (Status, error) {
 	var v Status
-	err := row.Scan(&v.Request, &v.Model, &v.State, &v.Delivery, &v.Settlement, &v.Posted, &v.Evidence, &v.Created)
+	err := row.Scan(&v.Request, &v.Model, &v.State, &v.Delivery, &v.Settlement, &v.Posted, &v.Evidence, &v.Created, &v.Quote)
 	return v, err
 }
 
@@ -70,9 +72,9 @@ func (s Store) Trace(ctx context.Context, id string) (Receipt, error) {
 	var r Receipt
 	err := pgx.BeginTxFunc(ctx, s.DB.Admission, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id,model,state,delivery,settlement,posted,created_at,key_id,mode,
-   revision,generation,facts,decision,retail_max,expires_at FROM requests WHERE id=$1`, id).
+   revision,generation,facts,decision,retail_max,expires_at,account_quote FROM requests WHERE id=$1`, id).
 			Scan(&r.Request, &r.Model, &r.State, &r.Delivery, &r.Settlement, &r.Posted, &r.Created, &r.Key, &r.Mode,
-				&r.Revision, &r.Generation, &r.Facts, &r.Decision, &r.RetailMax, &r.Expires)
+				&r.Revision, &r.Generation, &r.Facts, &r.Decision, &r.RetailMax, &r.Expires, &r.Quote)
 		if err != nil {
 			return err
 		}

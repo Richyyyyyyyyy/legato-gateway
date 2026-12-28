@@ -75,9 +75,9 @@ func TestCapacityCountsPermitCommittedDuringTargetWait(t *testing.T) {
 
 	// Hold the first permit at budget commitment while it owns the slot lock.
 	owner, waiter := make(chan error, 1), make(chan error, 1)
-	go func() { owner <- a.Permit(ctx, first, "out") }()
+	go func() { owner <- permit(a, ctx, first, "out") }()
 	waitForLock(t, lock, "transactionid")
-	go func() { waiter <- b.Permit(ctx, second, "out") }()
+	go func() { waiter <- permit(b, ctx, second, "out") }()
 	waitForLock(t, lock, "advisory")
 	must(t, lock.Rollback(ctx))
 	must(t, <-owner)
@@ -108,7 +108,7 @@ func TestCapacityIncludesTheClaimingTransaction(t *testing.T) {
 	}
 	second, err := b.Admit(ctx, intent(b, "two", "different-key"))
 	must(t, err)
-	results = race(func() error { return a.Permit(ctx, first, "out") }, func() error { return b.Permit(ctx, second, "out") })
+	results = race(func() error { return permit(a, ctx, first, "out") }, func() error { return permit(b, ctx, second, "out") })
 	if !slices.Contains(results, nil) || !slices.Contains(results, journal.ErrCapacity) {
 		t.Fatalf("target capacity: %v", results)
 	}

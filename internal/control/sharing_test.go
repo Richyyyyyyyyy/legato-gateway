@@ -29,7 +29,7 @@ func TestAdministratorSharingSnapshot(t *testing.T) {
 	}
 	ctx := t.Context()
 	ticket := r.admit(t, "one", "demo")
-	check(t, r.Permit(ctx, ticket, "out"))
+	check(t, r.permit(ctx, ticket, "out"))
 	active := r.call(t, adminEnv, "sharing", "", 200)
 	for _, want := range []string{`"generation":"1"`, `"public_name":"visible"`, `"keys":["one","two"]`, `"available":"90"`, `"targets":["a","b"]`, `"held":"1"`, `"unknown":"0"`} {
 		if !strings.Contains(active, want) {

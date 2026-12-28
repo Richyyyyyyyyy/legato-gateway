@@ -37,7 +37,7 @@ func TestStatementStopsSpendWithoutChangingRetail(t *testing.T) {
 	ctx := t.Context()
 	prior, err := a.Admit(ctx, intent(a, "bridge", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, prior, "permit"))
+	must(t, permit(a, ctx, prior, "permit"))
 	st := ledger.Statement{Attempt: prior.Attempt, Pool: "shared", Unit: "USD/8", Period: "2024-01",
 		Expected: "pending", Amount: "19", Reference: strings.Repeat("a", 64)}
 	if _, err = a.RecordStatement(ctx, st); !errors.Is(err, journal.ErrInFlight) {
@@ -58,7 +58,7 @@ func TestStatementStopsSpendWithoutChangingRetail(t *testing.T) {
 	rec, err := b.RecordStatement(ctx, st)
 	must(t, err)
 	assertOverage(t, rec)
-	if err = b.Permit(ctx, next, "permit"); !errors.Is(err, ledger.ErrBudget) {
+	if err = permit(b, ctx, next, "permit"); !errors.Is(err, ledger.ErrBudget) {
 		t.Fatal("new purchasing after excess", err)
 	}
 	must(t, b.Cancel(ctx, next))
@@ -85,7 +85,7 @@ func TestStatementCanCorrectMeasuredChargeExactlyOnce(t *testing.T) {
 	ctx := t.Context()
 	first, err := a.Admit(ctx, intent(a, "one", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, first, "permit"))
+	must(t, permit(a, ctx, first, "permit"))
 	_, err = a.Complete(ctx, first, 200, eight)
 	must(t, err)
 	must(t, a.Delivered(ctx, first, true))
@@ -135,7 +135,7 @@ func TestStatementAggregatePreservesLargeAmounts(t *testing.T) {
 	y, err := b.Admit(ctx, intent(b, "bridge", "two"))
 	must(t, err)
 	for _, ticket := range []journal.Ticket{x, y} {
-		must(t, a.Permit(ctx, ticket, "sent"))
+		must(t, permit(a, ctx, ticket, "sent"))
 		must(t, a.Unknown(ctx, ticket, "timeout", 0, false))
 	}
 	st := ledger.Statement{Attempt: x.Attempt, Pool: "default", Unit: "TEST/0", Expected: "pending",
@@ -181,13 +181,13 @@ func TestWithinAttemptCorrectionCanStillExceedSharedPool(t *testing.T) {
 	ctx := t.Context()
 	x, err := a.Admit(ctx, intent(a, "bridge", "one"))
 	must(t, err)
-	must(t, a.Permit(ctx, x, "one"))
+	must(t, permit(a, ctx, x, "one"))
 	_, err = a.Complete(ctx, x, 200, eight)
 	must(t, err)
 	must(t, a.Delivered(ctx, x, true))
 	y, err := b.Admit(ctx, intent(b, "bridge", "two"))
 	must(t, err)
-	must(t, b.Permit(ctx, y, "two"))
+	must(t, permit(b, ctx, y, "two"))
 	change := ledger.Statement{Attempt: x.Attempt, Pool: "default", Unit: "TEST/0", Expected: "13", Amount: "15", Reference: strings.Repeat("c", 64)}
 	must(t, a.DB.Finish.QueryRow(ctx, "SELECT to_char(period_start,'YYYY-MM') FROM obligations WHERE attempt_id=$1", x.Attempt).Scan(&change.Period))
 	record, err := a.RecordStatement(ctx, change)

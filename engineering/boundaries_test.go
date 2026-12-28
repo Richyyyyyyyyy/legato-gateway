@@ -30,9 +30,9 @@ var imports = map[string]string{
 	"internal/protocol": "contract meter",
 	"internal/bundle":   "contract protocol",
 	"internal/egress":   "protocol",
-	"internal/site":     "bundle contract database egress ledger meter policy protocol",
-	"internal/journal":  "contract database ledger meter policy protocol site",
-	"internal/gateway":  "contract journal ledger meter protocol site",
+	"internal/site":     "account bundle contract database egress ledger meter policy protocol",
+	"internal/journal":  "account contract database ledger meter policy protocol site",
+	"internal/gateway":  "account contract journal ledger meter protocol site",
 }
 
 func permitted(owner, dep string) bool {
@@ -98,7 +98,7 @@ var writes = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from|update)\s+
 func TestHostOwnership(t *testing.T) {
 	owners := map[string]string{
 		"control": "control_operations control_drafts",
-		"site":    "releases active_release artifacts ingress_paths suspended_targets approved_policies scope_publications",
+		"site":    "account_contract releases active_release artifacts ingress_paths suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
 		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
 	}

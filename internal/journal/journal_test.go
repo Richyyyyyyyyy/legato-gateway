@@ -42,6 +42,13 @@ func intent(s journal.Store, key, idem string) journal.Intent {
 	return i
 }
 
+// Most store tests do not open a socket. The gateway tests exercise the
+// deadline on the ticket returned to the sender.
+func permit(s journal.Store, ctx context.Context, t journal.Ticket, digest string) error {
+	_, err := s.Permit(ctx, t, digest)
+	return err
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -112,8 +119,8 @@ func contend(t *testing.T, a, b journal.Store, i journal.Intent) journal.Ticket 
 func oneSuccessor(t *testing.T, a, b journal.Store, first journal.Ticket) journal.Ticket {
 	t.Helper()
 	ctx := t.Context()
-	must(t, a.Permit(ctx, first, "first"))
-	if err := b.Permit(ctx, first, "again"); !errors.Is(err, journal.ErrLost) {
+	must(t, permit(a, ctx, first, "first"))
+	if err := permit(b, ctx, first, "again"); !errors.Is(err, journal.ErrLost) {
 		t.Fatal(err)
 	}
 	var next *journal.Ticket
@@ -130,7 +137,7 @@ func oneSuccessor(t *testing.T, a, b journal.Store, first journal.Ticket) journa
 	if !slices.Contains(results, nil) || !slices.Contains(results, journal.ErrLost) || next == nil || next.Target != "b" {
 		t.Fatal(results, next)
 	}
-	if err := b.Permit(ctx, first, "late"); !errors.Is(err, journal.ErrLost) {
+	if err := permit(b, ctx, first, "late"); !errors.Is(err, journal.ErrLost) {
 		t.Fatal(err)
 	}
 	return *next
@@ -143,7 +150,7 @@ func TestTwoReplicasOneSuccessorAndOneSettlement(t *testing.T) {
 	i.Session = "conversation"
 	first := contend(t, a, b, i)
 	next := oneSuccessor(t, a, b, first)
-	must(t, b.Permit(ctx, next, "second"))
+	must(t, permit(b, ctx, next, "second"))
 	_, err := b.Complete(ctx, next, 200, eight)
 	must(t, err)
 	drain(t, a)
@@ -183,7 +190,7 @@ func TestDelegatedNeverWritesRetail(t *testing.T) {
 	i := intent(a, "bridge", "service-intent")
 	ticket, err := a.Admit(ctx, i)
 	must(t, err)
-	must(t, b.Permit(ctx, ticket, "out"))
+	must(t, permit(b, ctx, ticket, "out"))
 	_, err = b.Complete(ctx, ticket, 200, eight)
 	must(t, err)
 	must(t, b.Delivered(ctx, ticket, true))
@@ -215,7 +222,7 @@ func TestRecoveryNeverResends(t *testing.T) {
 		first, err := a.Admit(ctx, intent(a, "one", stage))
 		must(t, err)
 		if stage != "planned" {
-			must(t, a.Permit(ctx, first, "out"))
+			must(t, permit(a, ctx, first, "out"))
 		}
 		if stage == "pending" || stage == "written" {
 			_, err = a.Complete(ctx, first, 200, eight)
@@ -236,7 +243,7 @@ func TestRecoveryNeverResends(t *testing.T) {
 		case "written":
 			verify(t, b, first.Request, "succeeded", "written", "captured")
 		}
-		if err = a.Permit(ctx, first, "late"); !errors.Is(err, journal.ErrLost) {
+		if err = permit(a, ctx, first, "late"); !errors.Is(err, journal.ErrLost) {
 			t.Fatal("late permit", err)
 		}
 	}
@@ -247,7 +254,7 @@ func TestCancellationAndPermitCompete(t *testing.T) {
 	ctx := t.Context()
 	ticket, err := a.Admit(ctx, intent(a, "one", "cancel"))
 	must(t, err)
-	outcomes := race(func() error { return a.Permit(ctx, ticket, "out") }, func() error { return b.Cancel(ctx, ticket) })
+	outcomes := race(func() error { return permit(a, ctx, ticket, "out") }, func() error { return b.Cancel(ctx, ticket) })
 	if !slices.Contains(outcomes, journal.ErrLost) || !slices.Contains(outcomes, nil) {
 		t.Fatal(outcomes)
 	}

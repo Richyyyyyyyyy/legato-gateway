@@ -22,7 +22,7 @@ func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
 	if !ok || !key.Allows(id) || limit > m.MaxOutput {
 		return Model{}, 0, ErrDenied
 	}
-	if key.Mode == Delegated {
+	if r.Managed || key.Mode == Delegated {
 		return m, 0, nil
 	}
 	amount, err := m.Retail.Bound(m.MaxInput, limit)

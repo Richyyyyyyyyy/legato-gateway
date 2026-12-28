@@ -26,6 +26,10 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Account authority
+
+The default installation uses test credits. For separately reviewed integrations, the optional [local account contract](account-v1.md) uses one database transaction with the journal. Do not enable it on an existing static site. It requires an independently installed account implementation and a new isolated site. Credentials from this authority cannot be presented as delegated service identities or management tokens.
+
 ## Shared upstream capacity
 
 Use `capacity_pools` when multiple targets consume one upstream concurrency allowance. For example, add the following property to a site and set `"capacity_pool": "paired"` on both targets. Keep each target's own `concurrency`.
