@@ -31,18 +31,21 @@ type work struct {
 func (s Store) Reconcile(ctx context.Context) (bool, error) {
 	found := false
 	var w work
-	err := database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id,current_id,mode,state,delivery,charge,expires_at<=clock_timestamp(),account_quote,due_at
-   FROM requests WHERE due_at<=now() ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`).
-			Scan(&w.request, &w.attempt, &w.mode, &w.state, &w.delivery, &w.charge, &w.expired, &w.quote, &w.due)
-		if errors.Is(err, pgx.ErrNoRows) {
+	err := database.TxBatch(ctx, s.DB.Finish, func(b *pgx.Batch) {
+		b.Queue(`SELECT id,current_id,mode,state,delivery,charge,expires_at<=clock_timestamp(),account_quote,due_at
+   FROM requests WHERE due_at<=now() ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`).QueryRow(func(row pgx.Row) error {
+			err := row.Scan(&w.request, &w.attempt, &w.mode, &w.state, &w.delivery, &w.charge, &w.expired, &w.quote, &w.due)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			found = err == nil
+			return err
+		})
+	}, func(tx pgx.Tx) error {
+		if !found {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		found = true
-		if err = w.recover(ctx, tx); err != nil {
+		if err := w.recover(ctx, tx); err != nil {
 			return err
 		}
 		return w.settle(ctx, tx)
@@ -97,14 +100,14 @@ func (w work) settle(ctx context.Context, tx pgx.Tx) error {
 			result = "captured"
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE requests SET settlement=$2,posted=$3,due_at=NULL,
+	// Clearing the durable work and returning its capacity are part of
+	// the same transaction as the ledger close. Require exactly one of each.
+	var b pgx.Batch
+	b.Queue(`UPDATE requests SET settlement=$2,posted=$3,due_at=NULL,
  charge=CASE WHEN account_quote IS NOT NULL AND $2='captured' THEN $3 ELSE charge END,
- updated_at=clock_timestamp() WHERE id=$1`, w.request, result, amount)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "UPDATE workload SET pending=pending-1 WHERE singleton")
-	return err
+ updated_at=clock_timestamp() WHERE id=$1`, w.request, result, amount).Exec(expectOne(ErrLost))
+	b.Queue("UPDATE workload SET pending=pending-1 WHERE singleton").Exec(expectOne(ErrLost))
+	return tx.SendBatch(ctx, &b).Close()
 }
 
 func (w work) units(ctx context.Context, tx pgx.Tx) (meter.Units, bool, error) {
