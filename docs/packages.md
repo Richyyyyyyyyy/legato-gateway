@@ -251,7 +251,7 @@ Publish a new protocol version and repack every dependent connector together. To
 
 ### Single-call records
 
-The [lookup protocol](../examples/packages/records.json) and [connector](../examples/packages/local-records.json) describe a bounded JSON operation for a standalone test wallet. The [example site](../examples/records.json) sends only to a loopback peer. Approved packages supply all field names, paths and success values. The client can submit this synthetic input.
+The [lookup protocol](../examples/packages/records.json) and [connector](../examples/packages/local-records.json) describe a bounded JSON operation for a standalone test wallet or a [managed call account](account-v1.md#single-call-extension). The [example site](../examples/records.json) sends only to a loopback peer. Approved packages supply all field names, paths and success values. The client can submit this synthetic input.
 
 ```json
 {"model":"sample","query":"lakes","max_results":5}

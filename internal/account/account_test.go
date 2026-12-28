@@ -38,7 +38,7 @@ $$;`
 func TestLocalAccountContract(t *testing.T) {
 	db, _ := testdb.New(t)
 	ctx := t.Context()
-	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx) }
+	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx, false) }
 	if err := database.Tx(ctx, db.Admission, verify); !errors.Is(err, account.ErrContract) {
 		t.Fatal(err)
 	}
@@ -102,5 +102,53 @@ func runTransaction(t *testing.T, db *database.Pools, r account.Reservation) {
 	err = db.Admission.QueryRow(ctx, "SELECT count(*) FROM legato_account_v1.probes").Scan(&count)
 	if err != nil || count != 0 {
 		t.Fatal("partial commit", err, count)
+	}
+}
+
+// A malformed quantity or downgraded quote must never reach token settlement.
+// Even an in-range amount below the one approved call price is inconsistent.
+func TestCallQuoteAndQuantityAreExclusive(t *testing.T) {
+	db, _ := testdb.New(t)
+	ctx := t.Context()
+	if _, err := db.Admission.Exec(ctx, mock+`
+CREATE FUNCTION legato_account_v1.settle_call(text,boolean,bigint)
+RETURNS TABLE(captured boolean,amount bigint) LANGUAGE sql AS $$
+ SELECT $2,CASE WHEN $2 THEN 7::bigint ELSE 0::bigint END
+$$;`); err != nil {
+		t.Fatal(err)
+	}
+	q := account.Quote{Authority: account.CallVersion, Unit: "call", Currency: "USD", Scale: 8, Revision: 1, Ceiling: 7}
+	token := q
+	token.Authority, token.Unit = account.Version, ""
+	for _, tc := range []struct {
+		quote account.Quote
+		units meter.Units
+	}{
+		{q, meter.Units{}}, {q, meter.Units{Calls: 2}}, {q, meter.Units{Calls: 1, Input: 1}},
+		{token, meter.Units{Calls: 1}},
+	} {
+		err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
+			_, err := account.Settle(ctx, tx, "probe", tc.quote, true, tc.units)
+			return err
+		})
+		if !errors.Is(err, account.ErrContract) {
+			t.Fatal("accepted unsupported units", tc)
+		}
+	}
+	for _, edit := range []func(*account.Quote){
+		func(q *account.Quote) { q.Authority = account.Version },
+		func(q *account.Quote) { q.Unit = "" },
+		func(q *account.Quote) { q.Unit = "invalid" },
+		func(q *account.Quote) { q.Ceiling = 8 },
+	} {
+		bad := q
+		edit(&bad)
+		err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
+			_, err := account.Settle(ctx, tx, "probe", bad, true, meter.Units{Calls: 1})
+			return err
+		})
+		if !errors.Is(err, account.ErrContract) {
+			t.Fatal("accepted unsupported quote", bad)
+		}
 	}
 }

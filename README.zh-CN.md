@@ -14,7 +14,7 @@ Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录
 
 **共用连接包的目标会一起暂停。** 当上游响应缺少必要用量、计量冲突，或流正常结束却缺少约定终帧时，使用同名连接包的目标都会[暂停接单](docs/operations.md#connector-suspension)。升级后这条规则也适用于已有的暂停记录。恢复服务前请核对受影响的线路。
 
-**升级已有站点前**，请验证备份能恢复，排空在途请求并停止所有旧版写入进程。迁移 014 和 015 分别记录入口归属和固定账户类型。旧版本未保存完整路径历史，请先盘点旧入口，重新批准当前站点后再增加别名。完整发布会重置手动绑定并重新开放已暂停的目标。请核对[升级步骤](docs/operations.md#upgrade-an-existing-site)和[演练记录](docs/verification.md#account-authority-upgrade)。
+**升级已有站点前**，请验证备份能恢复，排空在途请求并停止所有旧版写入进程。迁移 014 和 015 分别记录入口归属和固定账户类型。迁移 016 区分按次报价与按 token 报价。旧版本未保存完整路径历史，请先盘点旧入口，重新批准当前站点后再增加别名。完整发布会重置手动绑定并重新开放已暂停的目标。请核对[升级步骤](docs/operations.md#upgrade-an-existing-site)和[演练记录](docs/verification.md#account-authority-upgrade)。
 
 **凡是协议中声明了 `request.tools` 的站点，都要先检查协议版本。** 即使只转发文本、目标设置了 `tools: false`，共享旧版 Chat 1.0.1 也需要升级。请按[升级说明](docs/packages.md#tool-output-authorization)一起更新共享协议的所有连接包、摘要和站点审批。
 

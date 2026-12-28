@@ -34,7 +34,7 @@ func (c Config) checkAuthority() error {
 
 func (m Model) emptyTestRates() bool {
 	p := m.Retail
-	return p != nil && p.Input == 0 && p.Cached == 0 && p.Output == 0 && (p.CacheWrite == nil || *p.CacheWrite == 0)
+	return p != nil && p.Input == 0 && p.Cached == 0 && p.Output == 0 && (p.CacheWrite == nil || *p.CacheWrite == 0) && (p.Call == nil || *p.Call == 0)
 }
 
 func (r *Runtime) registerSecret(id, raw string) error {
@@ -49,11 +49,20 @@ func (r *Runtime) registerSecret(id, raw string) error {
 	return nil
 }
 
+func (r *Runtime) verifyAccount(ctx context.Context, tx pgx.Tx) error {
+	for _, model := range r.Models {
+		if model.Retail.Call != nil {
+			return account.Verify(ctx, tx, true)
+		}
+	}
+	return account.Verify(ctx, tx, false)
+}
+
 func (r *Runtime) bindAccount(ctx context.Context, tx pgx.Tx) error {
 	name := "builtin"
 	if r.Managed {
 		name = account.Version
-		if err := account.Verify(ctx, tx); err != nil {
+		if err := r.verifyAccount(ctx, tx); err != nil {
 			return err
 		}
 	}

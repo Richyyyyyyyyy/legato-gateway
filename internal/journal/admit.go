@@ -237,10 +237,12 @@ func (i Intent) reserve(ctx context.Context, tx pgx.Tx, b *pgx.Batch, siteID str
 	if !managed {
 		return ledger.Reserve(ctx, tx, i.Key.WalletID(), t.Request, bound, expires)
 	}
-	quote, err := account.Reserve(ctx, tx, account.Reservation{
-		Site: siteID, Grant: g, Request: t.Request, Model: t.Model.ID, Input: t.Model.MaxInput, Output: t.Limit,
-		CacheWrite: t.Model.Retail.CacheWrite != nil, Expires: expires,
-	})
+	r := account.Reservation{Site: siteID, Grant: g, Request: t.Request, Model: t.Model.ID,
+		Call: t.Model.Retail.Call != nil, Expires: expires}
+	if !r.Call {
+		r.Input, r.Output, r.CacheWrite = t.Model.MaxInput, t.Limit, t.Model.Retail.CacheWrite != nil
+	}
+	quote, err := account.Reserve(ctx, tx, r)
 	if err != nil {
 		return err
 	}

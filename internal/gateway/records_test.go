@@ -151,7 +151,7 @@ func TestCallWriteFailureKeepsOnlyProcurement(t *testing.T) {
 	}
 }
 
-func TestCallGrantsRequireMatchingRatesAndWallet(t *testing.T) {
+func TestCallGrantsRequireMatchingRatesAndAuthority(t *testing.T) {
 	for _, edit := range []func(*site.Config){
 		func(c *site.Config) { c.Models[0].Retail = &meter.Rates{} },
 		func(c *site.Config) { c.Targets[0].Cost = &meter.Rates{} },
@@ -165,7 +165,6 @@ func TestCallGrantsRequireMatchingRatesAndWallet(t *testing.T) {
 			c.AccountContract = "postgres-v1"
 			k := &c.Keys[0]
 			k.Secret, k.Credits, k.MaxCharge = "", 0, 0
-			*c.Models[0].Retail.Call = 0
 		},
 	} {
 		c := recordsConfig(t)

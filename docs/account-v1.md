@@ -4,9 +4,9 @@
 
 This interface is for a separately reviewed local account authority in the **same PostgreSQL database** as the gateway. This page defines the adapter contract. Only an explicitly configured site can activate it. Do not install any code from a protocol archive. The sample is synthetic, with no customer data or external payment service.
 
-The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions. A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
+The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions plus two optional [single-call routines](#single-call-extension). A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
 
-The four SQL signatures and return formats below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The internal Go adapter is not a plugin API.
+The SQL signatures and return formats below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The internal Go adapter is not a plugin API.
 
 ## Enable on an isolated site
 
@@ -38,6 +38,21 @@ Amounts are integers in units of 10⁻⁸ of the stated three-letter uppercase c
 
 1. The model endpoint resolves the caller before the journal starts admission. Treat this lookup as provisional. After the journal serializes and checks idempotency, recheck the stamp and reserve exactly once in the admission transaction. Refuse missing prices and unsupported counter shapes. No transaction may span the upstream request.
 2. For each permitted attempt, lock and recheck the original authority after contention. Return a deadline. The host enforces it alongside the request and approval clocks, rechecks after commit and carries it through the final network write. Only the request deadline governs a response already in progress. The account function alone cannot issue or recover a send permit.
-3. Preserve terminal evidence before writing the final bytes. Only the journal can declare a verified, delivered result eligible. For a release, supply four zero counters. On settlement the authority must recheck the hold expiry under lock, apply the original pricing, post balanced movements, release the remainder and persist an idempotent receipt in the same transaction. Never send a new model request on recovery.
+3. Preserve terminal evidence before writing the final bytes. Only the journal can declare a verified, delivered result eligible. For a token release, supply four zero counters. On settlement the authority must recheck the hold expiry under lock, apply the original pricing, post balanced movements, release the remainder and persist an idempotent receipt in the same transaction. Never send a new model request on recovery.
 
 Use SQLSTATE `P5101` or `P5102` for unavailable credit or quota, `P5103` for capacity, `P5104` for denied authority and `P5105` for an unavailable approved price. Other errors fail closed without forwarding database detail. A production implementation needs independent tests for alternate identities, concurrent limits, price changes, revocation and recovery.
+
+## Single-call extension
+
+The [record protocol](packages.md#single-call-records) uses the same `postgres-v1` account site, grant intersection, transaction boundaries, permit deadline and recovery worker. Install the original four functions on every managed site. Sites publishing any call model also require both functions below in `legato_account_v1`. Model grants may include both kinds of model. Keep token and call rate revisions, quantities and receipts unambiguous for every granted model. The site file must explicitly set the test retail rate to `{"call":0}` on a managed call model. Keep procurement priced independently.
+
+| Routine | Parameters in order | Result columns in order |
+| --- | --- | --- |
+| `reserve_call` | site, credential ID, template ID, stamp, model ID and request ID as text, expiry timestamptz | ceiling atoms bigint, currency text, epoch bigint, revision bigint |
+| `settle_call` | request ID text, eligible boolean, calls bigint | captured boolean, posted atoms bigint |
+
+Reserve exactly one approved call. The reservation must share the payer, credential, concurrency, funds, quota, expiry and permit checks of the base contract. An unavailable call rate must deny admission. Bind the unit, version and exact amount to the request ID. The request byte bound and record limit never enter a token pricing formula. A verified, written call supplies `true, 1`. A release supplies `false, 0`. Reject any other pairing or a request of the wrong unit in **both** settlement functions. Recheck under lock before settlement. On capture the posted amount must equal the original one-call ceiling, even if explicitly zero. On release it must be zero. Replays cannot change the prior decision.
+
+Migration 016 checks the two quote shapes against durable request facts. Token quotes retain `authority="postgres-v1"` and omit `unit`. A call quote carries `authority="postgres-v1-call"` and `unit="call"`. This additional quote version lets an older reconciler reject the receipt even if it ignores new JSON members. The installed site authority remains `postgres-v1`. A changed catalog cannot reinterpret an earlier request. Until the last managed call closes, keep `settle_call` and the original hold and rate records available, even after removing all call routes. A missing or malformed settlement result leaves recovery pending. No fallback function or new send is allowed.
+
+Follow the [upgrade procedure](operations.md#upgrade-an-existing-site) before installing this contract. The [mixed-site tests](../internal/gateway/account_calls_test.go) use a [synthetic extension](../internal/gateway/testdata/account_calls.sql). They illustrate dispatch and recovery and do not implement commercial accounting.

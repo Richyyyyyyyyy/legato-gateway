@@ -327,15 +327,15 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 	return connectors, nil
 }
 
-func (m Model) validateRetail(route Ingress, managed bool) error {
+func (m Model) validateRetail(route Ingress) error {
 	if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
 		return fmt.Errorf("model %s: invalid rates or limits", m.ID)
 	}
 	if (route.Usage.Unit == "call") != (m.Retail.Call != nil) {
 		return errors.New("retail call rate must match protocol unit")
 	}
-	if m.Retail.Call != nil && (managed || m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
-		return errors.New("call billing requires bounded records and a built-in wallet")
+	if m.Retail.Call != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
+		return errors.New("call billing requires bounded records")
 	}
 	if route.Usage.SeparateCacheWrite != (m.Retail.CacheWrite != nil) {
 		return fmt.Errorf("model %s: retail cache_write rate must match protocol units", m.ID)
@@ -349,7 +349,7 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !found {
 			return fmt.Errorf("invalid model or missing protocol for %s", m.ID)
 		}
-		if err := m.validateRetail(route, r.Managed); err != nil {
+		if err := m.validateRetail(route); err != nil {
 			return err
 		}
 		r.Models[m.ID] = m
