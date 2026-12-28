@@ -183,6 +183,9 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 		}
 		h.Fingerprint = r.Fingerprint
 		h.Generation = h.Revision
+		if err := r.publishCatalog(ctx, tx, h.Generation); err != nil {
+			return err
+		}
 		h.scopes = overrides{}
 		h.Bindings = make(map[string]string, len(r.Keys))
 		for _, k := range r.Keys {
