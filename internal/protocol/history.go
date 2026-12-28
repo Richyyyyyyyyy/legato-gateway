@@ -25,8 +25,9 @@ type CallHistory struct {
 // ReturnedCall permits a previously completed item to retain its item
 // identity and status. The peer still receives client-supplied history.
 type ReturnedCall struct {
-	ID     string  `json:"id"`
-	Status ItemTag `json:"status"`
+	Decoded string  `json:"decoded_arguments,omitempty"`
+	ID      string  `json:"id"`
+	Status  ItemTag `json:"status"`
 }
 
 // HasCallHistory is independent of whether a live catalog was supplied.
@@ -41,6 +42,9 @@ func (h CallHistory) validate(i TextItems) error {
 	fields := []string{i.Actor, i.Text, i.Tag.Field, h.ID, h.Name, h.Arguments, h.Output}
 	if h.Returned != nil {
 		fields = append(fields, h.Returned.ID, h.Returned.Status.Field)
+		if h.Returned.Decoded != "" {
+			fields = append(fields, h.Returned.Decoded)
+		}
 		if !contract.ID(h.Returned.Status.Value) {
 			return errors.New("invalid returned call status")
 		}
@@ -81,6 +85,7 @@ func (p Protocol) compatibleRoundTrip() bool {
 // A group may contain parallel calls and results in any matching order.
 // Once results start, all must arrive before the next call or message.
 type historyState struct {
+	project   bool
 	reserved  map[string]bool
 	seen      map[string]bool // true while the result is still missing
 	pending   int
@@ -122,7 +127,7 @@ func (s *historyState) acceptCall(h *CallHistory, item object, id string) bool {
 		if len(item) != 4 {
 			return false
 		}
-	} else if !s.reserveIDs(h.Returned, item, id) {
+	} else if !s.checkCopy(h, item) || !s.reserveIDs(h.Returned, item, id) {
 		return false
 	}
 	args := stringValue(item[h.Arguments])

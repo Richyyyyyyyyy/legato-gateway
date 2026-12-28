@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	projected           jsontext.Value
 	functions, previous map[string]bool
 	ContentBytes        int
 	Model               string
@@ -121,6 +122,9 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 			return nil, err
 		}
 	}
+	if in.projected != nil {
+		o[s.Content] = in.projected
+	}
 	wire := c.wireSpec(s, o)
 	out, err := encode(o)
 	if err != nil || len(out) > MaxBody {
@@ -134,7 +138,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory {
 		return ErrInvalid
 	}
-	if !c.sameOptions(in.body, check.body) {
+	if check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {

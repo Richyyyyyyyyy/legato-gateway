@@ -104,6 +104,10 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 	if i == nil || (s.ContentType != "array" && s.ContentType != "text_or_array") {
 		return false
 	}
+	return i.validTranscript(v, in)
+}
+
+func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 	remaining := 1024 // Shared by every part array in this request.
 	var history historyState
 	ok := validObjects(v, 1024, func(item object) bool {
@@ -116,7 +120,17 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 	})
 	in.CallHistory = len(history.seen) != 0
 	in.previous = history.reserved
-	return ok && history.pending == 0
+	if !ok || history.pending != 0 {
+		return false
+	}
+	if history.project {
+		data, err := i.withoutCopies(v)
+		if err != nil {
+			return false
+		}
+		in.projected = data
+	}
+	return true
 }
 
 func (i TextItems) validMessage(item object, remaining *int) bool {

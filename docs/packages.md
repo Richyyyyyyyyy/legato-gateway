@@ -216,7 +216,9 @@ To reuse an earlier completed function item and separately allow new definitions
 }
 ```
 
-This permits exactly two extra fields together on a historical call, the item ID and the completed status. Ordinary four-field calls remain valid. The history tag, message tag value, call tag, method name, argument and call ID fields, returned ID and status must match the output contract. Both declarations must specify the same allowed functions and the same ordered argument lists. The caller may declare only a subset for the current turn. Every earlier call must still have a result. Keep all historical item and call IDs unique and do not reuse them for new output.
+This permits two extra fields together on a historical call, the item ID and the completed status. Ordinary four-field calls remain valid. The history tag, message tag value, call tag, method name, argument and call ID fields, returned ID and status must match the output contract. Both declarations must specify the same allowed functions and the same ordered argument lists. The caller may declare only a subset for the current turn. Every earlier call must still have a result. Keep all historical item and call IDs unique and do not reuse them for new output.
+
+Optionally name a client-only `decoded_arguments` field inside `returned`. A six-field completed call may then carry one extra object. Its keys and decoded string values must match the original encoded argument object exactly. Member order and JSON escapes may differ. Null, other types, changed values, new keys and duplicate fields fail. The copy is removed before dispatch. The original argument string is preserved. A short call or result cannot carry this field. Without an explicit declaration the extra field stays invalid.
 
 Connectors for this joint profile must approve both `tools` and `call_history` or neither. Plain text can use a connector with neither permission. A prior call alone cannot enable another call. The single preview flag selects the same combined transport grant for either kind of tool-bearing input. Use new versioned pins for this profile and revert them together to remove it.
 
