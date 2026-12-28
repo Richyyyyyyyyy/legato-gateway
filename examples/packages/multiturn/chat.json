@@ -1,0 +1,68 @@
+{
+  "name": "text.chat",
+  "version": "1.2.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/chat/completions",
+    "auth": {"name": "Authorization", "prefix": "Bearer "},
+    "request": {
+      "model": "model",
+      "content": "messages",
+      "content_type": "array",
+      "items": {
+        "actor": "role", "text": "content", "roles": ["system", "developer", "user", "assistant"],
+        "parts": {
+          "kind": "type", "text": "text",
+          "by_role": {"system": "text", "developer": "text", "user": "text", "assistant": "text"}
+        }
+      },
+      "limit": "max_tokens",
+      "default_limit": 256,
+      "stream": "stream",
+      "tools": "tools",
+      "stream_flag": {"field": "stream_options", "key": "include_usage"},
+      "options": {"temperature": "number", "top_p": "probability"}
+    },
+    "response": {
+      "model": "model",
+      "result": "choices.0.message",
+      "finish": "choices.0.finish_reason",
+      "success": ["stop", "length", "tool_calls"],
+      "tools": {
+        "items": "choices.0.message.tool_calls",
+        "id": "id",
+        "arguments": "function.arguments",
+        "finish": "tool_calls"
+      },
+      "guards": [
+        {"path": "function_call", "absent": true},
+        {"path": "tool_calls", "absent": true},
+        {"path": "choices.*.function_call", "absent": true},
+        {"path": "choices.*.tool_calls", "absent": true},
+        {"path": "choices.*.delta.function_call", "absent": true},
+        {"path": "choices.*.message.function_call", "absent": true}
+      ]
+    },
+    "stream": {
+      "marker": "[DONE]",
+      "chunk": "choices.0.delta",
+      "tools": {
+        "items": "choices.0.delta.tool_calls",
+        "index": "index",
+        "id": "id",
+        "fragment": "function.arguments"
+      }
+    },
+    "usage": {
+      "unit": "tokens",
+      "mode": "cumulative",
+      "path": "usage",
+      "input": "prompt_tokens",
+      "cached": "prompt_tokens_details.cached_tokens",
+      "cache_included": true,
+      "output": "completion_tokens",
+      "total": "total_tokens"
+    }
+  }
+}

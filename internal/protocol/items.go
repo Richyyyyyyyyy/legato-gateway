@@ -13,9 +13,24 @@ import (
 // TextItems keeps the wire names and accepted speaker values in the protocol.
 // A text-only route cannot silently pass through file references or media.
 type TextItems struct {
-	Actor string   `json:"actor"`
-	Text  string   `json:"text"`
-	Roles []string `json:"roles"`
+	Actor string     `json:"actor"`
+	Text  string     `json:"text"`
+	Roles []string   `json:"roles"`
+	Tag   *ItemTag   `json:"tag,omitempty"`
+	Parts *TextParts `json:"parts,omitempty"`
+}
+
+// ItemTag permits one optional discriminator with a fixed value.
+type ItemTag struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+// TextParts grants a single part kind per role. Omitted roles stay string-only.
+type TextParts struct {
+	Kind   string            `json:"kind"`
+	Text   string            `json:"text"`
+	ByRole map[string]string `json:"by_role"`
 }
 
 func (s RequestSpec) validateContent() error {
@@ -24,30 +39,83 @@ func (s RequestSpec) validateContent() error {
 		if s.Items != nil {
 			return errors.New("text content cannot declare item fields")
 		}
-	case "array":
-		if s.Items == nil || !unique([]string{s.Items.Actor, s.Items.Text}, fieldPattern.MatchString) {
-			return errors.New("array content needs distinct actor and text fields")
+		return nil
+	case "array", "text_or_array":
+		if s.Items == nil {
+			return errors.New("array content requires items")
 		}
-		if len(s.Items.Roles) < 1 || len(s.Items.Roles) > 32 || !unique(s.Items.Roles, contract.ID) {
-			return errors.New("invalid actor roles")
-		}
+		return s.Items.validate()
 	default:
-		return errors.New("content_type must be array or text")
+		return errors.New("content_type must be array, text or text_or_array")
+	}
+}
+
+func (i TextItems) validate() error {
+	fields := []string{i.Actor, i.Text}
+	if i.Tag != nil {
+		if !contract.ID(i.Tag.Value) {
+			return errors.New("invalid item tag value")
+		}
+		fields = append(fields, i.Tag.Field)
+	}
+	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
+		return errors.New("invalid or overlapping item fields")
+	}
+	if len(i.Roles) < 1 || len(i.Roles) > 32 || !unique(i.Roles, contract.ID) {
+		return errors.New("invalid actor roles")
+	}
+	if i.Parts != nil {
+		return i.Parts.validate(i.Roles)
+	}
+	return nil
+}
+
+func (p TextParts) validate(roles []string) error {
+	if !fieldPattern.MatchString(p.Kind) || !fieldPattern.MatchString(p.Text) || overlaps(p.Kind, p.Text) {
+		return errors.New("invalid or overlapping part fields")
+	}
+	if len(p.ByRole) == 0 || len(p.ByRole) > len(roles) {
+		return errors.New("parts require a kind for at least one declared role")
+	}
+	for role, kind := range p.ByRole {
+		if !slices.Contains(roles, role) || !contract.ID(kind) {
+			return errors.New("invalid part role or kind")
+		}
 	}
 	return nil
 }
 
 func (s RequestSpec) validContent(v jsontext.Value) bool {
-	if s.ContentType == "text" {
-		return strings.TrimSpace(stringValue(v)) != ""
+	if v.Kind() == '"' {
+		return (s.ContentType == "text" || s.ContentType == "text_or_array") && strings.TrimSpace(stringValue(v)) != ""
 	}
-	if s.Items == nil {
+	i := s.Items
+	if i == nil || (s.ContentType != "array" && s.ContentType != "text_or_array") {
 		return false
 	}
+	remaining := 1024 // Shared by every part array in this request.
 	return validObjects(v, 1024, func(item object) bool {
-		actor := stringValue(item[s.Items.Actor])
-		return len(item) == 2 && slices.Contains(s.Items.Roles, actor) && item[s.Items.Text].Kind() == '"'
+		actor := stringValue(item[i.Actor])
+		if !slices.Contains(i.Roles, actor) || !i.validShape(item) {
+			return false
+		}
+		content := item[i.Text]
+		if content.Kind() == '"' {
+			return true
+		}
+		p := i.Parts
+		if p == nil || p.ByRole[actor] == "" {
+			return false
+		}
+		return validObjects(content, remaining, func(part object) bool {
+			remaining--
+			return len(part) == 2 && stringValue(part[p.Kind]) == p.ByRole[actor] && stringValue(part[p.Text]) != ""
+		})
 	})
+}
+
+func (i TextItems) validShape(item object) bool {
+	return len(item) == 2 || len(item) == 3 && i.Tag != nil && stringValue(item[i.Tag.Field]) == i.Tag.Value
 }
 
 func validObjects(v jsontext.Value, maximum int, accept func(object) bool) bool {

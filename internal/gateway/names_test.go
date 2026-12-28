@@ -3,6 +3,7 @@ package gateway_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,11 @@ import (
 
 func namedRoutes(t *testing.T, hits *atomic.Int32) *rig {
 	t.Helper()
+	return observeNamedRoutes(t, hits, nil)
+}
+
+func observeNamedRoutes(t *testing.T, hits *atomic.Int32, inspect func(*http.Request)) *rig {
+	t.Helper()
 	wire, err := os.ReadFile(filepath.Join(testdb.Examples, "local.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +37,9 @@ func namedRoutes(t *testing.T, hits *atomic.Int32) *rig {
 	}
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		hits.Add(1)
+		if inspect != nil {
+			inspect(q)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch q.URL.Path {
 		case path:
@@ -168,5 +177,60 @@ func TestPublicNameRequiresAnUnambiguousCatalog(t *testing.T) {
 	c.Models[0].PublicName = "alias"
 	if _, err := site.Compile(c, testdb.Examples, testdb.Secret); err == nil || !strings.Contains(err.Error(), "delegated grants") {
 		t.Fatal(err)
+	}
+}
+
+func TestMultiTurnInputsRequireApprovedProfiles(t *testing.T) {
+	const chat = `[{"role":"user","content":[{"type":"text","text":"one"},{"type":"text","text":"two"}]},{"role":"assistant","content":"ok"}]`
+	const turns = `[{"role":"developer","content":"begin"},{"type":"message","role":"user","content":[{"type":"input_text","text":"one"}]},{"role":"assistant","content":[{"type":"output_text","text":"two"}]}]`
+	const responses = "/v1/responses"
+	const ask = `{"model":"shared","input":` + turns + `,"max_output_tokens":4}`
+	const talk = `{"model":"shared","messages":` + chat + `,"max_tokens":4}`
+	var hits atomic.Int32
+	r := observeNamedRoutes(t, &hits, func(q *http.Request) {
+		raw, err := io.ReadAll(q.Body)
+		want := `"messages":` + chat
+		if q.URL.Path == responses {
+			want = `"input":` + turns
+		}
+		if err != nil || !strings.Contains(string(raw), want) || !strings.Contains(string(raw), `"model":"local-demo"`) {
+			t.Errorf("unexpected upstream content %s: %v", raw, err)
+		}
+	})
+	r.run(t, namedRequest(path, talk), 400)
+	r.run(t, namedRequest(responses, ask), 400)
+	old := r.config
+	next := old
+	next.Archives = []site.Lock{
+		{File: "packages/multiturn/local-chat.legato", Digest: "a33ee34162ad22a1c2bbd73f17f7c4f1cf3b4bd240483db170774408fdd28042"},
+		{File: "packages/multiturn/local-responses.legato", Digest: "df47404df429b224a3a50c75eb45f9c8f5003c616be1b78df0619a88fde4873a"},
+	}
+	r.replaceCatalog(t, next, 1)
+	for _, invalid := range []string{
+		strings.Replace(ask, "input_text", "output_text", 1),
+		strings.Replace(ask, "output_text", "input_text", 1),
+		strings.Replace(ask, "message", "function_call", 1),
+		strings.Replace(ask, "input_text", "input_image", 1),
+		strings.Replace(ask, `"text":"one"`, `"text":"one","Text":"extra"`, 1),
+		strings.Replace(ask, `"text":"one"`, `"text":"one","te\u0078t":"extra"`, 1),
+		strings.Replace(ask, `"content":"begin"`, `"content":"begin","tool_calls":[]`, 1),
+	} {
+		r.run(t, namedRequest(responses, invalid), 400)
+	}
+	r.run(t, namedRequest(path, strings.Replace(talk, `"text","text"`, `"image_url","text"`, 1)), 400)
+	r.run(t, namedRequest(path, strings.Replace(talk, `"assistant"`, `"tool"`, 1)), 400)
+	r.run(t, namedRequest(path, strings.Replace(talk, `"max_tokens"`, `"tools":[{"name":"demo"}],"max_tokens"`, 1)), 503)
+	for endpoint, body := range map[string]string{path: talk, responses: ask} {
+		w := r.run(t, namedRequest(endpoint, body), 200)
+		replay := r.run(t, namedRequest(endpoint, body), 409)
+		if !strings.Contains(w.Body.String(), `"model":"shared"`) || replay.Header().Get(gateway.HeaderID) != r.receipt(t, w).Request {
+			t.Fatal(w.Body, replay.Body)
+		}
+	}
+	r.replaceCatalog(t, old, 2)
+	r.run(t, namedRequest(path, talk), 400)
+	r.run(t, namedRequest(responses, ask), 400)
+	if hits.Load() != 2 {
+		t.Fatalf("got %d sends, want exactly two", hits.Load())
 	}
 }

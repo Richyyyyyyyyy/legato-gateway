@@ -1,0 +1,11 @@
+{
+  "name": "local.responses",
+  "version": "1.1.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/responses",
+    "streaming": true,
+    "tools": false
+  }
+}

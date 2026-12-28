@@ -4,6 +4,12 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Multi-turn text inputs
+
+A [gateway test](../internal/gateway/names_test.go) with disposable PostgreSQL and a loopback HTTP peer exercised the optional [text part declarations](packages.md#request). The original profiles rejected both new arrays. After a site update, one Chat request and one Responses request using the same public name reached the peer with the expected native model and ordered messages. Replays, swapped part kinds, malformed fields, media and unauthorized tools produced no additional sends. Restoring the original pins rejected both arrays again.
+
+[Protocol tests](../internal/protocol/items_test.go) cover alternate wire names, top-level renaming, string input and the request-wide part limit. [Repacking](../engineering/boundaries_test.go) checks both sets of archives byte for byte. The gateway exercise used JSON responses from a synthetic peer. It does not establish live peer compatibility, tool history or continuation support.
+
 ## Standalone sharing and upgrade
 
 Two independent Windows processes shared one PostgreSQL database in a v0.4.0 rehearsal. Two Keys drew from the same 10,000 test credits. Two protocols used the same caller-facing name, different internal IDs and different prices. Each target allowed two concurrent permits. Their common pool allowed one. Only synthetic requests reached a local peer.

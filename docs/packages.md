@@ -47,7 +47,33 @@ A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attem
 
 ### Request
 
-`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. `content_type` is `text` for a nonblank string or `array` for 1 to 1,024 text items. Array protocols must declare `items.actor` and `items.text` as distinct field names and `items.roles` as a finite list of allowed speaker values. Each item contains exactly the declared speaker and string content. Media and file parts are rejected. The host leaves message and tool order intact. Approve only same-protocol targets with compatible payload semantics. There is no tokenizer, tool execution, remote file fetching, continuation migration or nested schema translation.
+`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. The protocol chooses one `content_type`.
+
+| Type | Accepted content |
+| --- | --- |
+| `text` | A nonblank string. Omit `items`. |
+| `array` | An array of 1 to 1,024 messages matching `items`. |
+| `text_or_array` | Either of the above. Declare `items` for the array form. |
+
+Every message needs the exact fields named by `items.actor` and `items.text`. The actor must match one of 1 to 32 distinct identifiers in `items.roles`. The content is a string unless the protocol also permits text parts. Extra fields, case variants of declared fields and duplicate keys are rejected. Field names within each object must be distinct even ignoring case. Recheck older declarations for case collisions before upgrading.
+
+- Optional `items.tag` permits one additional field on a message. If present, the field named by `field` must equal the literal identifier in `value`.
+- Optional `items.parts` allows a nonempty array in place of a message string. Each part has exactly two fields. The field named by `kind` must equal the identifier assigned to the actor in `by_role`. The field named by `text` must contain a nonempty string. Map at least one declared role. Unmapped roles still require a string. All messages together can contain at most 1,024 parts.
+
+See the optional [Chat](../examples/packages/multiturn/chat.json) and [Responses](../examples/packages/multiturn/responses.json) profiles. Chat permits only `text` parts. In this Responses example a caller supplies the entire history. The optional message tag is shown on the second turn.
+
+```json
+{
+  "model": "shared",
+  "input": [
+    {"role": "user", "content": [{"type": "input_text", "text": "Name a tree."}]},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Oak."}]},
+    {"role": "user", "content": "Name another."}
+  ]
+}
+```
+
+These profiles preserve message and part order. They reject tool history, media, files and private continuation IDs. The host performs no tokenization, execution, fetching or nested translation. Approve only peers that support the declared shapes and role meanings. The original example sites retain their narrower inputs. To enable parts, publish the new protocol and every dependent connector together and approve the replacement pins. Restore the old pins in another revision to roll back. Existing receipts retain their original evidence.
 
 An omitted output limit uses `default_limit`, a positive integer. The final request always contains this limit and the target's native model. Both are re-read after mapping. Streaming uses a boolean flag. Optional `stream_flag` inserts a single nested true flag declared by `field` and `key`. An incoming override must exactly match it and requires streaming. `tools` must contain 1 to 32 nonempty objects when present. Only grant tool capability to peers that can safely interpret the approved tool definitions.
 
