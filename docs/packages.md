@@ -18,13 +18,13 @@ legato pack -protocol examples/packages/chat.json -connector my-connector.json -
 
 A single archive is one strict UTF-8 JSON document of at most 128 KiB. It carries `format`, `protocol`, `protocol_sha256`, `connector` and `connector_sha256`. Use the CLI to produce the exact serialization. The connector digest includes the protocol digest. Reusing a published name and version with different content is rejected at activation, even if the new file has a valid pin. Updating a protocol also requires updating dependent connector versions.
 
-Two connectors can share one protocol digest. The protocol owns the public POST route. Removing one connector and its targets preserves the other route. Two different protocol digests cannot claim the same route or protocol name in one site. Omit the final unused protocol's models and grants when removing all of its archives.
+Two connectors can share one protocol digest. The protocol owns the public POST route. Removing one connector and its targets preserves the other route. Two different protocol digests cannot claim the same POST route or protocol name in one site. Omit the final unused protocol's models and grants when removing all of its archives.
 
 ## Common fields
 
 Each section requires `name`, `author`, `license`, `version` and `spec`. Use ASCII letters or digits for the first character of an identifier and letters, digits, dots, underscores or hyphens thereafter. Identifiers have at most 96 characters. Use three unsigned version components, for example `1.2.0`. Use a license identifier you are entitled to publish.
 
-Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. The HTTP method is always POST.
+Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. Inference uses POST. Only [model discovery](#model-discovery) can declare read-only GET operations.
 
 A field name starts with an ASCII letter or underscore and contains at most 64 letters, digits, underscores or hyphens. A selector is a dot-separated sequence of up to eight field names or a `0` selecting the first array element. No expressions or wildcards are evaluated.
 
@@ -34,8 +34,27 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 | Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
 | Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
-| Connector | `tools`, `streaming` | Booleans, off by default. The protocol must declare matching support. |
+| Connector | `tools`, `streaming`, `call_history` | Booleans, off by default. The protocol must declare matching support. History and new tool calls have separate permissions. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
+
+### Model discovery
+
+An optional `spec.discovery` on a protocol declares an authenticated GET collection at `path` and a detail lookup at that exact path followed by a slash and one public model name. Both inherit the protocol's credential header. The [sample site](../examples/discovery.json) installs the [Chat](../examples/packages/discovery/chat.json) and [Responses](../examples/packages/discovery/responses.json) packages. This is the Chat declaration.
+
+```json
+{
+  "path": "/v1/models", "items": "data", "id": "id", "tag": "object",
+  "list": "list", "item": "model", "labels": "protocols", "label": "chat-completions"
+}
+```
+
+- `tag` names the discriminator field. Its two literal identifier values `list` and `item` must differ. `items` names the array of entries. `id` names the public model field. No other model attributes or inferred timestamps are included.
+- Optionally declare `labels` and `label` together. `labels` names the array of caller-visible protocol identifiers. `label` is this protocol's public identifier. Omit both for a response without this extension. All field names must be distinct even ignoring case.
+- Sharing a discovery path requires identical authentication and output declarations except for unique public labels. Other discovery paths cannot nest or collide, including case-only variants. Keep the namespace separate from inference routes, aliases, control and reserved paths. A protocol without a matching declaration contributes no models.
+
+The Responses 1.3.0 discovery example retains the [completed function history](#completed-function-history) input contract and text-only output guards from version 1.2.0. Its [connector](../examples/packages/discovery/local-responses.json) explicitly accepts that history. Discovery alone grants no permission to submit history or receive new calls.
+
+Publish a new protocol version and repack all dependent connectors before approving replacement pins. To remove discovery restore the earlier approved pins in a new revision. Existing request receipts are unchanged. See [authorization and examples](operations.md#client-model-discovery).
 
 ### Connector-specific mappings
 
@@ -47,11 +66,98 @@ A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attem
 
 ### Request
 
-`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. `content_type` is `text` for a nonblank string or `array` for 1 to 1,024 text items. Array protocols must declare `items.actor` and `items.text` as distinct field names and `items.roles` as a finite list of allowed speaker values. Each item contains exactly the declared speaker and string content. Media and file parts are rejected. The host leaves message and tool order intact. Approve only same-protocol targets with compatible payload semantics. There is no tokenizer, tool execution, remote file fetching, continuation migration or nested schema translation.
+`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. The protocol chooses one `content_type`.
+
+| Type | Accepted content |
+| --- | --- |
+| `text` | A nonblank string. Omit `items`. |
+| `array` | An array of 1 to 1,024 messages matching `items`. |
+| `text_or_array` | Either of the above. Declare `items` for the array form. |
+
+Every message needs the exact fields named by `items.actor` and `items.text`. The actor must match one of 1 to 32 distinct identifiers in `items.roles`. The content is a string unless the protocol also permits text parts. Extra fields, case variants of declared fields and duplicate keys are rejected. Field names within each object must be distinct even ignoring case. Recheck older declarations for case collisions before upgrading.
+
+- Optional `items.tag` permits one additional field on a message. If present, the field named by `field` must equal the literal identifier in `value`.
+- Optional `items.parts` allows a nonempty array in place of a message string. Each part has exactly two fields. The field named by `kind` must equal the identifier assigned to the actor in `by_role`. The field named by `text` must contain a nonempty string. Map at least one declared role. Unmapped roles still require a string. All messages together can contain at most 1,024 parts.
+
+See the optional [Chat](../examples/packages/multiturn/chat.json) and [Responses](../examples/packages/multiturn/responses.json) profiles. Chat permits only `text` parts. In this Responses example a caller supplies the entire history. The optional message tag is shown on the second turn.
+
+```json
+{
+  "model": "shared",
+  "input": [
+    {"role": "user", "content": [{"type": "input_text", "text": "Name a tree."}]},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Oak."}]},
+    {"role": "user", "content": "Name another."}
+  ]
+}
+```
+
+These profiles preserve message and part order. They reject tool history, media, files and private continuation IDs. The host performs no tokenization, execution, fetching or nested translation. Approve only peers that support the declared shapes and role meanings. The original example sites retain their narrower inputs. To enable parts, publish the new protocol and every dependent connector together and approve the replacement pins. Restore the old pins in another revision to roll back. Existing receipts retain their original evidence.
 
 An omitted output limit uses `default_limit`, a positive integer. The final request always contains this limit and the target's native model. Both are re-read after mapping. Streaming uses a boolean flag. Optional `stream_flag` inserts a single nested true flag declared by `field` and `key`. An incoming override must exactly match it and requires streaming. `tools` must contain 1 to 32 nonempty objects when present. Only grant tool capability to peers that can safely interpret the approved tool definitions.
 
-`options` maps up to 16 additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+`options` maps additional top-level fields to `text`, `boolean`, `number` (0 to 2) or `probability` (0 to 1). Unknown top-level fields, duplicate names at any depth, ambiguous names, nulls at required positions and invalid numeric forms fail before dispatch. A caller cannot include a private continuation ID using an undeclared option. Input is limited to 2 MiB, 64 levels and 131,072 JSON tokens. Mapped input must fit the same byte limit.
+
+### Constrained request options
+
+The [Responses 1.4.0 protocol](../examples/packages/options/responses.json) adds bounded input fields to the discovery and completed-history example. Declare the following in the protocol's `spec.request` and repeat the exact declarations in every [connector's `spec`](../examples/packages/options/local-responses.json). An omitted field, changed boolean or different enum list, including a different value order, prevents packing. The site never needs a second routing decision for these options.
+
+```json
+{
+  "enum_objects": {
+    "reasoning": {
+      "effort": ["low", "medium", "high"],
+      "summary": ["auto", "concise", "detailed"]
+    }
+  },
+  "fixed_flags": {"store": false}
+}
+```
+
+- `options`, `enum_objects` and `fixed_flags` together allow 16 additional top-level fields. Their names must be distinct from one another and from all other request fields, ignoring case.
+- An enum object declares 1–8 distinct field names. Each field allows 1–16 distinct identifier strings. A supplied object must contain a nonempty subset of those fields, use exact spelling and fit in 4,096 JSON bytes. Extra levels, arrays, other value types and duplicate names fail.
+- A fixed flag accepts only the declared JSON boolean. Omission stays omission. The gateway never inserts a default, so `"store": false` here restricts a submitted value without establishing the peer's storage policy.
+- Connector renames apply only to the top-level option names. Declare the original names on both sides. The host rechecks the mapped request and rejects additions, omissions and substitutions even if the replacement would also be valid.
+
+To try the sample, copy [the discovery site](../examples/discovery.json) and replace its Responses archive entry with `{"file":"packages/options/local-responses.legato","sha256":"b7be3977ed033efda58ec29c3ed07180e8e7ebdab84f5862c77de7f54ad39f50"}`. Check and approve the complete site. Submit this synthetic request through a compatible isolated peer.
+
+```json
+{
+  "model": "grove",
+  "input": "Name a tree.",
+  "reasoning": {"effort": "high", "summary": "concise"},
+  "store": false,
+  "max_output_tokens": 4
+}
+```
+
+This example approves input only. The original text output guards and named event list remain in force. A peer returning a reasoning item or summary event outside that contract interrupts the attempt. Test peer behavior before approval. To roll back, restore the previous set of pins in a new revision. Existing receipts keep their original facts and usage.
+
+### Completed function history
+
+The optional [history protocol](../examples/packages/history/responses.json) and [connector](../examples/packages/history/local-responses.json) transport completed calls as client-supplied context. No function is executed. These records do not prove that an external operation occurred. The example still permits only text responses in JSON and named SSE. It does not accept new tool definitions, tool selection, media or private continuation references.
+
+`request.items.call_history` requires `items.tag` and an array-capable request. Its `call` and `result` literals share the message discriminator field. Use three distinct identifier values. Within a message or history item the speaker, content, tag, `id`, `name`, `arguments` and `output` field names must all be distinct even ignoring case.
+
+- A call has exactly four fields. Supply the call tag, a unique identifier, an approved function name and a JSON object encoded as a string. `functions` maps 1–32 names to the exact required argument field names. Declare up to 16 fields per function. All argument values must be strings. An empty field list requires an empty object.
+- A result has exactly three fields. Supply the result tag, a pending ID and a nonblank string. Calls in a group may have their results returned in any order. Once the first result arrives, supply all remaining results before the next call. Every pending call needs its result before any message or the end of input.
+- Each request permits at most 32 calls and 512 KiB combined UTF-8 bytes of decoded argument strings and result strings. All records count toward the message limit. The host preserves order and rechecks the same contract after outbound mapping.
+
+```json
+{
+  "model": "sample",
+  "input": [
+    {"role": "user", "content": "What is an oak?"},
+    {"type": "function_call", "call_id": "one", "name": "lookup", "arguments": "{\"term\":\"oak\"}"},
+    {"type": "function_call_output", "call_id": "one", "output": "tree"}
+  ],
+  "max_output_tokens": 4
+}
+```
+
+The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. History cannot be combined with `request.tools` or grant permission for [new tool output](#tool-output-authorization). Configure the peer to return text only and constrain its output item types with guards.
+
+Approve the history protocol and repack every sharing connector together. To withdraw the capability, restore the prior reviewed pins under a new site revision. Earlier receipts retain their original facts and meter evidence.
 
 ### Completion and streaming
 
@@ -70,6 +176,27 @@ Choose exactly one streaming contract, or omit streaming.
 | Phased text stream | Declare both `phases` and `blocks` on a named stream. A start envelope and indexed text blocks precede a completion update and an independent end event. |
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
+
+### Public summaries at completion
+
+The [Responses 1.5.0 example](../examples/packages/summary/responses.json) is an opt-in, narrower output contract. Its [connector](../examples/packages/summary/local-responses.json) must explicitly set `public_summary: true`. It retains the 1.4.0 input options, completed call history and discovery. It cannot be combined with new tool definitions, a connector envelope or a measurement override. Use only a peer that guarantees the selected summary field contains a public explanation suitable for the caller. Structural checks cannot determine whether text inside an approved field is private.
+
+The following declaration belongs under `response.public_summary`.
+
+```json
+{
+  "when": {"path": "reasoning.summary", "values": ["auto", "concise", "detailed"]},
+  "kind": "type", "text": "text", "delta": "delta",
+  "answer": {"item": "message", "parts": "content", "part": "output_text"},
+  "summary": {"item": "reasoning", "parts": "summary", "part": "summary_text"}
+}
+```
+
+- `when.path` selects a declared enum object field. Its nonempty `values` must be a subset of the approved strings. The caller must explicitly supply one of those values for a summary to appear. An answer without a summary is always permitted by this gate.
+- The JSON completion may contain only the direct model, finish, result and usage fields. The result contains 1–32 items and must include an answer. Each item contains only the discriminator and the matching nonempty parts array. Each part contains only the matching discriminator and a nonblank text string. At most 256 parts and 64 KiB of decoded UTF-8 summary text are allowed in aggregate. Items keep their original order.
+- Use cumulative, object-only usage selectors. Only declared numeric counters and their object parents may appear, with missing and conflicting counts still subject to the usual metering rules. The JSON shape uses one top-level usage field. With streaming, set `alternate` to the same field inside the terminal envelope.
+- A named stream declares exactly one nonterminal text event. Its object must contain only the event field and a string at `delta`. The terminal event must contain only the event field and the same completion object inside its envelope. A JSON-only profile omits `delta` and `alternate`. No summary progress events or auxiliary payloads are accepted. An unexpected field, event or missing terminal interrupts the attempt. Clients may already have received approved answer text.
+- Broader event sets and extra metadata accepted by other peers require a separate review. To exercise this sample, replace only the Responses entry in a copy of [the discovery site](../examples/discovery.json) with `{"file":"packages/summary/local-responses.legato","sha256":"4215962b113a9890480a5a0268ad3a2f932d7721b08e34ee1ca0e9b859e11b61"}`. Check the peer against this contract before approval. Restore the previous complete package set in another revision to roll back. Earlier receipts retain their original evidence.
 
 ### Tool output authorization
 
@@ -133,6 +260,25 @@ A confirmed standalone completion may have `missing` or `conflict` evidence. The
 
 Standalone clients still receive the completed content and end marker. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
 
+### Separate cache writes
+
+The [Messages text profile](../examples/packages/messages.json) opts in with `"separate_cache_write":true`. Ordinary input, cached reads, writes and output must be disjoint. Set `input`, `cached`, `cache_write` and `output` to distinct field names directly inside the usage object. Each full observation must provide all four nonnegative integers, including explicit zeroes. If `total` is declared, it must be present and equal their sum. The normal rules for [phased streams](#phased-text-streams) allow a verified opening to supply the three input counts when the final update reports only output.
+
+Use this shape only for a single write price. Extra usage fields, including an unpriced breakdown, prevent automatic settlement. Input inclusion, aliases, optional totals, summaries, connector measurement overrides and cache lifetime tiers are unsupported. Each connector needs a [meter test](../examples/packages/local-messages.json) with positive read and write counts. Explicitly price writes in both the [model and target](../examples/messages.json). Without the new switch, existing `cache_write` and `cache_write_alt` selectors still reject nonzero observations.
+
+The example site accepts this synthetic request at `POST /v1/messages` with its local Key in `X-Api-Key`. It requires a matching loopback peer. The bundled Chat simulator does not implement this profile.
+
+```json
+{
+  "model": "sample",
+  "messages": [{"role": "user", "content": [{"type": "text", "text": "Hello"}]}],
+  "max_tokens": 4,
+  "stream": true
+}
+```
+
+The [loopback test](../internal/gateway/cache_write_test.go) includes JSON and SSE replies. Only plain text blocks are accepted. The profile excludes tools, reasoning blocks, media, cache configuration and unrecognized billing details.
+
 ### Verify a peer's counting convention
 
 Before projecting an override, the host checks every independently present ingress input, output, cache read, alias and cache write against the connector evidence. This includes both usage locations and the final counters of a phased stream. Equal totals cannot reconcile unequal components. Shared input and total selectors are read once under the declared source convention. A conflict removes the public invoice and prevents automatic settlement.
@@ -157,7 +303,7 @@ For example, a peer reports nine ordinary input units, six additional cached uni
 }
 ```
 
-The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Declared `cache_write` and `cache_write_alt` selectors reject nonzero writes for automatic settlement until there is a separately priced write unit.
+The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Connector overrides retain the guard-only interpretation of `cache_write` and `cache_write_alt`.
 
 ### Declines and retries
 

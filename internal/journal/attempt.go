@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
@@ -12,6 +13,7 @@ import (
 )
 
 type active struct {
+	managed    bool
 	mode       string
 	generation int64
 	number     int
@@ -24,20 +26,21 @@ type active struct {
 // Lock the attempt here too, before a permit checks for contract drift.
 func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error) {
 	var a active
-	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none')
+	err := tx.QueryRow(ctx, `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none'),r.account_quote IS NOT NULL
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
-  FOR UPDATE OF r,a`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started)
+  FOR UPDATE OF r,a`, t.Request, t.Attempt, t.Version, t.Target, state).Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started, &a.managed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrLost
 	}
 	return a, err
 }
 
-// Permit commits before the single POST. It is never reclaimed on timeout.
-func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
-	return s.Runtime.WithGrant(ctx, s.DB.Admission, "", func(tx pgx.Tx, head site.Release) error {
+// Permit returns the ticket with its final write deadline only after commit.
+// The sender must use this result, never the pre-permit ticket.
+func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) (Ticket, error) {
+	err := s.Runtime.WithGrant(ctx, s.DB.Admission, "", func(tx pgx.Tx, head site.Release) error {
 		a, err := lock(ctx, tx, t, "planned")
 		if err != nil {
 			return err
@@ -59,6 +62,13 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
 			return err
 		}
+		if a.managed {
+			deadline, err := account.Permit(ctx, tx, t.Request)
+			if err != nil {
+				return err
+			}
+			t.grantUntil = deadline
+		}
 		var batch pgx.Batch
 		s.Runtime.GuardPermit(&batch, t.Target)
 		batch.Queue(`UPDATE requests SET state='sent',updated_at=clock_timestamp()
@@ -72,6 +82,10 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) error {
 			t.Attempt, bodyDigest, t.Deadline, s.Runtime.ApprovalExpiry(), t.GrantDeadline(), string(target.CapacityPool)).Exec(expectOne(site.ErrStale))
 		return tx.SendBatch(ctx, &batch).Close()
 	})
+	if err != nil {
+		return Ticket{}, err
+	}
+	return t, nil
 }
 
 func (s Store) Cancel(ctx context.Context, t Ticket) error {

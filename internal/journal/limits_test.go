@@ -17,7 +17,7 @@ func TestBacklogStopsAdmissionButNotFinalization(t *testing.T) {
 	ctx := t.Context()
 	ticket, err := a.Admit(ctx, intent(a, "one", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, ticket, "out"))
+	must(t, permit(a, ctx, ticket, "out"))
 	_, err = a.Complete(ctx, ticket, 200, eight)
 	must(t, err)
 	second := intent(b, "two", "next")
@@ -41,7 +41,7 @@ func TestUnknownCostSurvivesRetailRelease(t *testing.T) {
 	ctx := t.Context()
 	first, err := a.Admit(ctx, intent(a, "one", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, first, "out"))
+	must(t, permit(a, ctx, first, "out"))
 	must(t, a.Unknown(ctx, first, "timeout", 0, false))
 	_, err = a.DB.Finish.Exec(ctx, `UPDATE requests SET deadline=now()-interval '2 seconds',
   expires_at=now()-interval '1 second',due_at=now() WHERE id=$1`, first.Request)
@@ -50,7 +50,7 @@ func TestUnknownCostSurvivesRetailRelease(t *testing.T) {
 	verify(t, a, first.Request, "unknown", "none", "released")
 	next, err := b.Admit(ctx, intent(b, "two", "next"))
 	must(t, err)
-	if err = b.Permit(ctx, next, "other"); !errors.Is(err, ledger.ErrBudget) {
+	if err = permit(b, ctx, next, "other"); !errors.Is(err, ledger.ErrBudget) {
 		t.Fatal("lost purchase commitment", err)
 	}
 	must(t, b.Cancel(ctx, next))
@@ -70,7 +70,7 @@ func TestPolicyRebindAndRevocationHaveDifferentFences(t *testing.T) {
 	must(t, err)
 	_, err = b.Runtime.Bind(ctx, b.DB, 1, "one", "once")
 	must(t, err)
-	must(t, a.Permit(ctx, original, "out"))
+	must(t, permit(a, ctx, original, "out"))
 	successor, err := a.Decline(ctx, original, 429, []byte(`{"error":{"code":"not_started"}}`), true)
 	must(t, err)
 	if successor == nil {
@@ -90,7 +90,7 @@ func TestPolicyRebindAndRevocationHaveDifferentFences(t *testing.T) {
 	_, err = replacement.Apply(ctx, b.DB, 2)
 	must(t, err)
 	for _, ticket := range []journal.Ticket{*successor, fresh} {
-		if err = a.Permit(ctx, ticket, "late"); !errors.Is(err, site.ErrStale) {
+		if err = permit(a, ctx, ticket, "late"); !errors.Is(err, site.ErrStale) {
 			t.Fatal("revocation ignored", err)
 		}
 		must(t, a.Cancel(ctx, ticket))
@@ -108,11 +108,11 @@ func TestLateSessionWriteCannotOverwriteWinner(t *testing.T) {
 	i.Idempotency = "late"
 	late, err := b.Admit(ctx, i)
 	must(t, err)
-	must(t, b.Permit(ctx, late, "a"))
+	must(t, permit(b, ctx, late, "a"))
 	next, err := b.Decline(ctx, late, 429, []byte(`{"error":{"code":"not_started"}}`), true)
 	must(t, err)
 	for _, ticket := range []journal.Ticket{*next, early} {
-		must(t, a.Permit(ctx, ticket, "send"))
+		must(t, permit(a, ctx, ticket, "send"))
 		_, err = a.Complete(ctx, ticket, 200, eight)
 		must(t, err)
 		must(t, b.Delivered(ctx, ticket, true))

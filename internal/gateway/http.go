@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/journal"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
@@ -84,25 +85,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.post(w, r)
 }
 
-func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) operation(w http.ResponseWriter, r *http.Request) (journal.Intent, bool) {
 	path, dispatch := strings.CutPrefix(r.URL.Path, dispatchPrefix)
 	route, ok := h.store.Runtime.Routes[path]
-	if !ok || r.Method != http.MethodPost {
+	if !ok || r.Method != http.MethodPost || dispatch && path != route.Path {
 		failure(w, 404, "unknown_operation")
-		return
+		return journal.Intent{}, false
 	}
-	key, ok := h.authenticate(r, route.Auth)
+	key, ok := h.identify(w, r, route.Auth)
 	if !ok {
-		failure(w, 401, "unauthorized")
-		return
+		return journal.Intent{}, false
+	}
+	if path != route.Path && key.Mode != site.Standalone {
+		respondError(w, site.ErrDenied)
+		return journal.Intent{}, false
 	}
 	intent, err := parse(r, key, route)
 	if err != nil {
 		respondError(w, err)
-		return
+		return journal.Intent{}, false
 	}
 	if dispatch != (intent.DispatchGeneration != 0) || (dispatch || intent.TrialGeneration != 0) && !directExchange(r) {
 		respondError(w, site.ErrDenied)
+		return journal.Intent{}, false
+	}
+	return intent, true
+}
+
+func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+	intent, ok := h.operation(w, r)
+	if !ok {
 		return
 	}
 	ticket, err := h.store.Admit(r.Context(), intent)
@@ -126,27 +138,38 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	}()
 	ctx, cancel := context.WithDeadline(r.Context(), ticket.Deadline)
 	defer cancel()
-	if key.Mode == site.Delegated {
+	if intent.Key.Mode == site.Delegated {
 		untrack := h.active.track(ticket.Request, cancel)
 		defer untrack()
 	}
-	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: intent.Route.Protocol, delegated: intent.Key.Mode == site.Delegated}
 	c.run()
 }
 
-func (h *Handler) authenticate(r *http.Request, spec protocol.Header) (site.Key, bool) {
+func credential(r *http.Request, spec protocol.Header) (string, bool) {
 	values := r.Header.Values(spec.Name)
-	if len(values) != 1 {
-		return site.Key{}, false
-	}
-	if !strings.EqualFold(spec.Name, "Authorization") && len(r.Header.Values("Authorization")) > 0 {
-		return site.Key{}, false
+	if len(values) != 1 || (!strings.EqualFold(spec.Name, "Authorization") && len(r.Header.Values("Authorization")) > 0) {
+		return "", false
 	}
 	token, ok := strings.CutPrefix(values[0], spec.Prefix)
-	if !ok || len(token) > 256 {
+	return token, ok && len(token) > 0 && len(token) <= 256
+}
+
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, spec protocol.Header) (site.Key, bool) {
+	token, ok := credential(r, spec)
+	if !ok {
+		failure(w, 401, "unauthorized")
 		return site.Key{}, false
 	}
-	return h.store.Runtime.Authenticate(token)
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	key, err := h.store.Runtime.Identify(ctx, h.store.DB.Admission, token)
+	if errors.Is(err, account.ErrGrant) {
+		failure(w, 401, "unauthorized")
+	} else if err != nil {
+		failure(w, 503, "unavailable")
+	}
+	return key, err == nil
 }
 
 func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, error) {
@@ -205,13 +228,16 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 		return
 	}
+	if d, name := h.store.Runtime.DiscoveryRoute(path); d != nil {
+		h.discover(w, r.WithContext(ctx), d, name)
+		return
+	}
 	if path != catalogPath && !strings.HasPrefix(path, statusPath) {
 		failure(w, 404, "not_found")
 		return
 	}
-	key, ok := h.authenticate(r, protocol.Header{Name: "Authorization", Prefix: "Bearer "})
+	key, ok := h.identify(w, r.WithContext(ctx), protocol.Header{Name: "Authorization", Prefix: "Bearer "})
 	if !ok {
-		failure(w, 401, "unauthorized")
 		return
 	}
 	if _, err := h.store.Runtime.Head(ctx, h.store.DB); err != nil {
@@ -235,6 +261,31 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, receipt)
 }
 
+func (h *Handler) discover(w http.ResponseWriter, r *http.Request, d *site.Discovery, name string) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		failure(w, 400, "invalid_request")
+		return
+	}
+	secret, ok := credential(r, d.Auth)
+	if !ok {
+		failure(w, 401, "unauthorized")
+		return
+	}
+	models, err := h.store.Runtime.Discover(r.Context(), h.store.DB, d, secret, name)
+	switch {
+	case errors.Is(err, account.ErrGrant):
+		failure(w, 401, "unauthorized")
+	case err != nil:
+		respondError(w, err)
+	case name == "":
+		writeJSON(w, 200, d.Shape.Render(models))
+	case len(models) == 1:
+		writeJSON(w, 200, d.Shape.Detail(models[0]))
+	default:
+		failure(w, 404, "not_found")
+	}
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	raw, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
@@ -256,7 +307,7 @@ func respondError(w http.ResponseWriter, err error) {
 		failure(w, 413, "body_too_large")
 	case errors.Is(err, protocol.ErrInvalid):
 		failure(w, 400, "invalid_request")
-	case errors.Is(err, site.ErrDenied):
+	case errors.Is(err, site.ErrDenied), errors.Is(err, account.ErrGrant):
 		failure(w, 403, "not_allowed")
 	case errors.Is(err, journal.ErrCanceled):
 		failure(w, 409, "delegation_canceled")
@@ -264,9 +315,11 @@ func respondError(w http.ResponseWriter, err error) {
 		failure(w, 409, "idempotency_conflict")
 	case errors.Is(err, journal.ErrReplay):
 		failure(w, 409, "request_already_admitted")
+	case errors.Is(err, account.ErrLimit):
+		failure(w, 402, "account_limit")
 	case errors.Is(err, ledger.ErrFunds):
 		failure(w, 402, "insufficient_credits")
-	case errors.Is(err, journal.ErrCapacity):
+	case errors.Is(err, journal.ErrCapacity), errors.Is(err, account.ErrBusy):
 		failure(w, 429, "capacity_exhausted")
 	case errors.Is(err, journal.ErrNoRoute):
 		failure(w, 503, "no_eligible_target")

@@ -15,37 +15,41 @@ const (
 )
 
 type Units struct {
-	Input  int64 `json:"input"`
-	Cached int64 `json:"cached"`
-	Output int64 `json:"output"`
+	Input      int64 `json:"input"`
+	Cached     int64 `json:"cached"`
+	Output     int64 `json:"output"`
+	CacheWrite int64 `json:"cache_write,omitzero"`
 }
 
 // Rates are integer test credits per disjoint unit. No currency conversion.
 type Rates struct {
-	Input  int64 `json:"input"`
-	Cached int64 `json:"cached"`
-	Output int64 `json:"output"`
+	Input      int64  `json:"input"`
+	Cached     int64  `json:"cached"`
+	Output     int64  `json:"output"`
+	CacheWrite *int64 `json:"cache_write,omitzero"`
 }
 
 // Explicit zero is a free unit. An absent or null rate is not a quote.
 func (r *Rates) UnmarshalJSON(data []byte) error {
 	var fields struct {
-		Input  *int64 `json:"input"`
-		Cached *int64 `json:"cached"`
-		Output *int64 `json:"output"`
+		Input      *int64 `json:"input"`
+		Cached     *int64 `json:"cached"`
+		Output     *int64 `json:"output"`
+		CacheWrite *int64 `json:"cache_write"`
 	}
 	if err := json.Unmarshal(data, &fields, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
 	if fields.Input == nil || fields.Cached == nil || fields.Output == nil {
-		return errors.New("all three rates must be explicit")
+		return errors.New("input, cached and output rates must be explicit")
 	}
-	*r = Rates{*fields.Input, *fields.Cached, *fields.Output}
+	*r = Rates{Input: *fields.Input, Cached: *fields.Cached, Output: *fields.Output, CacheWrite: fields.CacheWrite}
 	return r.Validate()
 }
 
 func (r Rates) Validate() error {
-	if r.Input < 0 || r.Cached < 0 || r.Output < 0 || max(r.Input, r.Cached, r.Output) > MaxRate {
+	if min(r.Input, r.Cached, r.Output) < 0 || max(r.Input, r.Cached, r.Output) > MaxRate ||
+		r.CacheWrite != nil && (*r.CacheWrite < 0 || *r.CacheWrite > MaxRate) {
 		return fmt.Errorf("rates must be between 0 and %d", MaxRate)
 	}
 	return nil
@@ -57,19 +61,28 @@ func (r Rates) Cost(u Units) (int64, error) {
 	if !u.valid() || r.Validate() != nil {
 		return 0, errors.New("invalid quantity or rate")
 	}
-	return r.Input*u.Input + r.Cached*u.Cached + r.Output*u.Output, nil
+	amount := r.Input*u.Input + r.Cached*u.Cached + r.Output*u.Output
+	if u.CacheWrite != 0 {
+		if r.CacheWrite == nil {
+			return 0, errors.New("missing cache write rate")
+		}
+		amount += *r.CacheWrite * u.CacheWrite
+	}
+	return amount, nil
 }
 
 func (r Rates) Bound(input, output int64) (int64, error) {
 	u := Units{Input: input, Output: output}
-	if r.Cached > r.Input {
+	if r.CacheWrite != nil && *r.CacheWrite > max(r.Input, r.Cached) {
+		u.Input, u.CacheWrite = 0, input
+	} else if r.Cached > r.Input {
 		u.Input, u.Cached = 0, input
 	}
 	return r.Cost(u)
 }
 
 func (u Units) valid() bool {
-	return min(u.Input, u.Cached, u.Output) >= 0 && max(u.Input, u.Cached, u.Output) <= MaxCount
+	return min(u.Input, u.Cached, u.CacheWrite, u.Output) >= 0 && max(u.Input, u.Cached, u.CacheWrite, u.Output) <= MaxCount
 }
 
 type Evidence struct {
@@ -119,7 +132,7 @@ func (c *Counter) Observe(raw Units, eventID string) {
 			return
 		}
 	} else {
-		if raw.Input < c.total.Input || raw.Cached < c.total.Cached || raw.Output < c.total.Output {
+		if raw.Input < c.total.Input || raw.Cached < c.total.Cached || raw.CacheWrite < c.total.CacheWrite || raw.Output < c.total.Output {
 			c.Reject()
 			return
 		}
@@ -144,6 +157,7 @@ func (c *Counter) add(u Units, id string) bool {
 	c.seen[id] = u
 	c.total.Input += u.Input
 	c.total.Cached += u.Cached
+	c.total.CacheWrite += u.CacheWrite
 	c.total.Output += u.Output
 	return c.total.valid()
 }

@@ -30,11 +30,11 @@ func TestConnectorSuspensionFencesPlannedAttempts(t *testing.T) {
 	if failed.Target != "a" || waiting.Target != "sibling" {
 		t.Fatal(failed.Target, waiting.Target)
 	}
-	must(t, a.Permit(ctx, failed, "out"))
+	must(t, permit(a, ctx, failed, "out"))
 	_, err = a.Complete(ctx, failed, 200, meter.Evidence{State: meter.Missing})
 	must(t, err)
 	must(t, a.Delivered(ctx, failed, true))
-	if err = b.Permit(ctx, waiting, "blocked"); !errors.Is(err, journal.ErrLost) {
+	if err = permit(b, ctx, waiting, "blocked"); !errors.Is(err, journal.ErrLost) {
 		t.Fatalf("sibling permit survived contract drift: %v", err)
 	}
 	must(t, b.Cancel(ctx, waiting))
@@ -50,7 +50,7 @@ func TestConnectorSuspensionFencesPlannedAttempts(t *testing.T) {
 	if next.Target != "b" {
 		t.Fatal("policy edit lost suspension", next.Target)
 	}
-	must(t, b.Permit(ctx, next, "independent"))
+	must(t, permit(b, ctx, next, "independent"))
 	_, err = b.Complete(ctx, next, 200, eight)
 	must(t, err)
 	must(t, b.Delivered(ctx, next, true))
@@ -79,7 +79,7 @@ func TestConnectorSuspensionDuringAttemptWait(t *testing.T) {
 	defer cancel()
 	first, err := a.Admit(ctx, intent(a, "one", "first"))
 	must(t, err)
-	must(t, a.Permit(ctx, first, "out"))
+	must(t, permit(a, ctx, first, "out"))
 	next, err := b.Admit(ctx, intent(b, "two", "next"))
 	must(t, err)
 	if first.Target != "a" || next.Target != "sibling" {
@@ -91,7 +91,7 @@ func TestConnectorSuspensionDuringAttemptWait(t *testing.T) {
 	_, err = blocker.Exec(ctx, "SELECT id FROM attempts WHERE id=$1 FOR UPDATE", next.Attempt)
 	must(t, err)
 	result := make(chan error, 1)
-	go func() { result <- b.Permit(ctx, next, "late") }()
+	go func() { result <- permit(b, ctx, next, "late") }()
 	waitForLock(t, blocker, "transactionid")
 	_, err = a.Complete(ctx, first, 200, meter.Evidence{State: meter.Missing})
 	must(t, err)
@@ -121,7 +121,7 @@ func TestConnectorSuspensionCommitsWhilePermitWaits(t *testing.T) {
 	defer func() { _ = tx.Rollback(t.Context()) }()
 	must(t, b.Runtime.Suspend(ctx, tx, 1, next.Target, "usage_missing"))
 	result := make(chan error, 1)
-	go func() { result <- a.Permit(ctx, next, "late") }()
+	go func() { result <- permit(a, ctx, next, "late") }()
 	waitForLock(t, tx, "advisory")
 	must(t, tx.Commit(ctx))
 	if err = <-result; !errors.Is(err, journal.ErrLost) {
@@ -138,7 +138,7 @@ func TestRecheckDispatchRejectsStaleEvidence(t *testing.T) {
 			i := intent(a, "bridge", "original")
 			ticket, err := a.Admit(ctx, i)
 			must(t, err)
-			must(t, a.Permit(ctx, ticket, "out"))
+			must(t, permit(a, ctx, ticket, "out"))
 			check := ticket
 			switch op {
 			case "wrong-target":

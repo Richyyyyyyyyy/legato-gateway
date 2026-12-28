@@ -90,12 +90,13 @@ func Pending(ctx context.Context, tx pgx.Tx) (int, error) {
 }
 
 type Totals struct {
-	Requests int64 `json:"requests"`
-	Written  int64 `json:"written"`
-	Unknown  int64 `json:"unknown"`
-	Input    int64 `json:"input"`
-	Cached   int64 `json:"cached"`
-	Output   int64 `json:"output"`
+	Requests   int64 `json:"requests"`
+	Written    int64 `json:"written"`
+	Unknown    int64 `json:"unknown"`
+	Input      int64 `json:"input"`
+	Cached     int64 `json:"cached"`
+	CacheWrite int64 `json:"cache_write,omitzero"`
+	Output     int64 `json:"output"`
 }
 type Hour struct {
 	Totals
@@ -123,6 +124,7 @@ func (s RequestScope) Summary(ctx context.Context, tx pgx.Tx) (Summary, error) {
    count(*) FILTER (WHERE s.state='unknown'), count(*) FILTER (WHERE s.settlement='open'),
    coalesce(sum((units->>'input')::bigint),0)::bigint,
    coalesce(sum((units->>'cached')::bigint),0)::bigint,
+   coalesce(sum((units->>'cache_write')::bigint),0)::bigint,
    coalesce(sum((units->>'output')::bigint),0)::bigint
   FROM times t LEFT JOIN sample s USING(bucket)
   GROUP BY GROUPING SETS ((t.bucket),()) ORDER BY t.bucket NULLS LAST`, s.Generation, s.Keys, s.Operator)
@@ -135,7 +137,7 @@ func (s RequestScope) Summary(ctx context.Context, tx pgx.Tx) (Summary, error) {
 		var bucket *time.Time
 		var t Totals
 		var open int64
-		if err := rows.Scan(&bucket, &t.Requests, &t.Written, &t.Unknown, &open, &t.Input, &t.Cached, &t.Output); err != nil {
+		if err := rows.Scan(&bucket, &t.Requests, &t.Written, &t.Unknown, &open, &t.Input, &t.Cached, &t.CacheWrite, &t.Output); err != nil {
 			return Summary{}, err
 		}
 		if bucket == nil {

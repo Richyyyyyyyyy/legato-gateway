@@ -55,7 +55,7 @@ func TestTwoKeysCannotSpendTheLastCreditsTwice(t *testing.T) {
 	first := tickets[winner]
 	// Each attempt owns its procurement cost. Both attempts use a single retail hold.
 	next := oneSuccessor(t, a, b, first)
-	must(t, a.Permit(ctx, next, "next"))
+	must(t, permit(a, ctx, next, "next"))
 	_, err := b.Complete(ctx, next, 200, eight)
 	must(t, err)
 	must(t, b.Delivered(ctx, next, true))
@@ -91,7 +91,7 @@ func TestSharedCapacityIncludesRetiredKeysThroughDelivery(t *testing.T) {
 	ctx := t.Context()
 	ticket, err := a.Admit(ctx, intent(a, "one", "old"))
 	must(t, err)
-	must(t, a.Permit(ctx, ticket, "before"))
+	must(t, permit(a, ctx, ticket, "before"))
 	c.Keys = c.Keys[1:]
 	b.Runtime = testdb.Compile(t, c)
 	_, err = b.Runtime.Apply(ctx, b.DB, 1)

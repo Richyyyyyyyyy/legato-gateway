@@ -5,13 +5,17 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/jackc/pgx/v5"
 )
 
 type work struct {
+	quote    *account.Quote
+	due      time.Time
 	request  string
 	attempt  string
 	mode     string
@@ -25,11 +29,11 @@ type work struct {
 // It never needs a prompt, network credential or pointer to an upstream client.
 func (s Store) Reconcile(ctx context.Context) (bool, error) {
 	found := false
+	var w work
 	err := database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
-		var w work
-		err := tx.QueryRow(ctx, `SELECT id,current_id,mode,state,delivery,charge,expires_at<=clock_timestamp()
+		err := tx.QueryRow(ctx, `SELECT id,current_id,mode,state,delivery,charge,expires_at<=clock_timestamp(),account_quote,due_at
    FROM requests WHERE due_at<=now() ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`).
-			Scan(&w.request, &w.attempt, &w.mode, &w.state, &w.delivery, &w.charge, &w.expired)
+			Scan(&w.request, &w.attempt, &w.mode, &w.state, &w.delivery, &w.charge, &w.expired, &w.quote, &w.due)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -42,6 +46,13 @@ func (s Store) Reconcile(ctx context.Context) (bool, error) {
 		}
 		return w.settle(ctx, tx)
 	})
+	if err != nil && found && w.quote != nil && ctx.Err() == nil {
+		// A single failing account must not permanently head the queue.
+		// A concurrent completion or a new due date wins this race.
+		_, retryErr := s.DB.Finish.Exec(ctx, `UPDATE requests SET due_at=clock_timestamp()+interval '5 seconds'
+		  WHERE id=$1 AND current_id=$2 AND due_at=$3 AND settlement='open'`, w.request, w.attempt, w.due)
+		err = errors.Join(err, retryErr)
+	}
 	return found, err
 }
 
@@ -67,31 +78,56 @@ func (w work) settle(ctx context.Context, tx pgx.Tx) error {
 	result := "delegated"
 	var amount *int64
 	if w.mode == site.Standalone {
-		verified := w.state == "succeeded" && w.delivery == "written" && w.charge != nil
+		units, verified, err := w.units(ctx, tx)
+		if err != nil {
+			return err
+		}
 		if !verified && !w.expired && w.state != "declined" && w.state != "canceled" {
 			_, err := tx.Exec(ctx, "UPDATE requests SET due_at=expires_at WHERE id=$1", w.request)
 			return err
 		}
-		var requested int64
-		if verified && !w.expired {
-			requested = *w.charge
-		}
-		actual, err := ledger.Close(ctx, tx, w.request, requested)
+		closed, err := w.closeRetail(ctx, tx, verified && !w.expired, units)
 		if err != nil {
 			return err
 		}
-		amount = &actual
+		amount = &closed.Amount
 		result = "released"
-		if verified && !w.expired && actual == requested {
+		if closed.Captured {
 			result = "captured"
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE requests SET settlement=$2,posted=$3,due_at=NULL,updated_at=clock_timestamp() WHERE id=$1`, w.request, result, amount)
+	_, err := tx.Exec(ctx, `UPDATE requests SET settlement=$2,posted=$3,due_at=NULL,
+ charge=CASE WHEN account_quote IS NOT NULL AND $2='captured' THEN $3 ELSE charge END,
+ updated_at=clock_timestamp() WHERE id=$1`, w.request, result, amount)
 	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, "UPDATE workload SET pending=pending-1 WHERE singleton")
 	return err
+}
+
+func (w work) units(ctx context.Context, tx pgx.Tx) (meter.Units, bool, error) {
+	if w.state != "succeeded" || w.delivery != "written" {
+		return meter.Units{}, false, nil
+	}
+	if w.quote == nil {
+		return meter.Units{}, w.charge != nil, nil
+	}
+	var evidence meter.Evidence
+	err := tx.QueryRow(ctx, "SELECT evidence FROM attempts WHERE id=$1", w.attempt).Scan(&evidence)
+	return evidence.Units, evidence.State == meter.Verified, err
+}
+
+func (w work) closeRetail(ctx context.Context, tx pgx.Tx, bill bool, u meter.Units) (account.Result, error) {
+	if w.quote != nil {
+		return account.Settle(ctx, tx, w.request, *w.quote, bill, u)
+	}
+	var requested int64
+	if bill {
+		requested = *w.charge
+	}
+	actual, err := ledger.Close(ctx, tx, w.request, requested)
+	return account.Result{Captured: bill && actual == requested, Amount: actual}, err
 }
 
 // A full batch may have more work behind it, even after a restart with no

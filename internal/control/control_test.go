@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -133,6 +134,11 @@ type rig struct {
 	journal.Store
 	http.Handler
 	path string
+}
+
+func (r rig) permit(ctx context.Context, t journal.Ticket, digest string) error {
+	_, err := r.Permit(ctx, t, digest)
+	return err
 }
 
 func setup(t *testing.T) rig {

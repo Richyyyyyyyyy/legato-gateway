@@ -107,7 +107,7 @@ func (h *handler) keys(ctx context.Context, tx pgx.Tx, g *grant, head site.Relea
 		}
 		k := h.rt.Keys[id]
 		// A Key grant does not grant access to a shared wallet aggregate.
-		if k.Mode == site.Standalone && k.Wallet == "" {
+		if !h.rt.Managed && k.Mode == site.Standalone && k.Wallet == "" {
 			wallets = append(wallets, id)
 		}
 		allowed := g.Keys[id]

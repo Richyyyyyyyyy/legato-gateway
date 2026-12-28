@@ -26,8 +26,12 @@ func (x Exchange) validMeterFields(o object) bool {
 	return true
 }
 
+func (u UsageSpec) countPaths() []string {
+	return []string{u.Input, u.Output, u.Cached, u.CachedAlias, u.Total, u.CacheWrite, u.CacheWriteAlt}
+}
+
 func (u UsageSpec) exactCounts(o object) bool {
-	for _, path := range []string{u.Input, u.Output, u.Cached, u.CachedAlias, u.Total, u.CacheWrite, u.CacheWriteAlt} {
+	for _, path := range u.countPaths() {
 		if _, ok := o.checkedMeasurement(path); !ok {
 			return false
 		}

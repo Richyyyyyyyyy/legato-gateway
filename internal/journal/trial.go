@@ -89,7 +89,7 @@ func (t Ticket) WriteDeadline(approval *time.Time) *time.Time {
 	return grant
 }
 
-// GrantDeadline is the earlier of the ingress and local deadlines.
+// GrantDeadline is the account deadline or the earlier of the ingress and local deadlines.
 func (t Ticket) GrantDeadline() *time.Time {
 	if t.grantUntil.IsZero() {
 		return nil

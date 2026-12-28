@@ -22,7 +22,7 @@ func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
 	if !ok || !key.Allows(id) || limit > m.MaxOutput {
 		return Model{}, 0, ErrDenied
 	}
-	if key.Mode == Delegated {
+	if r.Managed || key.Mode == Delegated {
 		return m, 0, nil
 	}
 	amount, err := m.Retail.Bound(m.MaxInput, limit)
@@ -35,7 +35,7 @@ func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
 // Facts excludes unavailable and out-of-scope destinations before ranking.
 // A policy can see no credentials, body, endpoint or mutable target fields.
 func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, blocked map[string]bool) (policy.Facts, error) {
-	f := policy.Facts{Tools: in.Tools, Stream: in.Streaming, Delegated: key.Mode == Delegated, Affinity: affinity}
+	f := policy.Facts{Tools: in.Tools || in.CallHistory, Stream: in.Streaming, Delegated: key.Mode == Delegated, Affinity: affinity}
 	ids := r.modelTargets[m.ID]
 	if len(ids) == 0 {
 		return f, nil
@@ -62,7 +62,7 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 			c.Excluded = "pool"
 		case !slices.Contains(key.Regions, t.Region):
 			c.Excluded = "region"
-		case in.Tools && !t.Spec.Tools:
+		case !t.Spec.AcceptsToolInput(in):
 			c.Excluded = "tools"
 		case in.Streaming && !t.Spec.Streaming:
 			c.Excluded = "streaming"

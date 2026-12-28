@@ -116,7 +116,7 @@ func (a *access) validate(rt *site.Runtime, lookup func(string) string) error {
 		g.host = u.Host
 		secret := lookup(g.SecretEnv)
 		g.digest = sha256.Sum256([]byte(secret))
-		if !token.MatchString(secret) || secrets[g.digest] || rt.UsesSecret(g.digest) {
+		if !token.MatchString(secret) || secrets[g.digest] || rt.UsesSecret(g.digest) || (rt.Managed && strings.HasPrefix(secret, site.CustomerPrefix)) {
 			return errAccess
 		}
 		subjects[g.Subject], secrets[g.digest], audiences[u.Hostname()] = true, true, g.Audience
@@ -155,6 +155,11 @@ func (g grant) validScope(rt *site.Runtime, owners map[string]bool) bool {
 	if g.Audience == admin {
 		return g.Keys == nil && g.PresetNames == nil
 	}
+	// A template is not a personal identity.
+	return !rt.Managed && g.validOwner(rt, owners)
+}
+
+func (g grant) validOwner(rt *site.Runtime, owners map[string]bool) bool {
 	if g.Audience != user || len(g.Keys) == 0 || !g.validPresetNames() {
 		return false
 	}

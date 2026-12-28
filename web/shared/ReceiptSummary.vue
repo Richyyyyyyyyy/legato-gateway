@@ -60,6 +60,10 @@ async function copy() {
         <dt>缓存输入</dt>
         <dd>{{ count(record.evidence.units.cached) }} 单位</dd>
       </div>
+      <div v-if="record.evidence.units.cache_write">
+        <dt>缓存写入</dt>
+        <dd>{{ count(record.evidence.units.cache_write) }} 单位</dd>
+      </div>
       <div>
         <dt>输出</dt>
         <dd>{{ count(record.evidence.units.output) }} 单位</dd>

@@ -26,6 +26,10 @@ Run one PostgreSQL database per site. All replicas share the same writer, approv
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
 
+## Account authority
+
+The default installation uses test credits. With the optional [local account contract](account-v1.md), the gateway resolves the caller before admission. A reservation commits with the request, a permission check with its attempt permit and the final account movement with settlement. No transaction stays open across a model call. Do not enable it on an existing static site. It requires an independently installed account implementation and a new isolated site. Credentials from this authority cannot be presented as delegated service identities or management tokens.
+
 ## Shared upstream capacity
 
 Use `capacity_pools` when multiple targets consume one upstream concurrency allowance. For example, add the following property to a site and set `"capacity_pool": "paired"` on both targets. Keep each target's own `concurrency`.
@@ -83,6 +87,24 @@ Wallet membership is permanent for a Key ID. Removing and later restoring a memb
 
 An operator can inspect the aggregate with `legato balance -wallet team` and `legato export -wallet team`. Key views omit the aggregate. Membership gives no access to another Key's receipts, sessions or policies. A policy group alone does not share funds. These are nonnegative integer test credits with no currency conversion, deposit or debt import.
 
+## Standalone route aliases
+
+A site may approve another exact POST path for an installed protocol. For example, the [alias site](../examples/route-alias.json) accepts both `/v1/chat/completions` and `/chat/completions` using one connector. The following field goes in the site document.
+
+```json
+{
+  "route_aliases": [
+    {"path": "/chat/completions", "protocol": "text.chat"}
+  ]
+}
+```
+
+Use the installed protocol name. An alias cannot point to a second alias or a connector. Paths follow the [fixed path rules](packages.md#common-fields). The control namespace is also reserved. A new alias cannot collide with an existing path, even by case alone. The gateway matches paths exactly. It does not add prefixes, strip slashes, redirect or accept encoded variants. Check any reverse proxy for rewrites before approval.
+
+Both spellings use the same credential header, standalone Key grants, model names, session identity, upstream targets and idempotency scope. Submit the same `Idempotency-Key` and body through either spelling to identify the original request. Another body conflicts. Requests without an idempotency key remain separate. Delegated Keys and dispatch challenges must use the primary path.
+
+Run `legato check` to validate the file. A [full site approval](#publish-and-roll-back) checks historical ownership and records each path with its protocol name and canonical path. Removing an alias in another approval closes that entrance. Restoring it with the same binding preserves earlier receipts. Neither a removed alias nor a retired primary path can be reassigned to a different binding. See the [upgrade requirements](#upgrade-an-existing-site) for pre-existing sites.
+
 ## Model names
 
 A standalone site can expose the same name on two protocols. For example, edit a copy of [the local site](../examples/local.json) and set `"public_name": "small"` on both model entries. Keep `chat` and `text` as the internal IDs referenced by the targets and Key. A request for `small` on the Chat route selects `chat`. The same name on the Responses route selects `text`. Granting `chat` alone never grants `text`.
@@ -97,16 +119,42 @@ A replica starts checking due receipts without waiting for traffic. From v0.3.3,
 
 Watch the number and age of due receipts alongside completion latency. A faster worker may consume more database capacity while catching up. A claim can also move an unresolved receipt to a future deadline. Check [the recovery exercise](verification.md#standalone-recovery-and-request-work) before interpreting a quiet queue. A released customer hold does not resolve an outstanding procurement obligation.
 
+## Client model discovery
+
+The [example site](../examples/discovery.json) opts into [protocol discovery](packages.md#model-discovery). Use the approved model credential in the same header as inference. No request body or query string is accepted. With the example Key `one`, `GET /v1/models` returns one public name with two protocols.
+
+```json
+{"data":[{"id":"grove","object":"model","protocols":["chat-completions","responses"]}],"object":"list"}
+```
+
+With Key `two`, `GET /v1/models/grove` returns only the authorized protocol.
+
+```json
+{"id":"grove","object":"model","protocols":["responses"]}
+```
+
+With the same Key `two`, send the [completed history example](packages.md#completed-function-history) to `POST /v1/responses` using `grove` as the model. The peer must accept that history and return only text.
+
+Choose the inference path for the selected protocol. Sending an internal ID or upstream name does not bypass the public name check. Missing and unauthorized details both return 404. A valid caller with no matching routes receives an empty list.
+
+Discovery is for standalone callers. It checks the active release and resolves either the static Key or the intersection of the [current account grant](account-v1.md) and its template. Within that grant, each listed protocol needs an authorized target in a permitted region whose connector is not suspended. Names and optional protocol labels follow grant order. The existing `GET /_legato/models` continues to list granted names without these target filters.
+
+A listing does not test a provider, guarantee stream or tool support, check available funds or reserve capacity. An absent or stale release or an unavailable account contract stops the read. No model request or retail charge is created.
+
 ## Upgrade an existing site
+
+**Upgrading from v0.4.0.** Migrations 014 and 015 must both succeed before approval. Migration 015 pins a database with existing releases to the built-in authority, including sites that only used delegation. Earlier requests have no account quote. A fresh deployment may select the [local account contract](account-v1.md) only on its first approval. Moving a paying account to another database needs a separate reconciliation and writer handoff. Never use a schema downgrade to change authorities.
+
+**Migration 014 records ingress paths.** Before upgrading, inventory current and retired public routes from approved site files and package archives. Earlier database fingerprints cannot reconstruct those bindings. After migration, apply the reviewed current site before enabling aliases or replacing routes. A restart or policy edit alone does not record the existing paths. Keep older retired paths out of new assignments unless their original bindings can be verified. If the history is unavailable, avoid reusing earlier paths. Include `ingress_paths` in backups and restores.
 
 **Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
-The procedure below covers the schema changes from v0.2.1 through v0.4.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers schema changes from v0.2.1 through migration 015. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
 3. Run `legato check -config CURRENT` and `legato head -config CURRENT` with the currently approved file. To upgrade the schema without changing that approval, start one isolated `legato serve -config CURRENT -listen 127.0.0.1:0` with the new binary and migration privileges. Wait for readiness, then stop that instance. Normal startup migrates the database and retains an existing matching release. Migrations 008–010 retain existing obligations in the original test pool, add supplier statements and reserve historical ingress receipt numbers.
-4. Only if you intend to approve new resources, check the replacement file and use `legato apply -config NEW -expect REV` with the observed revision. **A full apply resets scope overrides and per-key bindings to the file defaults and permits reviewed targets again.** Review suspended targets first. The migration commits separately from publication. If publication fails, inspect the current schema and revision before retrying the administrative operation.
+4. To record the existing paths, first reapprove the reviewed current file using `legato apply -config CURRENT -expect REV` with the observed revision. Check the restored bindings and suspensions before serving. For later changes, check the replacement file and apply it against the new observed revision. **A full apply resets scope overrides and per-key bindings to the file defaults and permits reviewed targets again.** Review suspended targets first. The migration commits separately from publication. If publication fails, inspect the current schema and revision before retrying the administrative operation.
 5. Confirm the active revision, bindings, obligations, unresolved attempts and receipt assignments. Start matching replicas with `-approved-only` and check `/readyz`. Run an isolated request before accepting new traffic. A legacy pool cannot be relabelled with another currency or reset by a new month.
 6. A policy rollback creates a new revision. A binary rollback needs a compatible schema and reconciled records. Never delete a migration or a cancellation fence. If a restore is necessary, keep it offline until every later permit, liability and receipt is accounted for. An older approved-only binary can skip migration checks.
 
@@ -117,14 +165,16 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | Site field | Contract |
 | --- | --- |
 | `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
+| `account_contract` | Omit for built-in credentials and test wallets. Use `postgres-v1` only on a fresh site with a separately installed [account implementation](account-v1.md). |
 | `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
+| `route_aliases` | Up to 64 optional [standalone entry paths](#standalone-route-aliases). Each requires a distinct `path` and an installed `protocol` name. |
 | `models` | Up to 256 internal IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. An optional `public_name` selects the [caller-facing name](#model-names) for that protocol. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `capacity_pools` | Up to 256 optional [shared upstream limits](#shared-upstream-capacity). Each target can reference one `capacity_pool`. |
 | `policies` | Up to 128 validated [policy documents](packages.md#compose-a-policy). |
 | `groups` | Optional approved Key groups. A Key can reference one `group`. See [scope precedence and upgrade steps](control.md#optional-administrator-scopes). |
 | `wallets` | Up to 4,096 explicit [shared test wallets](#shared-test-wallets), each with its own opening amount and concurrency. |
-| `keys` | Up to 4,096 stable caller IDs. Each needs a distinct secret reference, mode, model and region grants, concurrency and an initial policy. |
+| `keys` | Up to 4,096 stable caller IDs. Static Keys need a distinct secret reference, mode, model and region grants, concurrency and an initial policy. Account templates omit secrets and test credit settings. |
 | `procurement_limit` | Site-wide cumulative limit in procurement units, default zero. Confirmed costs, unknown obligations and issued permits survive reapproval. |
 | `timeout_seconds` | 1 to 600, default 120. Covers execution across attempts. The transport also limits header wait to 60 seconds and each downstream write to 10 seconds. |
 | `hold_seconds` | Default 600. Must exceed the request timeout by at least 5 seconds, at most 86,400. An unresolved standalone hold is released at expiry. |
@@ -148,7 +198,7 @@ Omit `procurement_terms` to keep the default test-credit pool without a separate
 }
 ```
 
-Choose a pool name of up to 48 lowercase letters, digits or hyphens, starting with a letter. A three-letter uppercase currency label uses 1 to 12 decimal places. `TEST` has scale zero. Define every target cost, refusal fee and policy premium in the same integer unit. At scale 8, one unit is 0.00000001 of the currency. No exchange rates or currency conversions are applied. Retail wallets still use test credits. The attempt limit is a positive decimal string. Even a zero-cost permit counts.
+Choose a pool name of up to 48 lowercase letters, digits or hyphens, starting with a letter. A three-letter uppercase currency label uses 1 to 12 decimal places. `TEST` has scale zero. Define every target cost, refusal fee and policy premium in the same integer unit. At scale 8, one unit is 0.00000001 of the currency. No exchange rates or currency conversions are applied. Built-in retail wallets still use test credits. An account authority quotes its own retail currency and revision. The attempt limit is a positive decimal string. Even a zero-cost permit counts.
 
 Use one database per purchasing pool. Approve a new ceiling or cumulative permit count with `apply`. The grant cannot change the pool, currency or scale, remove an existing count limit, or reduce a limit below outstanding use. An obligation retains its admission limits and UTC booking month. The month is for attribution only. A new month does not replenish the budget or clear pending costs.
 
@@ -171,6 +221,8 @@ Two optional fields in a target's `endpoint` narrow this approval. Omitting both
 - `proxy_address` requires `proxy_env`. Supply only a numeric address and port, such as `127.0.0.1:1080` or `[::1]:1080`. Both must match the resolved SOCKS binding. Keep any credentials in that binding.
 
 Explicit null and empty values are rejected. Before approval, check that neither the destinations nor the relay lead back to ingress or other forbidden routes. Address checks cannot verify a relay's onward routing. To change or remove a restriction, [approve a new site revision](#publish-and-roll-back). Existing receipts keep their original meaning.
+
+For protocols declaring [separate cache writes](packages.md#separate-cache-writes), both `models[].retail` and `targets[].cost` must also declare `cache_write`. Zero explicitly prices a free write. Omit that rate on other protocols. The input ceiling covers ordinary input, cache reads and cache writes together. Each quote reserves the ceiling at its highest input rate plus the output limit at its output rate. For example, the [synthetic site](../examples/messages.json) reserves 38 retail units and 28 procurement units at six input and four output tokens. To disable the feature, drain the affected routes and approve the previous package pins and prices together in a new revision. Earlier receipts retain their original counts and charges.
 
 Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage Legato suspends the connector and blocks automatic retail capture.
 
@@ -198,14 +250,14 @@ Store the latest trusted revision separately from the database. Set `LEGATO_MIN_
 
 ## Failure handling
 
-Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and route. The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
+Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and canonical protocol path, including its [approved aliases](#standalone-route-aliases). The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
 
 A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
 
 | Observation | Action |
 | --- | --- |
 | HTTP 400, 401, 403, 404 or 413 | Check route, one credential header, field names, capability grants and body limits. |
-| HTTP 402 | Review available test credits and the requested bound. |
+| HTTP 402 | Review the approved retail ceiling and the available funds or test credits at the configured authority. |
 | HTTP 409 | Read the supplied receipt location when present. Do not switch to a fresh key to bypass uncertainty. |
 | HTTP 429 or 503 | Check active capacity, outstanding receipts, approved revision, target suspensions and operator budget. |
 | HTTP 502, interrupted stream or missing terminal | Read the request ID. Stop the client from automatically replaying an uncertain call. A partial stream may end with an error event. |

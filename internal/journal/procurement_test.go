@@ -40,7 +40,7 @@ func TestDelegatedReplicasShareOnePermit(t *testing.T) {
 	must(t, err)
 	y, err := b.Admit(ctx, intent(b, "bridge", "y"))
 	must(t, err)
-	got := race(func() error { return a.Permit(ctx, x, "one") }, func() error { return b.Permit(ctx, y, "two") })
+	got := race(func() error { return permit(a, ctx, x, "one") }, func() error { return permit(b, ctx, y, "two") })
 	if got[1] == nil {
 		x, y = y, x
 		got[0], got[1] = got[1], got[0]
@@ -55,7 +55,7 @@ func TestDelegatedReplicasShareOnePermit(t *testing.T) {
 	must(t, err)
 	z, err := b.Admit(ctx, intent(b, "bridge", "z"))
 	must(t, err)
-	if err = b.Permit(ctx, z, "resend"); !errors.Is(err, ledger.ErrBudget) {
+	if err = permit(b, ctx, z, "resend"); !errors.Is(err, ledger.ErrBudget) {
 		t.Fatal(err)
 	}
 	must(t, b.Cancel(ctx, z))

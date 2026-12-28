@@ -4,7 +4,6 @@ package protocol
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,15 +26,17 @@ type Header struct {
 }
 
 type Protocol struct {
-	Path     string       `json:"path"`
-	Auth     Header       `json:"auth"`
-	Request  RequestSpec  `json:"request"`
-	Response ResponseSpec `json:"response"`
-	Stream   *StreamSpec  `json:"stream,omitempty"`
-	Usage    UsageSpec    `json:"usage"`
+	Path      string       `json:"path"`
+	Auth      Header       `json:"auth"`
+	Request   RequestSpec  `json:"request"`
+	Response  ResponseSpec `json:"response"`
+	Stream    *StreamSpec  `json:"stream,omitempty"`
+	Usage     UsageSpec    `json:"usage"`
+	Discovery *Discovery   `json:"discovery,omitempty"`
 }
 
 type RequestSpec struct {
+	OptionConstraints
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
@@ -56,12 +57,13 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	Tools   *ToolOutput `json:"tools,omitempty"`
-	Guards  []Guard     `json:"guards,omitempty"`
-	Model   string      `json:"model"`
-	Result  string      `json:"result"`
-	Finish  string      `json:"finish"`
-	Success []string    `json:"success"`
+	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
+	Tools         *ToolOutput    `json:"tools,omitempty"`
+	Guards        []Guard        `json:"guards,omitempty"`
+	Model         string         `json:"model"`
+	Result        string         `json:"result"`
+	Finish        string         `json:"finish"`
+	Success       []string       `json:"success"`
 }
 
 type StreamSpec struct {
@@ -85,6 +87,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
 	SummaryInput       string `json:"summary_input,omitempty"`
 	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
 	TotalOptional      bool   `json:"total_optional,omitzero"`
@@ -104,6 +107,9 @@ type UsageSpec struct {
 }
 
 type Connector struct {
+	OptionConstraints
+	PublicSummary bool              `json:"public_summary,omitzero"`
+	CallHistory   bool              `json:"call_history,omitzero"`
 	AttemptHeader string            `json:"attempt_header,omitempty"`
 	Headers       map[string]string `json:"headers,omitempty"`
 	SessionHeader string            `json:"session_header,omitempty"`
@@ -129,7 +135,8 @@ var (
 	fieldPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
 )
 
-func pathOK(s string) bool {
+// ValidPath accepts only a fixed, non-reserved path with no URL encoding.
+func ValidPath(s string) bool {
 	return len(s) <= 256 && pathPattern.MatchString(s) && !strings.HasPrefix(s, "/_legato") && s != "/livez" && s != "/readyz"
 }
 
@@ -161,11 +168,20 @@ func (h Header) valid() bool {
 		(h.Prefix == "" || h.Prefix == "Bearer ")
 }
 
-func (p Protocol) Validate() error {
-	if !pathOK(p.Path) || !p.Auth.valid() {
+func (p Protocol) validateIngress() error {
+	if !ValidPath(p.Path) || !p.Auth.valid() {
 		return errors.New("invalid ingress path or credential header")
 	}
-	if err := p.Request.validate(); err != nil {
+	if p.Discovery != nil {
+		if err := p.Discovery.validate(); err != nil {
+			return err
+		}
+	}
+	return p.Request.validate()
+}
+
+func (p Protocol) Validate() error {
+	if err := p.validateIngress(); err != nil {
 		return err
 	}
 	r := p.Response
@@ -190,7 +206,10 @@ func (p Protocol) Validate() error {
 	if err := p.Usage.validateIngress(); err != nil {
 		return err
 	}
-	return p.validateSelectors()
+	if err := p.validateSelectors(); err != nil {
+		return err
+	}
+	return p.validateSummary()
 }
 
 func (r RequestSpec) validate() error {
@@ -213,17 +232,10 @@ func (r RequestSpec) validate() error {
 		}
 		fields = append(fields, r.StreamFlag.Field)
 	}
-	if len(r.Options) > 16 {
-		return errors.New("too many optional fields")
+	if err := r.validateOptions(); err != nil {
+		return err
 	}
-	for name, kind := range r.Options {
-		switch kind {
-		case "text", "boolean", "number", "probability":
-		default:
-			return fmt.Errorf("field %s: unsupported option type", name)
-		}
-		fields = append(fields, name)
-	}
+	fields = append(fields, r.optionNames()...)
 	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
 		return errors.New("invalid or overlapping request fields")
 	}
@@ -277,6 +289,25 @@ func (u UsageSpec) validate() error {
 }
 
 func (u UsageSpec) validateQuantities() error {
+	if u.SeparateCacheWrite {
+		// A single disjoint price cannot account for write tiers or an
+		// unspecified overlap with ordinary input. Keep this shape closed.
+		if u.CacheIncluded || u.CachedAlias != "" || u.CacheWriteAlt != "" || u.TotalExcludesCache || u.TotalOptional || u.SummaryInput != "" {
+			return errors.New("separate_cache_write requires disjoint counters without aliases or summaries")
+		}
+		fields := []string{u.Input, u.Cached, u.CacheWrite, u.Output}
+		if u.Total != "" {
+			fields = append(fields, u.Total)
+		}
+		if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
+			return errors.New("separate_cache_write requires distinct flat input, cached, cache_write, output and optional total fields")
+		}
+		return nil
+	}
+	return u.validateReadCounters()
+}
+
+func (u UsageSpec) validateReadCounters() error {
 	fields := []string{u.Input, u.Output}
 	for _, field := range []string{u.Cached, u.Total, u.CachedAlias, u.CacheWrite, u.CacheWriteAlt} {
 		if field != "" {
@@ -312,7 +343,7 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
-	if !pathOK(c.Path) {
+	if !ValidPath(c.Path) {
 		return errors.New("connector path must be fixed, without a query, fragment or traversal")
 	}
 	if err := c.checkHeaders(); err != nil {
@@ -324,14 +355,30 @@ func (c Connector) Validate(p Protocol) error {
 	if c.Envelope != "" && !fieldPattern.MatchString(c.Envelope) {
 		return errors.New("invalid connector envelope")
 	}
+	if err := c.checkCapabilities(p); err != nil {
+		return err
+	}
+	if c.Decline != nil && !c.Decline.valid() {
+		return errors.New("a decline requires an error status and exact rejection code")
+	}
+	return c.checkMeter(p.Usage)
+}
+
+func (c Connector) checkCapabilities(p Protocol) error {
+	if c.PublicSummary != (p.Response.PublicSummary != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
+		return errors.New("public summary requires exact connector approval without envelope or meter overrides")
+	}
+	if !c.approves(p.Request.OptionConstraints) {
+		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
+	}
+	if c.CallHistory && !p.Request.HasCallHistory() {
+		return errors.New("call history requires an input contract")
+	}
 	if c.Streaming && p.Stream == nil || c.Tools && p.Request.Tools == "" {
 		return errors.New("unsupported connector capability")
 	}
 	if c.Streaming && c.Tools && p.Stream.Tools == nil {
 		return errors.New("missing stream tool fragment contract")
 	}
-	if c.Decline != nil && !c.Decline.valid() {
-		return errors.New("a decline requires an error status and exact rejection code")
-	}
-	return c.checkMeter(p.Usage)
+	return nil
 }

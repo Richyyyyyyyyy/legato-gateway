@@ -22,7 +22,7 @@ func (s Store) StartOutput(ctx context.Context, t Ticket) error {
 
 func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *meter.Evidence) (*int64, error) {
 	if e.State == meter.Verified {
-		if e.Units.Input+e.Units.Cached > t.Model.MaxInput || e.Units.Output > t.Limit {
+		if e.Units.Input+e.Units.Cached+e.Units.CacheWrite > t.Model.MaxInput || e.Units.Output > t.Limit {
 			e.State = meter.Conflict
 		}
 	}
@@ -36,7 +36,7 @@ func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *mete
 	if err = ledger.ConfirmCost(ctx, tx, t.Attempt, cost); err != nil {
 		return nil, err
 	}
-	if a.mode == site.Delegated {
+	if a.mode == site.Delegated || a.managed {
 		return nil, nil
 	}
 	charge, err := t.Model.Retail.Cost(e.Units)
@@ -76,7 +76,7 @@ func (s Store) Delivered(ctx context.Context, t Ticket, written bool) error {
 	}
 	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE requests SET delivery=$3,updated_at=clock_timestamp(),
-   due_at=CASE WHEN mode='delegated' OR ($3='written' AND charge IS NOT NULL) THEN now() ELSE expires_at END
+   due_at=CASE WHEN mode='delegated' OR ($3='written' AND (charge IS NOT NULL OR account_quote IS NOT NULL)) THEN now() ELSE expires_at END
    WHERE id=$1 AND current_id=$2 AND state='succeeded' AND delivery='pending' AND settlement='open'`, t.Request, t.Attempt, delivery)
 		if err != nil {
 			return err

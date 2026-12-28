@@ -43,7 +43,11 @@ func (c *call) attempt() *journal.Ticket {
 	dest := c.store.Runtime.Targets[c.ticket.Target]
 	body, err := dest.Spec.Build(c.route.Request, c.input, dest.Native)
 	if err == nil {
-		err = c.store.Permit(c.ctx, c.ticket, contract.Digest(body))
+		var issued journal.Ticket
+		issued, err = c.store.Permit(c.ctx, c.ticket, contract.Digest(body))
+		if err == nil {
+			c.ticket = issued
+		}
 	}
 	if err != nil {
 		ctx, cancel := c.finish()

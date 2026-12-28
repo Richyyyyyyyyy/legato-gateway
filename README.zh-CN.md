@@ -4,15 +4,17 @@
 
 [English](README.md) · [快速开始](docs/quickstart.zh-CN.md) · [配置包规范](docs/packages.md) · [运行手册](docs/operations.md) · [架构](docs/architecture.md) · [验证记录](docs/verification.md)
 
-Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions 和 Responses 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
+Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-**v0.4.0 支持测试额度下的独立试用和隔离接入。** 同一[公开模型名](docs/operations.md#model-names)可以用于不同协议。多把 Key 可以[共用一个测试钱包](docs/operations.md#shared-test-wallets)，多个目标也可以[共用一份上游并发额度](docs/operations.md#shared-upstream-capacity)。三种关系分别配置和审批。真实客户流量、付费委托和客户账务迁移仍需单独验收。
+**v0.5.0 增加了可在隔离环境接入的[本地账户契约](docs/account-v1.md)。** 新站可以单独安装账户实现，在同一个 PostgreSQL 数据库中核验客户权限、按批准额度预留，再按实际交付结算。默认仍使用[测试钱包](docs/operations.md#shared-test-wallets)。真实客户流量、收付款和资产迁移需要单独验收。
+
+**验证客户端兼容性时**，可以先试[模型发现](docs/operations.md#client-model-discovery)、[入口别名](docs/operations.md#standalone-route-aliases)和[多轮文本](docs/verification.md#multi-turn-text-inputs)。协议包还能显式声明已完成的函数调用历史或受限的[公开摘要](docs/packages.md#public-summaries-at-completion)。换包前请核对实际输入和输出结构。
 
 **共用连接包的目标会一起暂停。** 当上游响应缺少必要用量、计量冲突，或流正常结束却缺少约定终帧时，使用同名连接包的目标都会[暂停接单](docs/operations.md#connector-suspension)。升级后这条规则也适用于已有的暂停记录。恢复服务前请核对受影响的线路。
 
-**升级已有站点前**，请备份数据库和已批准的文件，暂停新请求，等在途请求与结算处理完毕后停止全部旧版写入进程。请按[升级步骤](docs/operations.md#upgrade-an-existing-site)迁移后再启动各副本。v0.4.0 新增三项数据库迁移。升级演练中，v0.3.3 的 `serve -approved-only`、`bind` 和 `apply` 在启动时均拒绝使用新库。启动检查不能隔离已运行的旧进程，部分更早版本还会跳过检查。
+**升级已有站点前**，请验证备份能恢复，排空在途请求并停止所有旧版写入进程。迁移 014 和 015 分别记录入口归属和固定账户类型。旧版本未保存完整路径历史，请先盘点旧入口，重新批准当前站点后再增加别名。完整发布会重置手动绑定并重新开放已暂停的目标。请核对[升级步骤](docs/operations.md#upgrade-an-existing-site)和[演练记录](docs/verification.md#account-authority-upgrade)。
 
-**凡是协议中声明了 `request.tools` 的站点，都要先检查协议版本。** 即使只转发文本、目标设置了 `tools: false`，共享旧版 Chat 1.0.1 也需要升级。请按[升级说明](docs/packages.md#tool-output-authorization)一起更新共享协议的所有连接包、摘要和站点审批。随包示例已更新为 Chat 1.1.0。
+**凡是协议中声明了 `request.tools` 的站点，都要先检查协议版本。** 即使只转发文本、目标设置了 `tools: false`，共享旧版 Chat 1.0.1 也需要升级。请按[升级说明](docs/packages.md#tool-output-authorization)一起更新共享协议的所有连接包、摘要和站点审批。
 
 ## 体验策略工作台
 

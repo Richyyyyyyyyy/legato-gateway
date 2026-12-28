@@ -56,13 +56,13 @@ func TestScopedRequestViewsAndTotals(t *testing.T) {
 	r := setup(t)
 	ctx := t.Context()
 	first := r.admit(t, "one", "first")
-	check(t, r.Permit(ctx, first, "outbound"))
+	check(t, r.permit(ctx, first, "outbound"))
 	second, err := r.Decline(ctx, first, 429, []byte(`{"error":{"code":"not_started"}}`), true)
 	check(t, err)
 	if second == nil {
 		t.Fatal("no conditional successor")
 	}
-	check(t, r.Permit(ctx, *second, "next"))
+	check(t, r.permit(ctx, *second, "next"))
 	_, err = r.Complete(ctx, *second, 200, meter.Evidence{State: meter.Verified, Units: meter.Units{Input: 4, Cached: 1, Output: 4}})
 	check(t, err)
 	check(t, r.Delivered(ctx, *second, true))
@@ -71,7 +71,7 @@ func TestScopedRequestViewsAndTotals(t *testing.T) {
 	other := r.admit(t, "two", "first")
 	bridge := r.admit(t, "bridge", "shared")
 	unknown := r.admit(t, "one", "unknown")
-	check(t, r.Permit(ctx, unknown, "sent"))
+	check(t, r.permit(ctx, unknown, "sent"))
 	check(t, r.Unknown(ctx, unknown, "unconfirmed_send", 0, false))
 
 	r.verifyReceipt(t, first, *second, unknown)
@@ -193,7 +193,7 @@ func TestPreviewUsesFrozenFactsWithoutExecution(t *testing.T) {
 	r := setupSite(t, cfg)
 	ctx := t.Context()
 	ticket := r.admit(t, "one", "original")
-	check(t, r.Permit(ctx, ticket, "digest"))
+	check(t, r.permit(ctx, ticket, "digest"))
 	check(t, r.Unknown(ctx, ticket, "unconfirmed_send", 0, true))
 	snapshot := func() string {
 		var data string

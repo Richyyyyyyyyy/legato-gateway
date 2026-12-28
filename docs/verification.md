@@ -4,6 +4,69 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Account authority upgrade
+
+A local rehearsal used the published v0.4.0 Windows amd64 toolkit and a v0.5.0 candidate built with the release flags. A single PostgreSQL 17 instance held two disposable databases. Each writer stopped before another version started. All requests, accounts and peer responses were synthetic.
+
+- The old site had one delivered request and one unknown attempt. A backup restored the original 013 schema in a separate database. Upgrading the working database through 015 preserved the old columns in 23 tables, both traces and the configuration fingerprint.
+- On the upgraded site, the original authority was `builtin`. No historical request acquired a managed quote. The path table started empty. Reapproving the current site recorded both paths. An approved alias then returned the same request ID with HTTP 409 and caused no second send.
+- The v0.4.0 commands `serve -approved-only`, `bind` and `apply` refused the upgraded schema. The restored old site and the upgraded site released the expired hold independently. A subsequent synthetic termination record allowed a capacity change while the unknown procurement cost remained open.
+
+This exercise did not run mixed-version writers, reconstruct retired paths, transfer balances or test an in-place downgrade. Follow the [upgrade procedure](operations.md#upgrade-an-existing-site).
+
+The separate [account fixture](../internal/gateway/accounts_test.go) exercises an explicitly installed database contract. A delayed permit commit that outlasted the grant produced zero upstream requests. It is not a production billing implementation.
+
+## Standalone route aliases
+
+The [HTTP race](../internal/gateway/aliases_test.go) ran two local replicas with independent database pools, one synthetic peer and a shared PostgreSQL database. Sixteen concurrent POSTs split across the canonical and alternate paths used one Key, request body and idempotency key. One succeeded and fifteen returned 409. Both replicas returned the same request ID. The peer recorded one arrival and one acceptance. The recorded charge was eight test credits.
+
+A streaming case retained the request ID across removal and restoration. Delegated credentials, dispatch through the alias, query strings and malformed paths never reached the peer. [Publication tests](../internal/site/aliases_test.go) removed all routes, rejected new owners for both old primary and alias paths and restored the original bindings. The tests used a fresh schema. Pre-migration route history and upstream proxy behavior require a [separate check](operations.md#upgrade-an-existing-site).
+
+## Separate cache write accounting
+
+The [Messages exercise](../internal/gateway/cache_write_test.go) ran against a synthetic loopback peer and disposable PostgreSQL. Each of one JSON and one phased SSE request reported two ordinary inputs, one cached read, three cache writes and four outputs. The [example rates](../examples/messages.json) produced the following results per request.
+
+| Quote | Maximum | Confirmed |
+| --- | ---: | ---: |
+| Test wallet | 38 | 30 |
+| Procurement | 28 | 20 |
+
+Two replays caused no additional sends. The control summary counted six writes. In a separate run, one extra write exceeded the combined input limit. Neither invoice settled automatically and the next request found no eligible target. The [protocol tests](../internal/protocol/cache_write_test.go) cover cumulative and incremental duplicates, conflicting totals, unknown dimensions and incomplete streams. The [browser fixture](../web/tests/console.spec.ts) checks sparse hourly counts and receipt rendering using synthetic control responses. These checks do not establish compatibility with a live provider, cache lifetime pricing or paid billing.
+
+## Client model discovery
+
+[HTTP tests](../internal/gateway/discovery_test.go) exercised the opt-in collection and public-name lookup against disposable PostgreSQL. Two protocols shared one name. Key, target-pool, region, connector suspension and live account restrictions narrowed what callers saw. Unauthorized details returned the same error as absent names. The original catalog still returned one granted name. The synthetic peer received no requests and no reservation or account hold was created.
+
+The combined Responses 1.3.0 test used the same approved site and Key to discover `grove` and submit a completed call and result pair. With nonzero synthetic rates the request settled for three retail units and five procurement units. A subsequent reply containing an unauthorized tool list inside a text item returned HTTP 502 without exposing that list or posting a second retail charge.
+
+An account lookup waited on a publication lock while a separate transaction revoked access. The read returned 401 after the lock was released. Unpublished and stale configurations and a missing account routine returned 503. [Package tests](../engineering/boundaries_test.go) reproduced the original and new archives byte for byte. No external model catalog or SDK compatibility was tested.
+
+## Public summary release
+
+The [protocol cases](../internal/protocol/public_summary_test.go) show why a tag allowlist alone cannot authorize an entire item. Tests exercise public summaries before, after and between answer items, exact selection, aggregate limits, malformed siblings and usage conflicts. The narrower [output contract](packages.md#public-summaries-at-completion) rejects additional fields at every level.
+
+The [loopback gateway test](../internal/gateway/public_summary_test.go) inspected the database when the first summary bytes were written. JSON and named SSE both had committed completion and verified usage before that write. The meter recorded two ordinary inputs, one cached read and one output. Both invoices settled at three test units per request. Replays caused no additional sends. Unselected summaries, unauthorized tools, an unapproved incremental event and an interrupted stream left one unknown attempt and no posted charge. This is synthetic structural evidence only. It does not certify any provider's content classification, live stream format or client support.
+
+## Constrained request options
+
+The [gateway exercise](../internal/gateway/options_test.go) submitted a completed call history, enum object and explicit false flag through an alias. The peer received one valid request. Synthetic preview, admission and recorded replay agreed. Repeating through the canonical path with reordered fields returned the original identifier. A different approved enum value or dropping the flag conflicted without another send. An unapproved JSON reasoning item and named summary event each failed before release.
+
+[Parser and mapping tests](../internal/protocol/options_test.go) cover the 4,096-byte object boundary, exact booleans and renamed fields. [Packing tests](../internal/bundle/bundle_test.go) reject connector declarations that differ from the protocol. These checks used synthetic data and a loopback peer. They do not establish provider support for any particular reasoning behavior.
+
+## Completed function history
+
+A [loopback gateway test](../internal/gateway/history_test.go) used PostgreSQL, two connectors sharing the same protocol and synthetic client-supplied history. The preferred connector lacked history permission. The authorized peer received one JSON and one streaming request in the original item order. Both followed the single-attempt tool rule. Each receipt showed two ordinary inputs, one cached read and one output. Both retail and procurement recorded three test units per request. Replaying the same request returned its original ID. Changing a historical result under the same idempotency key conflicted without another send.
+
+A [control API test](../internal/gateway/history_preview_test.go) compared synthetic previews, live HTTP admissions and recorded replays for completed history, plain text and an existing live-definition protocol. Candidate exclusions, quoted costs, rules and selected targets agreed in all three scenarios.
+
+Undeclared names, file results, live tool definitions and tool selection failed before dispatch. Unapproved function items in a JSON result or an SSE progress event failed before release. [Parser tests](../internal/protocol/history_test.go) cover parallel groups, ID reuse, byte and count limits, alternate field names and repeated outbound mapping. No actual function, model or external service was contacted. This evidence excludes generating new calls or assembling function events from a named stream.
+
+## Multi-turn text inputs
+
+A [gateway test](../internal/gateway/names_test.go) with disposable PostgreSQL and a loopback HTTP peer exercised the optional [text part declarations](packages.md#request). The original profiles rejected both new arrays. After a site update, one Chat request and one Responses request using the same public name reached the peer with the expected native model and ordered messages. Replays, swapped part kinds, malformed fields, media and unauthorized tools produced no additional sends. Restoring the original pins rejected both arrays again.
+
+[Protocol tests](../internal/protocol/items_test.go) cover alternate wire names, top-level renaming, string input and the request-wide part limit. [Repacking](../engineering/boundaries_test.go) checks both sets of archives byte for byte. The gateway exercise used JSON responses from a synthetic peer. It does not establish live peer compatibility, tool history or continuation support.
+
 ## Standalone sharing and upgrade
 
 Two independent Windows processes shared one PostgreSQL database in a v0.4.0 rehearsal. Two Keys drew from the same 10,000 test credits. Two protocols used the same caller-facing name, different internal IDs and different prices. Each target allowed two concurrent permits. Their common pool allowed one. Only synthetic requests reached a local peer.

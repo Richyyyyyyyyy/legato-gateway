@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/jackc/pgx/v5"
@@ -172,6 +173,12 @@ func (r *Runtime) Apply(ctx context.Context, db *database.Pools, expect int64) (
 				return fmt.Errorf("%s %s version %s already has another digest", a.Kind, a.Name, a.Version)
 			}
 		}
+		if err := r.bindAccount(ctx, tx); err != nil {
+			return err
+		}
+		if err := r.bindPaths(ctx, tx); err != nil {
+			return err
+		}
 		if err := r.checkCapacityBindings(ctx, tx); err != nil {
 			return err
 		}
@@ -203,9 +210,17 @@ func (r *Runtime) Head(ctx context.Context, db *database.Pools) (Release, error)
 	var h Release
 	err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
 		var err error
-		h, err = r.approved(ctx, tx, nil)
+		h, err = r.checkedHead(ctx, tx)
 		return err
 	})
+	return h, err
+}
+
+func (r *Runtime) checkedHead(ctx context.Context, tx pgx.Tx) (Release, error) {
+	h, err := r.approved(ctx, tx, nil)
+	if err == nil && r.Managed {
+		err = account.Verify(ctx, tx)
+	}
 	return h, err
 }
 

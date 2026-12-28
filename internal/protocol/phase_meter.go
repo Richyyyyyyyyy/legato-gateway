@@ -26,7 +26,7 @@ func (s *streamState) openInvoice(root object) error {
 		s.counter.Reject()
 		return nil
 	}
-	if !s.source().noWrites(original) {
+	if !s.source().matchesWrites(original, v) {
 		s.counter.Reject()
 		return nil
 	}
@@ -69,7 +69,11 @@ func (s *streamState) initialMatchesSource(o object, raw jsontext.Value) bool {
 // Construct a fresh public object even for a non-overriding connector.
 func (u UsageSpec) projectOpening(root, original object) error {
 	clean := object{}
-	for _, field := range []string{u.Input, u.Cached, u.Output} {
+	fields := []string{u.Input, u.Cached, u.Output}
+	if u.SeparateCacheWrite {
+		fields = append(fields, u.CacheWrite)
+	}
+	for _, field := range fields {
 		if field == "" {
 			continue
 		}
@@ -129,7 +133,7 @@ func (s *streamState) sealInvoice(o, bill object) error {
 	}
 	if initial.State == meter.Verified &&
 		(final.Units.Input != initial.Units.Input || final.Units.Cached != initial.Units.Cached ||
-			final.Units.Output < initial.Units.Output) {
+			final.Units.CacheWrite != initial.Units.CacheWrite || final.Units.Output < initial.Units.Output) {
 		s.counter.Reject()
 		return nil
 	}
@@ -158,6 +162,11 @@ func (u UsageSpec) completeInput(o object, units meter.Units) error {
 			input += units.Cached
 		}
 		if err := o.put(u.Input, input); err != nil {
+			return err
+		}
+	}
+	if u.SeparateCacheWrite && o[u.CacheWrite] == nil {
+		if err := o.put(u.CacheWrite, units.CacheWrite); err != nil {
 			return err
 		}
 	}

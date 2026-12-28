@@ -20,6 +20,7 @@ const module = "github.com/Richyyyyyyyyy/legato-gateway"
 
 var imports = map[string]string{
 	"cmd/legato":        "bundle contract control database gateway journal ledger policy site",
+	"internal/account":  "contract meter",
 	"internal/contract": "",
 	"internal/control":  "contract database journal ledger policy site",
 	"internal/database": "",
@@ -29,9 +30,9 @@ var imports = map[string]string{
 	"internal/protocol": "contract meter",
 	"internal/bundle":   "contract protocol",
 	"internal/egress":   "protocol",
-	"internal/site":     "bundle contract database egress ledger meter policy protocol",
-	"internal/journal":  "contract database ledger meter policy protocol site",
-	"internal/gateway":  "contract journal ledger meter protocol site",
+	"internal/site":     "account bundle contract database egress ledger meter policy protocol",
+	"internal/journal":  "account contract database ledger meter policy protocol site",
+	"internal/gateway":  "account contract journal ledger meter protocol site",
 }
 
 func permitted(owner, dep string) bool {
@@ -48,7 +49,7 @@ func permitted(owner, dep string) bool {
 		return false
 	}
 	if strings.HasPrefix(dep, "github.com/jackc/pgx/v5") {
-		return slices.Contains([]string{"cmd/legato", "internal/control", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
+		return slices.Contains([]string{"cmd/legato", "internal/account", "internal/control", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
 	}
 	if !strings.Contains(strings.Split(dep, "/")[0], ".") {
 		if owner == "internal/policy" || owner == "internal/meter" || owner == "internal/protocol" {
@@ -91,13 +92,13 @@ func TestBinaryDependencies(t *testing.T) {
 	}
 }
 
-var native = regexp.MustCompile(`(?i)/v1/(chat/completions|responses|messages)|prompt_tokens|completion_tokens|\[DONE\]|response\.completed|tool_calls`)
+var native = regexp.MustCompile(`(?i)/v1/(chat/completions|responses|messages|models)|prompt_tokens|completion_tokens|\[DONE\]|response\.completed|tool_calls`)
 var writes = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from|update)\s+([a-z_]+)\b`)
 
 func TestHostOwnership(t *testing.T) {
 	owners := map[string]string{
 		"control": "control_operations control_drafts",
-		"site":    "releases active_release artifacts suspended_targets approved_policies scope_publications",
+		"site":    "account_contract releases active_release artifacts ingress_paths suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
 		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
 	}
@@ -141,7 +142,13 @@ func TestHostOwnership(t *testing.T) {
 }
 
 func TestPublishedPackagesAreReproducible(t *testing.T) {
-	for _, pair := range [][2]string{{"chat", "alpha"}, {"chat", "beta"}, {"chat", "local-chat"}, {"responses", "local-responses"}} {
+	for _, pair := range [][2]string{
+		{"chat", "alpha"}, {"chat", "beta"}, {"chat", "local-chat"}, {"responses", "local-responses"},
+		{"discovery/chat", "discovery/local-chat"}, {"discovery/responses", "discovery/local-responses"},
+		{"summary/responses", "summary/local-responses"}, {"options/responses", "options/local-responses"},
+		{"messages", "local-messages"}, {"history/responses", "history/local-responses"},
+		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},
+	} {
 		var p bundle.Protocol
 		var c bundle.Connector
 		load := func(name string, out any) {

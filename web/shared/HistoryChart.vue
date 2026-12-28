@@ -11,6 +11,9 @@ const lines = computed(() =>
     ? ([
         { label: '普通输入', key: 'input', color: 'var(--accent)' },
         { label: '缓存输入', key: 'cached', color: '#ae681f' },
+        ...(props.hours.some((h) => h.cache_write)
+          ? [{ label: '缓存写入', key: 'cache_write', color: '#8a58be' } as const]
+          : []),
         { label: '输出', key: 'output', color: '#5395de' },
       ] as const)
     : ([
@@ -24,7 +27,7 @@ const top = computed(() => {
   let peak = 1n
   for (const series of lines.value) {
     for (const hour of props.hours) {
-      const n = BigInt(hour[series.key])
+      const n = BigInt(hour[series.key] ?? '0')
       if (n > peak) peak = n
     }
   }
@@ -37,7 +40,7 @@ const y = (v: string) => 100 - (100 * Number(v)) / Number(top.value)
 const paths = computed(() =>
   lines.value.map((series) => ({
     ...series,
-    points: props.hours.map((h, i) => x(i) + ',' + y(h[series.key])).join(' '),
+    points: props.hours.map((h, i) => x(i) + ',' + y(h[series.key] ?? '0')).join(' '),
   })),
 )
 const axisLabels = computed(() =>
@@ -98,7 +101,9 @@ function keydown(event: KeyboardEvent, i: number) {
             :key="h.created_at"
             :tabindex="i === Math.max(0, focus) ? 0 : -1"
             :aria-label="
-              stamp(h.created_at) + ' 起一小时，' + lines.map((s) => s.label + ' ' + h[s.key]).join('，')
+              stamp(h.created_at) +
+              ' 起一小时，' +
+              lines.map((s) => s.label + ' ' + (h[s.key] ?? '0')).join('，')
             "
             @focus="focus = i"
             @blur="focus = -1"
@@ -109,12 +114,16 @@ function keydown(event: KeyboardEvent, i: number) {
           />
         </div>
         <div v-if="current" class="cursor" :style="{ left: x(focus) + '%' }" aria-hidden="true">
-          <i v-for="s in lines" :key="s.key" :style="{ top: y(current[s.key]) + '%', background: s.color }" />
+          <i
+            v-for="s in lines"
+            :key="s.key"
+            :style="{ top: y(current[s.key] ?? '0') + '%', background: s.color }"
+          />
           <div class="tip" :class="{ flip: x(focus) > 50 }">
             <div>{{ stamp(current.created_at, 'short').slice(0, -3) }} 起一小时</div>
             <div v-for="s in lines" :key="s.key" class="between">
               <span>{{ s.label }}</span>
-              <b>{{ count(current[s.key]) }}</b>
+              <b>{{ count(current[s.key] ?? '0') }}</b>
             </div>
           </div>
         </div>

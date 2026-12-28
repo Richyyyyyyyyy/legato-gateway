@@ -32,7 +32,7 @@ func (m Model) Name() string {
 	return m.ID
 }
 
-// The protocol already has exactly one approved ingress path. Names select
+// Each protocol has one canonical ingress path. Names select
 // a catalog entry within that protocol, never an authorization or a target.
 func (r *Runtime) indexNames() error {
 	r.names = make(map[modelName]string, len(r.Models))

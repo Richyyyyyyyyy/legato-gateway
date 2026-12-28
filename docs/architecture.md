@@ -15,6 +15,7 @@ This document separates the implemented single-site request path from proposed e
 | [Egress](../internal/egress) | Destination checks, credential injection and one non-replayable POST | Check actual socket destinations and redirects |
 | [Journal](../internal/journal) | Logical requests, attempts, capacity, session affinity, delivery and recovery | Race two independent pools and interrupt each output phase |
 | [Meter](../internal/meter) | Counter normalization and fixed-unit arithmetic | Check duplicates, cache inclusion, conflict and quote bounds |
+| [Account adapter](../internal/account) | [Fixed PostgreSQL account calls](account-v1.md) for a separately reviewed local authority | Check one-row identity, transaction rollback, quote units and post limits |
 | [Ledger](../internal/ledger) | Test wallets, balanced entries, reservations and procurement commitments | Race capture and expiry, reconcile one account at a time |
 | [Database](../internal/database) | Pool budgets, transaction isolation and append-only SQL migrations | Bootstrap, rerun, verify digests and restore into an isolated database |
 | [Control API](../internal/control) | Role and resource checks, previews, drafts and operation receipts | Revoke access during a blocked publication and check both callers |
@@ -42,7 +43,7 @@ A **package** describes capabilities and their versioned inputs and outputs. A *
 
 The first [package format](packages.md) is declarative. It covers bounded field mappings, protocol envelopes, stream events and usage records. An unsupported operation must fail validation. Arbitrary executable extensions are outside the first milestone.
 
-Two connectors can reference the same protocol definition. Only the ingress binding owns the public route. Removing one connector must leave the other usable.
+Two connectors can reference the same protocol definition. The protocol owns its canonical route. [Standalone aliases](operations.md#standalone-route-aliases) resolve to that same binding. The site records path ownership at publication and never looks up route history during admission. Removing one connector must leave the other usable.
 
 ## Decisions and side effects
 
@@ -73,7 +74,9 @@ The database represents pending work on the request row. A committed `due_at` is
 | Delegated | Authenticates end users, binds a durable request identity, owns retail billing and returns the response. | Authenticates the delegation, selects the provider, records attempts and returns usage evidence. |
 | Standalone | No dependency. | Owns user authorization, routing, usage and retail settlement. |
 
-Standalone uses test credits. [Strict delegation](delegation.md) is an isolated service contract for a separately tested ingress adapter. The host never writes the other system’s retail ledger. A single upstream URL does not prove the previous gateway will send only once. Before live traffic, verify how it handles retries, timeouts, early stream headers and recovery of billing records.
+Standalone uses built-in test credits by default. A new standalone installation can instead select the [local account authority](account-v1.md) once, at first publication. A template limits the grant, while the principal owns status, idempotency and affinity. The authority resolves the payer and owns prices and account movements. The gateway looks up the caller before request admission. Reservation, permission to send and settlement each run in the transaction that records that step in the journal. Model discovery uses its own read path and creates no model request. A pending retail outcome and a supplier obligation retain separate owners. Protocol packages supply no SQL or customer records.
+
+[Strict delegation](delegation.md) is an isolated service contract for a separately tested ingress adapter. The host never writes the other system’s retail ledger. A single upstream URL does not prove the previous gateway will send only once. Before live traffic, verify how it handles retries, timeouts, early stream headers and recovery of billing records.
 
 The [fresh approval exchange](delegation.md#fresh-approval-before-the-first-send) fences the interval between ingress admission and first dispatch. A local permit records authorization to proceed to the next check. It does not prove a network write. The operator can require a distinct, short-lived grant on the original inference exchange. This grant has no successor rights. The socket writer enforces the earlier of the site and grant deadlines.
 

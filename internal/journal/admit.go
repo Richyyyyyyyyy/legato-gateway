@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
@@ -153,7 +154,7 @@ func (i Intent) bindGrant(d policy.Decision) *grantBinding {
 // Never take a wallet, a charge ceiling or a concurrency limit from a copy
 // that may have been prepared against a different binding.
 func (s Store) approvedIntent(i Intent) (Intent, bool) {
-	k, ok := s.Runtime.Keys[i.Key.ID]
+	k, ok := s.Runtime.Approval(i.Key)
 	if !ok || k.Mode != i.Key.Mode || k.Wallet != i.Key.Wallet || k.Concurrency != i.Key.Concurrency || k.MaxCharge != i.Key.MaxCharge || k.Ingress != i.Key.Ingress {
 		return Intent{}, false
 	}
@@ -172,7 +173,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		return ticket, err
 	}
 	scope, meaning := i.identity(s.Runtime.Site)
-	err = s.Runtime.WithGrant(ctx, s.DB.Admission, i.Key.ID, func(tx pgx.Tx, head site.Release) error {
+	err = s.Runtime.WithGrant(ctx, s.DB.Admission, i.Key.Template(), func(tx pgx.Tx, head site.Release) error {
 		existing, err := i.bindScope(ctx, tx, scope, meaning, m.ID)
 		if err != nil {
 			ticket.Request = existing
@@ -212,7 +213,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 				return err
 			}
 			batch = pgx.Batch{}
-			if err = ledger.Reserve(ctx, tx, i.Key.WalletID(), ticket.Request, bound, expires); err != nil {
+			if err = i.reserve(ctx, tx, &batch, s.Runtime.Site, ticket, bound, expires); err != nil {
 				return err
 			}
 		}
@@ -227,6 +228,25 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		return ticket, ErrNoRoute
 	}
 	return ticket, err
+}
+
+// Both authorities use the same deadline and admission transaction. The
+// local wallet path never runs for a caller resolved by the account service.
+func (i Intent) reserve(ctx context.Context, tx pgx.Tx, b *pgx.Batch, siteID string, t Ticket, bound int64, expires time.Time) error {
+	g, managed := i.Key.Account()
+	if !managed {
+		return ledger.Reserve(ctx, tx, i.Key.WalletID(), t.Request, bound, expires)
+	}
+	quote, err := account.Reserve(ctx, tx, account.Reservation{
+		Site: siteID, Grant: g, Request: t.Request, Model: t.Model.ID, Input: t.Model.MaxInput, Output: t.Limit,
+		CacheWrite: t.Model.Retail.CacheWrite != nil, Expires: expires,
+	})
+	if err != nil {
+		return err
+	}
+	b.Queue(`UPDATE requests SET account_quote=$2,retail_max=$3 WHERE id=$1 AND state='planned'`,
+		t.Request, quote, quote.Ceiling).Exec(expectOne(ErrLost))
+	return nil
 }
 
 type selection struct {
@@ -248,7 +268,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
-	plan, err := s.Runtime.ResolvePolicy(ctx, tx, head.Generation, head.Bindings[i.Key.ID])
+	plan, err := s.Runtime.ResolvePolicy(ctx, tx, head.Generation, head.Bindings[i.Key.Template()])
 	if err != nil {
 		return selection{}, err
 	}
