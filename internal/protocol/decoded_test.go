@@ -36,6 +36,20 @@ func TestReturnDecodedArgumentsOnlyAsACheckedCopy(t *testing.T) {
 	}
 }
 
+func TestDecodedObjectSizeLimit(t *testing.T) {
+	p := roundTripProtocol(t)
+	p.Request.Items.History.Returned.Decoded = "copy"
+	core := `"term":"lake","place":"here"`
+	for _, size := range []int{MaxFrame, MaxFrame + 1} {
+		mirrored := "{" + strings.Repeat(" ", size-2-len(core)) + core + "}"
+		record := strings.TrimSuffix(findResult, "}") + `,"copy":` + mirrored + "}"
+		_, err := p.Request.Parse(returnedRequest(record+","+findAnswer, clockTool))
+		if (err == nil) != (size == MaxFrame) {
+			t.Fatal(size, err)
+		}
+	}
+}
+
 func TestDecodedArgumentsRequireAnExactCompletedCall(t *testing.T) {
 	p := roundTripProtocol(t)
 	p.Request.Items.History.Returned.Decoded = "copy"

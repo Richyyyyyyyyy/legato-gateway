@@ -51,6 +51,7 @@ func historyProfile(t *testing.T, profile string, peer http.HandlerFunc, aliases
 		connector := a.Connector
 		connector.Name = target.Connector
 		connector.Spec.CallHistory = i == 1
+		connector.Spec.Tools = connector.Spec.Tools && i == 1
 		packed, err := bundle.Pack(a.Protocol, connector)
 		if err != nil {
 			t.Fatal(err)

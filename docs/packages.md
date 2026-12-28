@@ -218,7 +218,7 @@ To reuse an earlier completed function item and separately allow new definitions
 
 This permits two extra fields together on a historical call, the item ID and the completed status. Ordinary four-field calls remain valid. The history tag, message tag value, call tag, method name, argument and call ID fields, returned ID and status must match the output contract. Both declarations must specify the same allowed functions and the same ordered argument lists. The caller may declare only a subset for the current turn. Every earlier call must still have a result. Keep all historical item and call IDs unique and do not reuse them for new output.
 
-Optionally name a client-only `decoded_arguments` field inside `returned`. A six-field completed call may then carry one extra object. Its keys and decoded string values must match the original encoded argument object exactly. Member order and JSON escapes may differ. Null, other types, changed values, new keys and duplicate fields fail. The copy is removed before dispatch. The original argument string is preserved. A short call or result cannot carry this field. Without an explicit declaration the extra field stays invalid.
+Optionally name a client-only `decoded_arguments` field inside `returned`. A six-field completed call may then carry one extra object of at most 512 KiB, including its braces and internal whitespace. Its keys and decoded string values must match the original encoded argument object exactly. Member order and JSON escapes may differ. Null, other types, changed values, new keys and duplicate fields fail. The copy is removed before dispatch. The original argument string is preserved. A short call or result cannot carry this field. Without an explicit declaration the extra field stays invalid.
 
 Connectors for this joint profile must approve both `tools` and `call_history` or neither. Plain text can use a connector with neither permission. A prior call alone cannot enable another call. The single preview flag selects the same combined transport grant for either kind of tool-bearing input. Use new versioned pins for this profile and revert them together to remove it.
 
@@ -317,6 +317,29 @@ The response and stream declarations must agree on all shared names, status valu
 - Interrupted calls cannot provide a successful tool result. A recognized interruption during a call requires an empty output list. Missing or contradictory evidence cannot authorize a replacement attempt.
 
 See the [interleaving and cancellation tests](../internal/protocol/function_events_test.go). Restore the prior signed-off protocol and connector pins together to remove this extension.
+
+### Local function example
+
+The [Responses 1.8.0 protocol](../examples/packages/functions/responses.json) and [connector](../examples/packages/functions/local-responses.json) demonstrate this restricted profile. Upgrade every reader first. To try it in isolation, copy [the discovery site](../examples/discovery.json) and change its Responses archive entry to `{"file":"packages/functions/local-responses.legato","sha256":"93758e526ded1f16676b8aceac7f5d6d1e2178c3b921f9ad13bbb653ad679a60"}`. Approve that revision explicitly. Retain the previous archive and approve the old pins under a new revision to roll back.
+
+The synthetic functions are `lookup` with one required string `term` and `list` with no arguments. A client may offer one or both. For example, send this request to the isolated peer through the configured route.
+
+```json
+{
+  "model": "grove", "input": "Find oak", "stream": true,
+  "tools": [
+    {"type": "function", "name": "lookup", "strict": true, "parameters": {
+      "type": "object", "properties": {"term": {"type": "string"}},
+      "required": ["term"], "additionalProperties": false
+    }},
+    {"type": "function", "name": "list", "strict": true, "parameters": {
+      "type": "object", "properties": {}, "required": [], "additionalProperties": false
+    }}
+  ]
+}
+```
+
+The [JSON result](../internal/gateway/testdata/functions.json) and [12-event stream](../internal/gateway/testdata/functions.sse) use synthetic model and call IDs. Return only completed calls and their results as history. The optional `parsed_arguments` copy is checked and removed. Re-declare any functions to be available in the new turn. The [loopback tests](../internal/gateway/functions_test.go) compare preview decisions, live selection and replay. These examples do not handle arbitrary tool schemas, mixed reasoning and tools, server-side continuation, external execution or arbitrary client metadata.
 
 ### Conflicting completion evidence
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 )
 
@@ -92,6 +93,23 @@ func TestInterleavedFunctionEvents(t *testing.T) {
 	}
 	if strings.Contains(string(r.Final(meter.Evidence{})), `"in":7`) {
 		t.Fatal("uncommitted invoice")
+	}
+}
+
+func TestWithheldFunctionTailHasAnIndependentBound(t *testing.T) {
+	p := streamingFunctions(t)
+	x := functionExchange(t, p, findTool+","+clockTool, true)
+	wire := functionWire(parallelEvents()...)
+	// The same argument is present in a fragment, a completed argument
+	// event, a completed item and the enclosing response.
+	if strings.Count(wire, "lake") != 4 {
+		t.Fatal("incomplete fixture")
+	}
+	if _, err := collectFunctionStream(t, x, strings.ReplaceAll(wire, "lake", strings.Repeat("x", 240<<10))); err != nil {
+		t.Fatal("small enough tail", err)
+	}
+	if _, err := collectFunctionStream(t, x, strings.ReplaceAll(wire, "lake", strings.Repeat("x", 260<<10))); !errors.Is(err, contract.ErrLimit) {
+		t.Fatal("oversized tail", err)
 	}
 }
 
