@@ -1,6 +1,6 @@
 {
   "name": "text.responses",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -38,6 +38,10 @@
       "finish": "status",
       "success": ["completed"],
       "guards": [
+        {"path":"error","absent":true},
+        {"path":"incomplete_details","absent":true},
+        {"path":"response.error","absent":true},
+        {"path":"response.incomplete_details","absent":true},
         {"path":"tool_calls","absent":true},
         {"path":"function_call","absent":true},
         {"path":"item.tool_calls","absent":true},

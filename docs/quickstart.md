@@ -26,6 +26,8 @@ With a local test PostgreSQL database, run the [Studio tutorial](studio.md). It 
 
 ## Run the synthetic example
 
+Use the configuration and archives from the same release. Existing sites must [review and approve the updated response guards](operations.md#upgrade-response-guards) before switching pins.
+
 Use Bash with `curl` and `jq`. Set `LEGATO_DATABASE_URL` to a database reserved for this trial. Its user needs permission to create the `legato` schema. If PostgreSQL is already available, skip the following optional Docker block.
 
 ```sh

@@ -3,7 +3,7 @@
   "site": "alias-lab",
   "procurement_limit": 1000,
   "archives": [
-    {"file": "packages/alpha.legato", "sha256": "c75ede4fb844733e02fb8fedc7d78663b38992a374932d95f922c2b2535839fe"}
+    {"file": "packages/alpha.legato", "sha256": "1feab3886b70afeb2f84ed8c79caef97aee059a453c2451b2e9aa72dae3fa17a"}
   ],
   "route_aliases": [{"path": "/chat/completions", "protocol": "text.chat"}],
   "models": [

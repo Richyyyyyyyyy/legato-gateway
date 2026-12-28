@@ -3,7 +3,7 @@
   "site": "messages-lab",
   "procurement_limit": 200,
   "archives": [
-    {"file": "packages/local-messages.legato", "sha256": "c21b4e438005c6f2ae947ee269ec90b1fe7ad25e5faa8677101bbed0dec6bba5"}
+    {"file": "packages/local-messages.legato", "sha256": "dfdb127df29b6b63c71c1968f4f6e1112587c6454d5545f0537c141c37b2f82f"}
   ],
   "models": [
     {

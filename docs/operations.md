@@ -141,6 +141,15 @@ Discovery is for standalone callers. It checks the active release and resolves e
 
 A listing does not test a provider, guarantee stream or tool support, check available funds or reserve capacity. An absent or stale release or an unavailable account contract stops the read. No model request or retail charge is created.
 
+## Upgrade response guards
+
+The [response guard updates](packages.md#conflicting-completion-evidence) change the pinned archives in `examples/fixture.json`, `local.json`, `route-alias.json`, `discovery.json` and `messages.json`. The path names, protocol identities and endpoints stay the same. Each updated file has a new configuration fingerprint. An old site with its original archives and pins keeps its earlier behavior, including the risk of charging a reply that also reports an error.
+
+1. Retain the approved site file and matching archive bytes from its release. Read `legato head -config CURRENT` with that complete set. Drain active requests and retain outstanding settlement ownership.
+2. Stage the new site and all its pinned archives together in a separate directory on each replica. For custom sites, review the guarded paths, increment each affected protocol and connector version, repack, replace the pins and renew any required signatures. Never replace the contents of an approved name and version.
+3. Run `legato check -config NEXT` and test representative success, error, null and interrupted streams in isolation. Review suspensions and overrides. Apply `legato apply -config NEXT -expect REV` using the observed revision. A full approval resets bindings and opens suspended targets. Restart matching replicas and verify readiness.
+4. If rollback is necessary, isolate affected routes and approve the retained complete set as another revision. Keep original receipts and idempotency keys. Reverting the packages also removes their new guards.
+
 ## Upgrade an existing site
 
 **Migration 016 protects call settlement.** Drain requests, stop all previous writers including recovery workers and prevent automatic restarts before applying it. Verify a restorable backup first. Older versions can misinterpret a call as zero tokens if given a quote with only an added counter. The migration and dedicated quote version protect new receipts. Startup checks cannot stop an existing process. Retain the new schema and binary when rolling back to a token-only site file. Reapprove the previous catalog as a new revision. Verify that pending calls settle against their original rate before removing the optional [account routines](account-v1.md#single-call-extension). Token-only deployments with no outstanding managed calls retain their original prices and four-function contract.

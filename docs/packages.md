@@ -52,7 +52,7 @@ An optional `spec.discovery` on a protocol declares an authenticated GET collect
 - Optionally declare `labels` and `label` together. `labels` names the array of caller-visible protocol identifiers. `label` is this protocol's public identifier. Omit both for a response without this extension. All field names must be distinct even ignoring case.
 - Sharing a discovery path requires identical authentication and output declarations except for unique public labels. Other discovery paths cannot nest or collide, including case-only variants. Keep the namespace separate from inference routes, aliases, control and reserved paths. A protocol without a matching declaration contributes no models.
 
-The Responses 1.3.0 discovery example retains the [completed function history](#completed-function-history) input contract and text-only output guards from version 1.2.0. Its [connector](../examples/packages/discovery/local-responses.json) explicitly accepts that history. Discovery alone grants no permission to submit history or receive new calls.
+The Responses 1.3.1 discovery example retains the [completed function history](#completed-function-history) input contract and text-only output guards from version 1.2.1. Its [connector](../examples/packages/discovery/local-responses.json) explicitly accepts that history. Discovery alone grants no permission to submit history or receive new calls.
 
 Publish a new protocol version and repack all dependent connectors before approving replacement pins. To remove discovery restore the earlier approved pins in a new revision. Existing request receipts are unchanged. See [authorization and examples](operations.md#client-model-discovery).
 
@@ -100,7 +100,7 @@ An omitted output limit uses `default_limit`, a positive integer. The final requ
 
 ### Constrained request options
 
-The [Responses 1.4.0 protocol](../examples/packages/options/responses.json) adds bounded input fields to the discovery and completed-history example. Declare the following in the protocol's `spec.request` and repeat the exact declarations in every [connector's `spec`](../examples/packages/options/local-responses.json). An omitted field, changed boolean or different enum list, including a different value order, prevents packing. The site never needs a second routing decision for these options.
+The [Responses 1.4.1 protocol](../examples/packages/options/responses.json) adds bounded input fields to the discovery and completed-history example. Declare the following in the protocol's `spec.request` and repeat the exact declarations in every [connector's `spec`](../examples/packages/options/local-responses.json). An omitted field, changed boolean or different enum list, including a different value order, prevents packing. The site never needs a second routing decision for these options.
 
 ```json
 {
@@ -119,7 +119,7 @@ The [Responses 1.4.0 protocol](../examples/packages/options/responses.json) adds
 - A fixed flag accepts only the declared JSON boolean. Omission stays omission. The gateway never inserts a default, so `"store": false` here restricts a submitted value without establishing the peer's storage policy.
 - Connector renames apply only to the top-level option names. Declare the original names on both sides. The host rechecks the mapped request and rejects additions, omissions and substitutions even if the replacement would also be valid.
 
-To try the sample, copy [the discovery site](../examples/discovery.json) and replace its Responses archive entry with `{"file":"packages/options/local-responses.legato","sha256":"b7be3977ed033efda58ec29c3ed07180e8e7ebdab84f5862c77de7f54ad39f50"}`. Check and approve the complete site. Submit this synthetic request through a compatible isolated peer.
+To try the sample, copy [the discovery site](../examples/discovery.json) and replace its Responses archive entry with `{"file":"packages/options/local-responses.legato","sha256":"5109984c0d2238ff3fec872fd3b5453271b4c26a4474ceaf8e96346e051d7e50"}`. Check and approve the complete site. Submit this synthetic request through a compatible isolated peer.
 
 ```json
 {
@@ -177,6 +177,20 @@ Choose exactly one streaming contract, or omit streaming.
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
+### Conflicting completion evidence
+
+The following example protocols check for explicit errors on JSON responses and on every JSON stream frame. `absent: true` allows either an omitted field or JSON null. A non-null value rejects the object even when the finish signal and usage counts look valid.
+
+| Protocol | Updated versions | Guarded paths |
+| --- | --- | --- |
+| Chat | Base 1.1.1, multiturn 1.2.1, discovery 1.3.1 | `error`, `choices.*.error`, `choices.*.message.error` and `choices.*.delta.error` |
+| Responses | Base 1.0.2, multiturn 1.1.1, history 1.2.1, discovery 1.3.1, options 1.4.1 | `error`, `incomplete_details`, `response.error` and `response.incomplete_details` |
+| Messages | 1.0.1 | `error` and `message.error` |
+
+Earlier progress may already be visible. The conflicting frame, successful terminal signal and diagnostic payload are withheld. The attempt becomes unknown and the connector is suspended. The gateway keeps the supplier obligation unresolved and releases the retail hold at expiry. Never retry the model call to recover a missing invoice. See the [synthetic tests](../internal/gateway/response_guards_test.go) and [upgrade steps](operations.md#upgrade-response-guards).
+
+Guards inspect the protocol object **after** a connector unwraps its payload. They cannot inspect sibling fields on that outer wrapper. Use the Beta envelope only with the synthetic peer that guarantees a sole payload. Do not approve a wrapper whose siblings can contradict the result or supply a different bill. The named SSE envelope, such as `response`, is inside the protocol object and is covered by the nested guards. The closed summary and single-call profiles already reject undeclared top-level fields, including explicit nulls.
+
 ### Public summaries at completion
 
 The [Responses 1.5.0 example](../examples/packages/summary/responses.json) is an opt-in, narrower output contract. Its [connector](../examples/packages/summary/local-responses.json) must explicitly set `public_summary: true`. It retains the 1.4.0 input options, completed call history and discovery. It cannot be combined with new tool definitions, a connector envelope or a measurement override. Use only a peer that guarantees the selected summary field contains a public explanation suitable for the caller. Structural checks cannot determine whether text inside an approved field is private.
@@ -217,7 +231,7 @@ A protocol exposing `request.tools` must declare `response.tools`. The [Chat exa
 
 A streaming tool protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
 
-**Upgrade older tool profiles together.** Earlier profiles with `request.tools` but no corresponding output contract fail validation. Assign a new version to the protocol and to every connector that uses it, pack again, review and replace the pins together, then explicitly approve the new site. For the included Chat packages use version `1.1.0`. Protocols without tool support do not need this declaration.
+**Upgrade older tool profiles together.** Earlier profiles with `request.tools` but no corresponding output contract fail validation. Assign a new version to the protocol and to every connector that uses it, pack again, review and replace the pins together, then explicitly approve the new site. For the base Chat example use version `1.1.1`. Protocols without tool support do not need this declaration.
 
 For interleaved tool arguments a marker stream declares `tools.items`, a selector for an array, plus per-item `index`, `id` and `fragment` selectors. Indices start at zero and may interleave. Each call starts with a unique stable string ID. A later fragment can omit the ID. An explicit ID must be a nonempty string matching the original. Arguments must assemble into complete JSON objects within 32 calls and 512 KiB of combined arguments. The client may see partial arguments before a failure. Never execute a partial call.
 
