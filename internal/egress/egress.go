@@ -28,6 +28,7 @@ type Endpoint struct {
 }
 
 type Sender struct {
+	bounded       *directSlot
 	proxied       bool
 	url           string
 	transport     *http.Transport
@@ -185,10 +186,17 @@ func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
 	// HTTP/1 only. One non-replayable POST per durable permit.
 	tr.Protocols = new(http.Protocols)
 	tr.Protocols.SetHTTP1(true)
-	return &Sender{proxied: binding.Proxy != "", url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}, nil
+	s := &Sender{proxied: binding.Proxy != "", url: u.String(), transport: tr, auth: c.Auth, secret: secret, headers: c.Headers, sessionHeader: c.SessionHeader, attemptHeader: c.AttemptHeader}
+	s.bounded = e.directSlot(s.proxied)
+	return s, nil
 }
 
-func (s *Sender) Close() { s.transport.CloseIdleConnections() }
+func (s *Sender) Close() {
+	s.transport.CloseIdleConnections()
+	if s.bounded != nil {
+		s.bounded.close()
+	}
+}
 
 func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attempt string, writeBy *time.Time) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(b))
@@ -223,6 +231,9 @@ func (s *Sender) Send(ctx context.Context, b []byte, stream bool, session, attem
 	// RoundTrip never follows a redirect. The caller receives no incoming headers.
 	if !s.proxied && writeBy == nil {
 		return s.transport.RoundTrip(req)
+	}
+	if s.bounded != nil && writeBy != nil && len(b) > 0 {
+		return s.direct(req, *writeBy)
 	}
 	return s.singleUse(req, writeBy)
 }

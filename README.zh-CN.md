@@ -6,6 +6,8 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
+**v0.5.1 支持带独立写入期限的 HTTP/1 直连复用。** 已固定目标地址、未使用代理的发送器最多保留一条空闲连接。每笔请求仍须重新取得许可，超过期限就停止写入，结果不明时不重发。请核对[使用条件](docs/operations.md#egress-and-cost)和[验证记录](docs/verification.md#direct-connection-write-windows)。
+
 **v0.5.0 增加了可在隔离环境接入的[本地账户契约](docs/account-v1.md)。** 新站可以单独安装账户实现，在同一个 PostgreSQL 数据库中核验客户权限、按批准额度预留，再按实际交付结算。默认仍使用[测试钱包](docs/operations.md#shared-test-wallets)。真实客户流量、收付款和资产迁移需要单独验收。
 
 **验证客户端兼容性时**，可以先试[模型发现](docs/operations.md#client-model-discovery)、[入口别名](docs/operations.md#standalone-route-aliases)和[多轮文本](docs/verification.md#multi-turn-text-inputs)。协议包还能显式声明已完成的函数调用历史或受限的[公开摘要](docs/packages.md#public-summaries-at-completion)。换包前请核对实际输入和输出结构。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,7 +27,7 @@ func (s *Sender) singleUse(req *http.Request, writeBy *time.Time) (*http.Respons
 		if err != nil {
 			return nil, err
 		}
-		return &limitedWriter{conn, *writeBy}, nil
+		return limitWrites(conn, *writeBy), nil
 	}
 	return tr.RoundTrip(req)
 }
@@ -35,14 +36,21 @@ func (s *Sender) singleUse(req *http.Request, writeBy *time.Time) (*http.Respons
 // socket write, including the final flush, without shortening response reads.
 type limitedWriter struct {
 	net.Conn
-	until time.Time
+	until atomic.Pointer[time.Time]
+}
+
+func limitWrites(conn net.Conn, until time.Time) *limitedWriter {
+	c := &limitedWriter{Conn: conn}
+	c.until.Store(&until)
+	return c
 }
 
 func (c *limitedWriter) Write(p []byte) (int, error) {
-	if !time.Now().Before(c.until) {
+	until := c.until.Load()
+	if until == nil || !time.Now().Before(*until) {
 		return 0, context.DeadlineExceeded
 	}
-	if err := c.SetWriteDeadline(c.until); err != nil {
+	if err := c.SetWriteDeadline(*until); err != nil {
 		return 0, err
 	}
 	return c.Conn.Write(p)
