@@ -125,6 +125,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
+	FirstTextOn    string            `json:"first_text_on,omitempty"`
 	PublicSummary  bool              `json:"public_summary,omitzero"`
 	CallHistory    bool              `json:"call_history,omitzero"`
 	AttemptHeader  string            `json:"attempt_header,omitempty"`
@@ -410,6 +411,9 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) validateMetering(p Protocol) error {
+	if !c.approvesFirstText(p.Stream) {
+		return errors.New("first_text_on requires matching streaming approval")
+	}
 	if p.Stream != nil && (p.Stream.Interruptions != nil || p.Stream.SingleText != nil) && (c.Envelope != "" || c.Usage != nil) {
 		return errors.New("interruptions and single_text require direct framing and exact protocol usage")
 	}

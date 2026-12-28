@@ -93,7 +93,7 @@ func TestSingleTextGatewaySettlement(t *testing.T) {
 				_, _ = fmt.Fprint(w, wire)
 			}))
 			t.Cleanup(srv.Close)
-			r := singleRig(t, srv.URL)
+			r := singleRig(t, srv.URL, site.Lock{File: "packages/single/local-chat.legato", Digest: "02998e5c6e8399b259cac68e2f6b3c8e418898351bec7a595f3c125fc011a83d"})
 			ask := func() *http.Request { return req(t.Context(), "", "ONE", "same", "hello", true, false) }
 			w := &witness{ResponseRecorder: httptest.NewRecorder(), t: t, rig: r, evidence: meter.Verified}
 			r.handler.ServeHTTP(w, ask())
@@ -119,10 +119,10 @@ func TestSingleTextGatewaySettlement(t *testing.T) {
 	}
 }
 
-func singleRig(t *testing.T, url string) *rig {
+func singleRig(t *testing.T, url string, lock site.Lock) *rig {
 	t.Helper()
 	cfg := testdb.Config(t)
-	cfg.Archives = []site.Lock{{File: "packages/single/local-chat.legato", Digest: "02998e5c6e8399b259cac68e2f6b3c8e418898351bec7a595f3c125fc011a83d"}}
+	cfg.Archives = []site.Lock{lock}
 	cfg.Keys = cfg.Keys[:1]
 	target := cfg.Targets[0]
 	target.Connector, target.Native, target.Credential, target.DeclineCost = "local.chat", "native", "", nil

@@ -15,6 +15,7 @@ import (
 var ErrIncomplete = errors.New("stream ended without terminal evidence")
 
 type frame struct {
+	early    []byte
 	name     string
 	data     []byte
 	observed bool
@@ -136,11 +137,7 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		if err != nil {
 			return Result{}, err
 		}
-		if terminal || s.finished {
-			if err = result.hold(f, x.Protocol.Usage); err != nil {
-				return Result{}, err
-			}
-		} else if err = emit(f.progress(x.Protocol.Usage)); err != nil {
+		if err = s.deliver(f, terminal, &result, emit); err != nil {
 			return Result{}, err
 		}
 		if terminal {
@@ -152,6 +149,19 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		}
 	}
 	return Result{}, contract.ErrLimit
+}
+
+func (s *streamState) deliver(f frame, terminal bool, result *Result, emit func([]byte) error) error {
+	if !terminal && !s.finished {
+		return emit(f.progress(s.Protocol.Usage))
+	}
+	if err := result.hold(f, s.Protocol.Usage); err != nil {
+		return err
+	}
+	if f.early != nil {
+		return emit(f.early)
+	}
+	return nil
 }
 
 func (s *streamState) evidence() meter.Evidence {
@@ -185,6 +195,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if !s.Protocol.accepts(o) || !s.validMeterFields(o) || !s.spec.exactEvent(o) {
 		return false, ErrInvalid
 	}
+	priorRole := s.single.roleOnly
 	var terminal bool
 	if s.spec.Phases != nil {
 		terminal, err = s.phasedEvent(f.name, o)
@@ -195,8 +206,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	f.data, err = encode(o)
-	return terminal, err
+	return terminal, s.encodeFrame(o, f, priorRole)
 }
 
 func (spec StreamSpec) exactEvent(o object) bool {

@@ -11,22 +11,26 @@ import (
 // SingleText binds a marker stream to one answer and at most one invoice.
 // The array, delta and finish fields come from the existing selectors.
 type SingleText struct {
-	ID        string   `json:"id"`
-	Created   string   `json:"created"`
-	Kind      string   `json:"kind"`
-	Value     string   `json:"value"`
-	Index     string   `json:"index"`
-	Role      string   `json:"role"`
-	Speaker   string   `json:"speaker"`
-	Text      string   `json:"text"`
-	NullField string   `json:"null_field"`
-	Metadata  []string `json:"metadata,omitempty"`
+	FirstTextOn string   `json:"first_text_on,omitempty"`
+	ID          string   `json:"id"`
+	Created     string   `json:"created"`
+	Kind        string   `json:"kind"`
+	Value       string   `json:"value"`
+	Index       string   `json:"index"`
+	Role        string   `json:"role"`
+	Speaker     string   `json:"speaker"`
+	Text        string   `json:"text"`
+	NullField   string   `json:"null_field"`
+	Metadata    []string `json:"metadata,omitempty"`
 }
 
 func (t SingleText) valid(p Protocol) bool {
 	s, r, u := p.Stream, p.Response, p.Usage
 	if s.Marker == "" || p.Request.Tools != "" || u.Mode != "cumulative" || u.Alternate != "" ||
 		len(t.Metadata) > 4 || !contract.ID(t.Value) || !contract.ID(t.Speaker) {
+		return false
+	}
+	if t.FirstTextOn != "" && !slices.Contains(r.Success, t.FirstTextOn) {
 		return false
 	}
 	group, delta, _ := strings.Cut(s.Chunk, ".0.")
@@ -46,9 +50,10 @@ func (t SingleText) valid(p Protocol) bool {
 }
 
 type singleTextState struct {
-	id      string
-	created int64
-	visible bool
+	roleOnly bool
+	id       string
+	created  int64
+	visible  bool
 }
 
 func (s *streamState) validChunk(o object, observed bool) bool {
@@ -74,7 +79,11 @@ func (s *streamState) validChunk(o object, observed bool) bool {
 		}
 		last := hasValue(choice[finish])
 		d, err := choice.unwrap(delta)
-		return err == nil && (last || !observed) && s.textDelta(d, first, last)
+		if err != nil || !last && observed || !s.textDelta(d, first, last) {
+			return false
+		}
+		s.single.roleOnly = first && !last && s.firstTextOn != "" && t.roleOnly(o, d)
+		return true
 	})
 }
 
