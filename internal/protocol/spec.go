@@ -68,6 +68,7 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
+	SingleText    *SingleText    `json:"single_text,omitempty"`
 	Order         *TextOrder     `json:"order,omitempty"`
 	Interruptions *Interruptions `json:"interruptions,omitempty"`
 	Phases        *PhaseSpec     `json:"phases,omitempty"`
@@ -231,6 +232,9 @@ func (p Protocol) validateStream() error {
 	if p.Stream != nil {
 		if err := p.Stream.validate(); err != nil {
 			return err
+		}
+		if text := p.Stream.SingleText; text != nil && !text.valid(p) {
+			return errors.New("single_text requires one flat marker choice and distinct text fields")
 		}
 		if ord := p.Stream.Order; ord != nil && !ord.valid(p) {
 			return errors.New("order requires a single named text lifecycle with distinct event fields")
@@ -406,8 +410,8 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) validateMetering(p Protocol) error {
-	if p.Stream != nil && p.Stream.Interruptions != nil && (c.Envelope != "" || c.Usage != nil) {
-		return errors.New("interruptions require direct framing and exact protocol usage")
+	if p.Stream != nil && (p.Stream.Interruptions != nil || p.Stream.SingleText != nil) && (c.Envelope != "" || c.Usage != nil) {
+		return errors.New("interruptions and single_text require direct framing and exact protocol usage")
 	}
 	if p.Usage.Unit == "call" {
 		if c.Envelope != "" || c.Decline != nil || c.MeterTest == nil || c.Usage != nil {

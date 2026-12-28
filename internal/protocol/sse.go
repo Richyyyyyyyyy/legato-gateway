@@ -103,8 +103,9 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
-	order textOrderState
-	phase blockState
+	single singleTextState
+	order  textOrderState
+	phase  blockState
 	Exchange
 	spec       StreamSpec
 	counter    *meter.Counter
@@ -232,7 +233,7 @@ func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
 }
 
 func (s *streamState) chunk(name string, o object, observed bool) error {
-	if name != "" || !s.model(o, false) {
+	if name != "" || !s.validChunk(o, observed) || !s.model(o, false) {
 		return ErrInvalid
 	}
 	var cursor pathCursor
