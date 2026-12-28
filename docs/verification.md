@@ -16,7 +16,7 @@ This exercise did not run mixed-version writers, reconstruct retired paths, tran
 
 The separate [account fixture](../internal/gateway/accounts_test.go) exercises an explicitly installed database contract. A delayed permit commit that outlasted the grant produced zero upstream requests. It is not a production billing implementation.
 
-## Direct HTTP/1 write windows
+## Direct connection write windows
 
 [Loopback tests](../internal/egress/reuse_test.go) used the standard Go HTTP client connection API with plaintext and a real local TLS handshake. A second request reused a pinned connection. A slow response finished after its write window. The [idle lifetime checks](../internal/egress/reuse_expiry_test.go) use synthetic certificate validity times to check both the leaf and issuer bound, the normal idle cap and rejection of an incomplete verified chain.
 

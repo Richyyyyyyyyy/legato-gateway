@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.5.0 adds a [local account contract](docs/account-v1.md) for isolated integration.** A fresh site can authorize customers, reserve an approved amount and settle a delivered request with its own account implementation in the same PostgreSQL database. The included [test wallets](docs/operations.md#shared-test-wallets) remain the default. Live customer traffic, payments and migration require separate acceptance.
+**v0.5.1 can reuse a pinned direct HTTP/1 connection across requests with independent write deadlines.** A sender retains at most one idle connection. Every request needs a new permit. The gateway continues to reject late writes and never resends after an uncertain outcome. Check [connection eligibility](docs/operations.md#egress-and-cost) and the [verification record](docs/verification.md#direct-connection-write-windows).
+
+**v0.5.0 added a [local account contract](docs/account-v1.md) for isolated integration.** A fresh site can authorize customers, reserve an approved amount and settle a delivered request with its own account implementation in the same PostgreSQL database. The included [test wallets](docs/operations.md#shared-test-wallets) remain the default. Live customer traffic, payments and migration require separate acceptance.
 
 **For client compatibility**, try [model discovery](docs/operations.md#client-model-discovery), [standalone aliases](docs/operations.md#standalone-route-aliases) and [multi-turn text](docs/verification.md#multi-turn-text-inputs). A protocol can declare completed function history or a narrow [public summary](docs/packages.md#public-summaries-at-completion) profile. Check the exact input and output shapes before changing a package.
 
