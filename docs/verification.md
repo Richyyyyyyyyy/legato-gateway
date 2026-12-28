@@ -16,6 +16,12 @@ This exercise did not run mixed-version writers, reconstruct retired paths, tran
 
 The separate [account fixture](../internal/gateway/accounts_test.go) exercises an explicitly installed database contract. A delayed permit commit that outlasted the grant produced zero upstream requests. It is not a production billing implementation.
 
+## Direct HTTP/1 write windows
+
+[Loopback tests](../internal/egress/reuse_test.go) used the standard Go HTTP client connection API with plaintext and a real local TLS handshake. A second request reused a pinned connection. A slow response finished after its write window. A shorter second grant interrupted a blocked upload below the HTTP and TLS writers. The delayed write transferred no additional bytes. A peer closing after receiving the reused request caused no automatic reconnect or replay. Other cases covered TLS name verification, handshake timeout, concurrent requests, incomplete writes and sender isolation.
+
+These checks exercise the local socket write boundary. They do not establish the time a remote service receives an earlier write. See the [existing deadline tests](../internal/egress/deadline_test.go) and [account permit tests](../internal/gateway/accounts_test.go).
+
 ## Standalone route aliases
 
 The [HTTP race](../internal/gateway/aliases_test.go) ran two local replicas with independent database pools, one synthetic peer and a shared PostgreSQL database. Sixteen concurrent POSTs split across the canonical and alternate paths used one Key, request body and idempotency key. One succeeded and fifteen returned 409. Both replicas returned the same request ID. The peer recorded one arrival and one acceptance. The recorded charge was eight test credits.
