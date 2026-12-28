@@ -106,10 +106,13 @@ func idleUntil(resp *http.Response, timeout time.Duration) time.Time {
 	if resp.TLS == nil {
 		return limit
 	}
-	if len(resp.TLS.VerifiedChains) == 0 {
+	if len(resp.TLS.VerifiedChains) == 0 || len(resp.TLS.VerifiedChains[0]) == 0 {
 		return time.Time{}
 	}
 	for _, cert := range resp.TLS.VerifiedChains[0] {
+		if cert == nil {
+			return time.Time{}
+		}
 		if cert.NotAfter.Before(limit) {
 			limit = cert.NotAfter
 		}

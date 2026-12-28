@@ -18,7 +18,9 @@ The separate [account fixture](../internal/gateway/accounts_test.go) exercises a
 
 ## Direct HTTP/1 write windows
 
-[Loopback tests](../internal/egress/reuse_test.go) used the standard Go HTTP client connection API with plaintext and a real local TLS handshake. A second request reused a pinned connection. A slow response finished after its write window. A shorter second grant interrupted a blocked upload below the HTTP and TLS writers. The delayed write transferred no additional bytes. A peer closing after receiving the reused request caused no automatic reconnect or replay. Other cases covered TLS name verification, handshake timeout, concurrent requests, incomplete writes and sender isolation.
+[Loopback tests](../internal/egress/reuse_test.go) used the standard Go HTTP client connection API with plaintext and a real local TLS handshake. A second request reused a pinned connection. A slow response finished after its write window. The [idle lifetime checks](../internal/egress/reuse_expiry_test.go) use synthetic certificate validity times to check both the leaf and issuer bound, the normal idle cap and rejection of an incomplete verified chain.
+
+A shorter second grant interrupted a blocked upload below the HTTP and TLS writers. The delayed write transferred no additional bytes. A peer closing after receiving the reused request caused no automatic reconnect or replay. Other cases covered TLS name verification, handshake timeout, concurrent requests, incomplete writes and sender isolation.
 
 These checks exercise the local socket write boundary. They do not establish the time a remote service receives an earlier write. See the [existing deadline tests](../internal/egress/deadline_test.go) and [account permit tests](../internal/gateway/accounts_test.go).
 
