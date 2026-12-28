@@ -17,6 +17,19 @@ type ToolOutput struct {
 }
 
 func (p Protocol) validateToolOutput() error {
+	if !p.compatibleRoundTrip() {
+		return errors.New("returned call history must match the completed function item fields")
+	}
+	if f := p.Response.Functions; f != nil {
+		if p.Response.Tools != nil {
+			return errors.New("response.tools and response.function_items are mutually exclusive")
+		}
+		return f.validate(p)
+	}
+	return p.validateCallList()
+}
+
+func (p Protocol) validateCallList() error {
 	t := p.Response.Tools
 	s := p.Stream
 	if p.Request.Tools == "" {
@@ -26,7 +39,7 @@ func (p Protocol) validateToolOutput() error {
 		return nil
 	}
 	if t == nil {
-		return errors.New("request.tools requires response.tools, upgrade and repack the shared protocol")
+		return errors.New("request.tools requires exactly one of response.tools and response.function_items")
 	}
 	if !directChild(p.Response.Result, t.Items) || len(p.Response.Success) < 2 || !slices.Contains(p.Response.Success, t.Finish) ||
 		!selector(t.ID) || !selector(t.Arguments) || !disjoint([]string{t.ID, t.Arguments}) {
@@ -62,6 +75,13 @@ func hasValue(raw jsontext.Value) bool {
 }
 
 func (x Exchange) validToolResult(o object) bool {
+	if x.Protocol.Response.Functions != nil {
+		return x.validFunctionItems(o)
+	}
+	return x.validCallList(o)
+}
+
+func (x Exchange) validCallList(o object) bool {
 	t := x.Protocol.Response.Tools
 	if t == nil {
 		return true

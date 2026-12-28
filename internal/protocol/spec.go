@@ -37,6 +37,7 @@ type Protocol struct {
 
 type RequestSpec struct {
 	OptionConstraints
+	Catalog      *FunctionCatalog  `json:"function_catalog,omitempty"`
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
@@ -57,6 +58,7 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
+	Functions     *FunctionItems `json:"function_items,omitempty"`
 	RecordFields  []string       `json:"record_fields,omitempty"`
 	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
 	Tools         *ToolOutput    `json:"tools,omitempty"`
@@ -68,14 +70,15 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
-	SingleText    *SingleText    `json:"single_text,omitempty"`
-	Order         *TextOrder     `json:"order,omitempty"`
-	Interruptions *Interruptions `json:"interruptions,omitempty"`
-	Phases        *PhaseSpec     `json:"phases,omitempty"`
-	Blocks        *BlockSpec     `json:"blocks,omitempty"`
-	Marker        string         `json:"marker,omitempty"`
-	Chunk         string         `json:"chunk,omitempty"`
-	Tools         *ToolSpec      `json:"tools,omitempty"`
+	Functions     *FunctionEvents `json:"function_events,omitempty"`
+	SingleText    *SingleText     `json:"single_text,omitempty"`
+	Order         *TextOrder      `json:"order,omitempty"`
+	Interruptions *Interruptions  `json:"interruptions,omitempty"`
+	Phases        *PhaseSpec      `json:"phases,omitempty"`
+	Blocks        *BlockSpec      `json:"blocks,omitempty"`
+	Marker        string          `json:"marker,omitempty"`
+	Chunk         string          `json:"chunk,omitempty"`
+	Tools         *ToolSpec       `json:"tools,omitempty"`
 
 	EventField string   `json:"event_field,omitempty"`
 	Events     []string `json:"events,omitempty"`
@@ -245,6 +248,9 @@ func (p Protocol) validateStream() error {
 				return err
 			}
 		}
+		if err := p.validateFunctionEvents(); err != nil {
+			return err
+		}
 		if err := p.validatePhases(); err != nil {
 			return err
 		}
@@ -271,6 +277,9 @@ func (r RequestSpec) validate() error {
 			return errors.New("invalid stream_flag")
 		}
 		fields = append(fields, r.StreamFlag.Field)
+	}
+	if r.Catalog != nil && (r.Tools == "" || !r.Catalog.valid()) {
+		return errors.New("function_catalog requires tools, distinct fields and closed text signatures")
 	}
 	if err := r.validateOptions(); err != nil {
 		return err
@@ -411,6 +420,9 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) validateMetering(p Protocol) error {
+	if p.Response.Functions != nil && (c.Usage != nil || c.Envelope != "") {
+		return errors.New("function_items requires direct framing with exact protocol usage")
+	}
 	if !c.approvesFirstText(p.Stream) {
 		return errors.New("first_text_on requires matching streaming approval")
 	}
@@ -432,13 +444,20 @@ func (c Connector) checkCapabilities(p Protocol) error {
 	if !c.approves(p.Request.OptionConstraints) {
 		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
 	}
+	return c.checkToolGrants(p)
+}
+
+func (c Connector) checkToolGrants(p Protocol) error {
+	if !c.paired(p.Request) {
+		return errors.New("a joint function profile requires paired tools and call_history permissions")
+	}
 	if c.CallHistory && !p.Request.HasCallHistory() {
 		return errors.New("call history requires an input contract")
 	}
 	if c.Streaming && p.Stream == nil || c.Tools && p.Request.Tools == "" {
 		return errors.New("unsupported connector capability")
 	}
-	if c.Streaming && c.Tools && p.Stream.Tools == nil {
+	if c.Streaming && c.Tools && p.Stream.Tools == nil && p.Stream.Functions == nil {
 		return errors.New("missing stream tool fragment contract")
 	}
 	return nil

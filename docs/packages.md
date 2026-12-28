@@ -134,6 +134,53 @@ To try the sample, copy [the discovery site](../examples/discovery.json) and rep
 
 This example approves input only. The original text output guards and named event list remain in force. A peer returning a reasoning item or summary event outside that contract interrupts the attempt. Test peer behavior before approval. To roll back, restore the previous set of pins in a new revision. Existing receipts keep their original facts and usage.
 
+### Closed function definitions
+
+A protocol that already declares `request.tools` can narrow accepted definitions with `request.function_catalog`. Without this field the existing object-list rule is unchanged. This option checks input only. It grants no execution, retry, history or output capability.
+
+```json
+{
+  "tag": {"field": "kind", "value": "procedure"},
+  "name": "method", "description": "help", "schema": "shape", "strict": "closed",
+  "members": "keys", "required": "needed", "extra": "more",
+  "object": "record", "text": "word", "functions": {"find": ["term"], "clock": []}
+}
+```
+
+The tool list is optional. If supplied it contains 1–32 distinct approved definitions and occupies at most 512 KiB. Each definition has the declared tag, exact name, a true strict flag and its parameter schema. The schema must use the object tag and contain the complete member map, all required names in any order, and a false extra-members flag. Each member has only its text tag and an optional description. A description on either a definition or a member is a string encoded in at most 4,096 bytes. Up to 16 field names are allowed per signature. Use empty members and an empty required list for no arguments. Other shapes are rejected.
+
+With the catalog above the following is one valid definition.
+
+```json
+{
+  "kind": "procedure", "method": "find", "closed": true,
+  "shape": {"kind": "record", "keys": {"term": {"kind": "word"}}, "needed": ["term"], "more": false}
+}
+```
+
+Version and repack the protocol, update its dependent connectors and explicitly approve the change. Restore the prior pins to return to the previous input rules.
+
+### Function items in a JSON response
+
+Use `response.function_items` with [closed function definitions](#closed-function-definitions) for a direct JSON result. Choose exactly one output contract. This profile replaces `response.tools` and cannot declare it alongside `response.function_items`. It requires a single success status and direct cumulative token observations without a connector meter override. A streaming profile additionally needs [ordered function events](#ordered-function-events). It does not execute a function.
+
+```json
+{
+  "object": {"field": "object", "value": "reply"},
+  "id": "rid", "call": "invoke", "call_id": "cid", "arguments": "args",
+  "speaker": {"field": "actor", "value": "bot"},
+  "answer": {"item": "message", "parts": "parts", "part": "print"},
+  "text": "value", "part_list": "notes", "text_list": "scores",
+  "problem": "fault", "details": "reason"
+}
+```
+
+The result object carries a fixed object tag, an ID, the model, completion status, the result list and optional usage. Both diagnostic fields must be absent or null. Reject any other top-level field. Item kinds and function names use the catalog's tag field and name field. IDs and status fields use the same spelling as the result object.
+
+Accept exactly one completed text item or 1–32 completed call items. Text requires a single nonblank part, up to 64 KiB, with an empty part list and an optional empty text list. Caller and connector must both permit new calls. Require every name in this request's subset, and check arguments against the complete approved text signature. The combined decoded argument strings cannot exceed 512 KiB. Response, call and item IDs must be 1–96 ASCII characters, start with a letter or digit, and use only letters, digits, underscores, hyphens or periods. Call and item IDs must be distinct across the list. Never mix a text answer and calls in this profile. The [tests](../internal/protocol/function_items_test.go) include full synthetic objects.
+
+Approve a new protocol version and matching connector pins together. Roll back to the prior approved packages to remove this capability.
+
 ### Completed function history
 
 The optional [history protocol](../examples/packages/history/responses.json) and [connector](../examples/packages/history/local-responses.json) transport completed calls as client-supplied context. No function is executed. These records do not prove that an external operation occurred. The example still permits only text responses in JSON and named SSE. It does not accept new tool definitions, tool selection, media or private continuation references.
@@ -156,7 +203,24 @@ The optional [history protocol](../examples/packages/history/responses.json) and
 }
 ```
 
-The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. History cannot be combined with `request.tools` or grant permission for [new tool output](#tool-output-authorization). Configure the peer to return text only and constrain its output item types with guards.
+The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. The original history profile cannot be combined with `request.tools`. Configure that peer to return text only and constrain its output item types with guards. History never grants permission for [new tool output](#tool-output-authorization).
+
+### Completed calls alongside new definitions
+
+To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.
+
+```json
+{
+  "id": "rid",
+  "status": {"field": "status", "value": "ok"}
+}
+```
+
+This permits two extra fields together on a historical call, the item ID and the completed status. Ordinary four-field calls remain valid. The history tag, message tag value, call tag, method name, argument and call ID fields, returned ID and status must match the output contract. Both declarations must specify the same allowed functions and the same ordered argument lists. The caller may declare only a subset for the current turn. Every earlier call must still have a result. Keep all historical item and call IDs unique and do not reuse them for new output.
+
+Optionally name a client-only `decoded_arguments` field inside `returned`. A six-field completed call may then carry one extra object of at most 512 KiB, including its braces and internal whitespace. Its keys and decoded string values must match the original encoded argument object exactly. Member order and JSON escapes may differ. Null, other types, changed values, new keys and duplicate fields fail. The copy is removed before dispatch. The original argument string is preserved. A short call or result cannot carry this field. Without an explicit declaration the extra field stays invalid.
+
+Connectors for this joint profile must approve both `tools` and `call_history` or neither. Plain text can use a connector with neither permission. A prior call alone cannot enable another call. The single preview flag selects the same combined transport grant for either kind of tool-bearing input. Use new versioned pins for this profile and revert them together to remove it.
 
 Approve the history protocol and repack every sharing connector together. To withdraw the capability, restore the prior reviewed pins under a new site revision. Earlier receipts retain their original facts and meter evidence.
 
@@ -210,7 +274,7 @@ The optional [Responses 1.6.0 protocol](../examples/packages/interruptions/respo
 | Cancellation | `response.cancelled` and `cancelled` | Neither a problem nor partial details | `peer_cancelled` |
 | Partial output | `response.incomplete` and `incomplete` | A details object with only the declared reason. This sample accepts `max_output_tokens` | `peer_partial` |
 
-Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. Only direct named text streams with cumulative nested usage are eligible. Marker streams, phases, new tool calls, public summaries, connector wrappers and usage overrides are outside this contract.
+Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. This declaration is limited to direct named streams with cumulative nested usage. On its own it grants only the text profile. Calls require the separate [ordered function event extension](#ordered-function-events). Marker streams, phases, public summaries, connector wrappers and usage overrides remain incompatible.
 
 The event object must contain exactly the event discriminator, an integer sequence from 0 through 300,000,000 and the envelope. An SSE event name, when supplied, must match the discriminator. The envelope must contain the matching native model, status and an output array. An optional ID and the exact object label must occur together. Only the declared diagnostics and usage can accompany these fields. The output may be empty or contain up to 32 text items with at most 256 nonblank parts in total. Each item and part must have exactly its two declared fields. Any present non-null usage must agree with the cumulative counts, approved dimensions and request bounds. These checks validate one event and do not reconstruct sequence continuity or missing text.
 
@@ -235,6 +299,47 @@ Number every JSON event consecutively, beginning at zero or one. An item positio
 An inconsistent frame stops the stream before that frame is forwarded. Earlier progress can remain visible. Identical consecutive text with distinct event numbers can be legitimate. An inconsistent closing copy can therefore be detected only when it arrives. The [admission tests](../internal/gateway/order_test.go) cover both cases. No structural failure confirms a supplier invoice, authorizes a new attempt or captures a customer charge.
 
 Upgrade all readers first. To test in isolation, use a copy of the [discovery site](../examples/discovery.json) with its Responses pin replaced by `{"file":"packages/ordered/local-responses.legato","sha256":"f0094bfa2b96b0442a1ace095af824cd855afa6b6e7c58aa61715f17c0102c58"}`. Review and explicitly approve the changed site. Keep the earlier approved archive for rollback under a new revision.
+
+### Ordered function events
+
+A protocol may add `stream.function_events` to [ordered single-text streams](#ordered-single-text-streams) with [function items](#function-items-in-a-json-response). Keep the original eight text event names and the terminal. Specify two additional distinct names outside that list.
+
+```json
+{"fragment":"args_piece","complete":"args_end"}
+```
+
+The response and stream declarations must agree on all shared names, status values and object, speaker and text shapes. Use cumulative token counters inside the final envelope, with the corresponding direct JSON path as the primary observation. The selected connector must approve streaming and, for a request with live definitions, tools. When using [returned history](#completed-calls-alongside-new-definitions), approve both permissions together.
+
+- After opening the response and optional progress, the first item selects either the ordinary one-answer text path or the function path. A stream cannot switch between them.
+- Open each call at the next index starting at zero. Its item contains the active status, unique item and call IDs, call kind, the name of a function supplied in this request and an empty argument string. Never reuse a historical ID.
+- Fragment events carry the index, item owner and a nonempty string in the declared fragment field. Fragments of open calls may interleave. The completion event includes the same index, owner and method name plus the exact assembled argument string. Check the signature before closing the item. The item end and final response must repeat the approved data, including the original call order.
+- The existing 32-call and 512 KiB argument limits apply. The serialized, withheld tail including all call frames and the final envelope is bounded at 1 MiB. The caller may see the initial response but no function frame is released before terminal validation and the gateway's normal completion step. Network delivery itself can still fail partway. A client must wait for a complete response before using a call.
+- Interrupted calls cannot provide a successful tool result. A recognized interruption during a call requires an empty output list. Missing or contradictory evidence cannot authorize a replacement attempt.
+
+See the [interleaving and cancellation tests](../internal/protocol/function_events_test.go). Restore the prior signed-off protocol and connector pins together to remove this extension.
+
+### Local function example
+
+The [Responses 1.8.0 protocol](../examples/packages/functions/responses.json) and [connector](../examples/packages/functions/local-responses.json) demonstrate this restricted profile. Upgrade every reader first. To try it in isolation, copy [the discovery site](../examples/discovery.json) and change its Responses archive entry to `{"file":"packages/functions/local-responses.legato","sha256":"93758e526ded1f16676b8aceac7f5d6d1e2178c3b921f9ad13bbb653ad679a60"}`. Approve that revision explicitly. Retain the previous archive and approve the old pins under a new revision to roll back.
+
+The synthetic functions are `lookup` with one required string `term` and `list` with no arguments. A client may offer one or both. For example, send this request to the isolated peer through the configured route.
+
+```json
+{
+  "model": "grove", "input": "Find oak", "stream": true,
+  "tools": [
+    {"type": "function", "name": "lookup", "strict": true, "parameters": {
+      "type": "object", "properties": {"term": {"type": "string"}},
+      "required": ["term"], "additionalProperties": false
+    }},
+    {"type": "function", "name": "list", "strict": true, "parameters": {
+      "type": "object", "properties": {}, "required": [], "additionalProperties": false
+    }}
+  ]
+}
+```
+
+The [JSON result](../internal/gateway/testdata/functions.json) and [12-event stream](../internal/gateway/testdata/functions.sse) use synthetic model and call IDs. Return only completed calls and their results as history. The optional `parsed_arguments` copy is checked and removed. To reuse the fixtures with the discovery site, replace the test model `native` with the selected target's native name (`local-demo` in that configuration). Supply a final blank event delimiter when serving the SSE fixture. The test handler appends the last newline. Re-declare any functions to be available in the new turn. The [loopback tests](../internal/gateway/functions_test.go) compare preview decisions, live selection and replay. These examples do not handle arbitrary tool schemas, mixed reasoning and tools, server-side continuation, external execution or arbitrary client metadata.
 
 ### Conflicting completion evidence
 
@@ -281,7 +386,9 @@ The following declaration belongs under `response.public_summary`.
 
 An execution may return tool calls only when the request included valid tool definitions and the selected connector declared `tools: true`. This is a transport capability. The client still has to check names, arguments and its own execution permissions. Legato never executes a tool.
 
-A protocol exposing `request.tools` must declare `response.tools`. The [Chat example](../examples/packages/chat.json) uses the following response fields.
+A protocol exposing `request.tools` must declare exactly one output contract. Choose [`response.function_items`](#function-items-in-a-json-response) for a closed list with named functions and a single success status. For the call-list format below, choose `response.tools` with a dedicated tool finish status.
+
+The [Chat example](../examples/packages/chat.json) uses the following response fields.
 
 ```json
 {
@@ -294,7 +401,7 @@ A protocol exposing `request.tools` must declare `response.tools`. The [Chat exa
 
 `items` is a direct child of the protocol's result selector. Both `id` and `arguments` are relative to each call. A complete list has 1–32 entries with distinct IDs up to 128 bytes and JSON object arguments encoded as strings. The combined argument limit is 512 KiB. `finish` must be a dedicated member of the protocol's successful finish values, with at least one other value for ordinary results. A tool finish requires calls and calls require that finish. Field names on protected selector and guard paths are exact. Case variants are rejected even when the correctly spelled field is also present.
 
-A streaming tool protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
+A streaming `response.tools` protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
 
 **Upgrade older tool profiles together.** Earlier profiles with `request.tools` but no corresponding output contract fail validation. Assign a new version to the protocol and to every connector that uses it, pack again, review and replace the pins together, then explicitly approve the new site. For the base Chat example use version `1.1.1`. Protocols without tool support do not need this declaration.
 

@@ -93,8 +93,16 @@ func (s *streamState) inOrder(o object, event string, stopping bool) bool {
 		return state.next == endResponse && s.orderedResponse(o, endResponse)
 	}
 	step := slices.Index(s.spec.Events, event)
+	if s.invocations != nil {
+		return s.functionStep(o, event, step)
+	}
 	if !state.acceptsStep(step) {
 		return false
+	}
+	if step == beginItem && s.beginsFunction(o) {
+		state.next = endResponse
+		s.invocations = new(invocationStream)
+		return s.functionStep(o, event, step)
 	}
 	state.next = step + 1
 	switch step {
@@ -128,7 +136,13 @@ func (s *streamState) orderedResponse(o object, stage int) bool {
 	if stage != endResponse {
 		return stringValue(b[r.Finish]) == s.spec.Order.Active && emptyList(b[r.Result]) && !hasValue(b[u.Path])
 	}
-	return (!hasValue(b[u.Path]) || closedCounts(b[u.Path], u.countPaths(), "")) && s.orderedOutput(b[r.Result], r.Success[0])
+	if hasValue(b[u.Path]) && !closedCounts(b[u.Path], u.countPaths(), "") {
+		return false
+	}
+	if s.invocations != nil {
+		return s.matchesFunctions(b[r.Result])
+	}
+	return s.orderedOutput(b[r.Result], r.Success[0])
 }
 
 func emptyList(raw jsontext.Value) bool {
@@ -154,7 +168,7 @@ func (s *streamState) orderedItemEvent(o object, step int) bool {
 func (s *streamState) orderedItem(item object, status string, opening bool) bool {
 	a, i := s.spec.Order, s.spec.Interruptions
 	id := stringValue(item[i.ID])
-	if len(item) != 5 || !contract.ID(id) || stringValue(item[i.Kind]) != i.Answer.Item ||
+	if len(item) != 5 || !contract.ID(id) || s.previous[id] || stringValue(item[i.Kind]) != i.Answer.Item ||
 		stringValue(item[a.Role]) != a.Speaker || stringValue(item[s.Protocol.Response.Finish]) != status {
 		return false
 	}

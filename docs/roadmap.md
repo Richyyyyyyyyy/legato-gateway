@@ -7,6 +7,7 @@ The [verification record](verification.md) separates automated checks, controlle
 | Milestone | Current evidence |
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
+| Function transport | [Closed calls and returned history](verification.md#function-calls-and-returned-history) have synthetic JSON, ordered event, eligibility and recovery tests. Other schema types, mixed outputs and continuation ownership require separate contracts. |
 | Standalone sharing | [Two-process exercises](verification.md#standalone-sharing-and-upgrade) covered a shared alias, a test wallet, a capacity pool and an unresolved attempt. Paid accounts, identity transfer and commercial billing are outside this evidence. |
 | Account integration | The [local extension](account-v1.md) and [upgrade checks](verification.md#account-authority-upgrade) cover a synthetic payer, versioned authorization and post-delivery settlement. A production account implementation, customer enrollment and balance transfer require their own acceptance. |
 | Independent change | Package replacement, typed policy composition, preview, replay and per-key rollback have executable fixtures. Two independent synthetic author trials identified the need to declare upstream counter semantics separately and to bound the extra cost of session affinity. See the [verification record](verification.md). |

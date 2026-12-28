@@ -104,9 +104,10 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
-	single singleTextState
-	order  textOrderState
-	phase  blockState
+	invocations *invocationStream
+	single      singleTextState
+	order       textOrderState
+	phase       blockState
 	Exchange
 	spec       StreamSpec
 	counter    *meter.Counter
@@ -152,7 +153,7 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 }
 
 func (s *streamState) deliver(f frame, terminal bool, result *Result, emit func([]byte) error) error {
-	if !terminal && !s.finished {
+	if !terminal && !s.finished && s.invocations == nil {
 		return emit(f.progress(s.Protocol.Usage))
 	}
 	if err := result.hold(f, s.Protocol.Usage); err != nil {
@@ -296,7 +297,7 @@ func (s *streamState) event(f *frame, o object) (bool, error) {
 		return false, ErrInvalid
 	}
 	terminal := kind == s.spec.Terminal
-	if !terminal && !slices.Contains(s.spec.Events, kind) {
+	if !terminal && !slices.Contains(s.spec.Events, kind) && !s.spec.Functions.includes(kind) {
 		return false, ErrInvalid
 	}
 	if o[s.spec.Envelope] != nil || terminal {

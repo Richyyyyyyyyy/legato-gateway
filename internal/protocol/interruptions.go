@@ -48,7 +48,7 @@ func (e *Interruption) Error() string { return e.reason }
 
 func (i *Interruptions) validate(p Protocol) error {
 	s, r, u := p.Stream, p.Response, p.Usage
-	if s.Marker != "" || s.Phases != nil || r.PublicSummary != nil || p.Request.Tools != "" ||
+	if s.Marker != "" || s.Phases != nil || r.PublicSummary != nil || p.Request.Tools != "" && s.Functions == nil ||
 		u.Mode != "cumulative" || u.Alternate != s.Envelope+"."+u.Path {
 		return errors.New("interruptions require a named text stream with cumulative envelope usage")
 	}
@@ -159,6 +159,9 @@ func (s *streamState) validStopOutput(out jsontext.Value, status string) bool {
 	}
 	if len(bytes.TrimSpace(out[1:len(out)-1])) == 0 {
 		return true
+	}
+	if s.invocations != nil {
+		return false
 	}
 	if s.spec.Order != nil {
 		return s.orderedOutput(out, status)

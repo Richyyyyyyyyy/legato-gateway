@@ -45,8 +45,8 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
-		if s.HasCallHistory() && s.Tools != "" {
-			return errors.New("call history cannot authorize new tool definitions")
+		if !s.compatibleHistory() {
+			return errors.New("history with tools requires returned item fields and a matching function catalog")
 		}
 		return s.Items.validate()
 	default:
@@ -104,6 +104,10 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 	if i == nil || (s.ContentType != "array" && s.ContentType != "text_or_array") {
 		return false
 	}
+	return i.validTranscript(v, in)
+}
+
+func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 	remaining := 1024 // Shared by every part array in this request.
 	var history historyState
 	ok := validObjects(v, 1024, func(item object) bool {
@@ -115,7 +119,18 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 		return history.pending == 0 && i.validMessage(item, &remaining)
 	})
 	in.CallHistory = len(history.seen) != 0
-	return ok && history.pending == 0
+	in.previous = history.reserved
+	if !ok || history.pending != 0 {
+		return false
+	}
+	if history.project {
+		data, err := i.withoutCopies(v)
+		if err != nil {
+			return false
+		}
+		in.projected = data
+	}
+	return true
 }
 
 func (i TextItems) validMessage(item object, remaining *int) bool {

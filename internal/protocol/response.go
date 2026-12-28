@@ -9,16 +9,17 @@ import (
 )
 
 type Exchange struct {
-	firstTextOn    string
-	closedEnvelope bool
-	recordLimit    int64
-	allowSummary   bool
-	AllowTools     bool
-	Source         *UsageSpec
-	Protocol       Protocol
-	Envelope       string
-	Native         string
-	Public         string
+	liveFunctions, previous map[string]bool
+	firstTextOn             string
+	closedEnvelope          bool
+	recordLimit             int64
+	allowSummary            bool
+	AllowTools              bool
+	Source                  *UsageSpec
+	Protocol                Protocol
+	Envelope                string
+	Native                  string
+	Public                  string
 }
 
 // Exchange creates an output contract for one physical attempt. A shared
@@ -26,9 +27,10 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	s := p.Response.PublicSummary
 	return Exchange{
+		liveFunctions: in.functions, previous: in.previous,
 		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
 		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
-		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
+		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools && c.paired(p.Request),
 	}
 }
 

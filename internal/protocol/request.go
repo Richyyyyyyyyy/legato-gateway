@@ -8,13 +8,15 @@ import (
 )
 
 type Input struct {
-	ContentBytes int
-	Model        string
-	Limit        int64
-	Streaming    bool
-	Tools        bool
-	CallHistory  bool
-	body         object
+	projected           jsontext.Value
+	functions, previous map[string]bool
+	ContentBytes        int
+	Model               string
+	Limit               int64
+	Streaming           bool
+	Tools               bool
+	CallHistory         bool
+	body                object
 }
 
 // AcceptsToolInput checks the two independent transport permissions. Only
@@ -52,6 +54,11 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	case s.Limit:
 		return v.Kind() == '0' && json.Unmarshal(v, &in.Limit) == nil && in.Limit > 0
 	case s.Tools:
+		if s.Catalog != nil {
+			in.functions = make(map[string]bool)
+			in.Tools = s.Catalog.accepts(v, in.functions)
+			return in.Tools
+		}
 		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })
 		return in.Tools
 	}
@@ -82,6 +89,17 @@ func validOption(kind string, v jsontext.Value) bool {
 	}
 }
 
+func (c Connector) paired(s RequestSpec) bool {
+	return !s.HasCallHistory() || s.Tools == "" || c.CallHistory == c.Tools
+}
+
+func (c Connector) acceptsDefinitions(s RequestSpec, in Input) bool {
+	if s.Catalog != nil {
+		return c.paired(s) && c.AcceptsToolInput(in)
+	}
+	return !in.CallHistory || c.CallHistory
+}
+
 // Build constructs each attempt from the original authorized view. No mutable
 // map, request header or peer-specific patch is inherited from an earlier send.
 func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
@@ -90,7 +108,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
 	o := maps.Clone(in.body)
-	if o == nil || model == "" || in.CallHistory && !c.CallHistory || !c.approves(s.OptionConstraints) {
+	if o == nil || model == "" || !c.acceptsDefinitions(s, in) || !c.approves(s.OptionConstraints) {
 		return nil, ErrInvalid
 	}
 	if err := o.set(s.Model, model); err != nil {
@@ -103,6 +121,9 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 		if err := o.set(f.Field, map[string]bool{f.Key: true}); err != nil {
 			return nil, err
 		}
+	}
+	if in.projected != nil {
+		o[s.Content] = in.projected
 	}
 	wire := c.wireSpec(s, o)
 	out, err := encode(o)
@@ -117,7 +138,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory {
 		return ErrInvalid
 	}
-	if !c.sameOptions(in.body, check.body) {
+	if check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {
