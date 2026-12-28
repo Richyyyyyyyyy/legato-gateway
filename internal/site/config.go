@@ -316,11 +316,15 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 
 func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 	for _, m := range models {
-		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !r.hasProtocol(m.Protocol) {
+		route, found := r.routeForProtocol(m.Protocol)
+		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !found {
 			return fmt.Errorf("invalid model or missing protocol for %s", m.ID)
 		}
 		if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
 			return fmt.Errorf("model %s: invalid rates or limits", m.ID)
+		}
+		if route.Usage.SeparateCacheWrite != (m.Retail.CacheWrite != nil) {
+			return fmt.Errorf("model %s: retail cache_write rate must match protocol units", m.ID)
 		}
 		r.Models[m.ID] = m
 	}
@@ -340,13 +344,13 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 	return nil
 }
 
-func (r *Runtime) hasProtocol(name string) bool {
+func (r *Runtime) routeForProtocol(name string) (Ingress, bool) {
 	for _, route := range r.Routes {
 		if route.Name == name {
-			return true
+			return route, true
 		}
 	}
-	return false
+	return Ingress{}, false
 }
 
 var (
@@ -367,7 +371,7 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	if err := t.checkSignals(); err != nil {
 		return err
 	}
-	if err := t.validateResources(a.Connector.Spec); err != nil {
+	if err := t.validateResources(a.Connector.Spec, a.Protocol.Spec.Usage); err != nil {
 		return err
 	}
 	proxy := secret(t.ProxyEnv)
@@ -388,9 +392,12 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 	return nil
 }
 
-func (t Target) validateResources(spec protocol.Connector) error {
+func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageSpec) error {
 	if t.Concurrency < 1 || t.Concurrency > 1024 || t.Priority < 0 || t.Priority > 1000000 || t.Cost == nil || t.Cost.Validate() != nil {
 		return errors.New("invalid capacity, priority or procurement rates")
+	}
+	if usage.SeparateCacheWrite != (t.Cost.CacheWrite != nil) {
+		return errors.New("procurement cache_write rate must match protocol units")
 	}
 	if t.DeclineCost != nil && (*t.DeclineCost < 0 || *t.DeclineCost > ledger.MaxCredits || spec.Decline == nil) {
 		return errors.New("decline charge requires explicit rejection evidence")

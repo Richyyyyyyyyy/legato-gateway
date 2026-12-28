@@ -1,0 +1,16 @@
+{
+  "name": "local.messages",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/messages",
+    "streaming": true,
+    "meter_test": {
+      "observation": {
+        "usage": {"input_tokens": 2, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 3, "output_tokens": 4}
+      },
+      "expected": {"input": 2, "cached": 1, "cache_write": 3, "output": 4}
+    }
+  }
+}

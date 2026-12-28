@@ -172,6 +172,8 @@ Two optional fields in a target's `endpoint` narrow this approval. Omitting both
 
 Explicit null and empty values are rejected. Before approval, check that neither the destinations nor the relay lead back to ingress or other forbidden routes. Address checks cannot verify a relay's onward routing. To change or remove a restriction, [approve a new site revision](#publish-and-roll-back). Existing receipts keep their original meaning.
 
+For protocols declaring [separate cache writes](packages.md#separate-cache-writes), both `models[].retail` and `targets[].cost` must also declare `cache_write`. Zero explicitly prices a free write. Omit that rate on other protocols. The input ceiling covers ordinary input, cache reads and cache writes together. Each quote reserves the ceiling at its highest input rate plus the output limit at its output rate. For example, the [synthetic site](../examples/messages.json) reserves 38 retail units and 28 procurement units at six input and four output tokens. To disable the feature, drain the affected routes and approve the previous package pins and prices together in a new revision. Earlier receipts retain their original counts and charges.
+
 Rates require explicit nonnegative integer `input`, `cached` and `output` credits per unit. They are bounded to 1,000,000 per unit and model counts to 100,000,000. The operator declares the maximum billable input. This is a contractual ceiling for a test quote. It does not tokenize or truncate prompts. Configure the upstream to enforce compatible limits. On overrun or conflicting usage Legato suspends the connector and blocks automatic retail capture.
 
 ### Connector suspension

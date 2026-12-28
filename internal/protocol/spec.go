@@ -85,6 +85,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
 	SummaryInput       string `json:"summary_input,omitempty"`
 	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
 	TotalOptional      bool   `json:"total_optional,omitzero"`
@@ -277,6 +278,25 @@ func (u UsageSpec) validate() error {
 }
 
 func (u UsageSpec) validateQuantities() error {
+	if u.SeparateCacheWrite {
+		// A single disjoint price cannot account for write tiers or an
+		// unspecified overlap with ordinary input. Keep this shape closed.
+		if u.CacheIncluded || u.CachedAlias != "" || u.CacheWriteAlt != "" || u.TotalExcludesCache || u.TotalOptional || u.SummaryInput != "" {
+			return errors.New("separate_cache_write requires disjoint counters without aliases or summaries")
+		}
+		fields := []string{u.Input, u.Cached, u.CacheWrite, u.Output}
+		if u.Total != "" {
+			fields = append(fields, u.Total)
+		}
+		if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
+			return errors.New("separate_cache_write requires distinct flat input, cached, cache_write, output and optional total fields")
+		}
+		return nil
+	}
+	return u.validateReadCounters()
+}
+
+func (u UsageSpec) validateReadCounters() error {
 	fields := []string{u.Input, u.Output}
 	for _, field := range []string{u.Cached, u.Total, u.CachedAlias, u.CacheWrite, u.CacheWriteAlt} {
 		if field != "" {

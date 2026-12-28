@@ -20,25 +20,35 @@ func (t *MeterTest) UnmarshalJSON(data []byte) error {
 	var v struct {
 		Observation jsontext.Value `json:"observation"`
 		Expected    struct {
-			Input  *int64 `json:"input"`
-			Cached *int64 `json:"cached"`
-			Output *int64 `json:"output"`
+			Input      *int64 `json:"input"`
+			Cached     *int64 `json:"cached"`
+			Output     *int64 `json:"output"`
+			CacheWrite *int64 `json:"cache_write"`
 		} `json:"expected"`
 	}
 	if err := json.Unmarshal(data, &v, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
 	if v.Expected.Input == nil || v.Expected.Cached == nil || v.Expected.Output == nil {
-		return errors.New("meter_test.expected: provide all three disjoint integer quantities")
+		return errors.New("meter_test.expected: provide integer input, cached and output counts")
 	}
 	t.Observation = v.Observation
 	t.Expected = &meter.Units{Input: *v.Expected.Input, Cached: *v.Expected.Cached, Output: *v.Expected.Output}
+	if v.Expected.CacheWrite != nil {
+		t.Expected.CacheWrite = *v.Expected.CacheWrite
+	}
 	return nil
 }
 
 func (c Connector) checkMeter(ingress UsageSpec) error {
 	source := ingress
+	if ingress.SeparateCacheWrite && (c.MeterTest == nil || c.Usage != nil) {
+		return errors.New("separate cache writes require a meter_test and the exact ingress counters")
+	}
 	if c.Usage != nil {
+		if c.Usage.SeparateCacheWrite {
+			return errors.New("cannot add cache write units in a connector override")
+		}
 		source = *c.Usage
 		if err := source.validate(); err != nil {
 			return err
@@ -86,6 +96,9 @@ func (t MeterTest) check(x Exchange) error {
 	if err != nil || t.Expected == nil || !x.validMeterFields(o) {
 		return errors.New("meter_test requires observation and expected units")
 	}
+	if source.SeparateCacheWrite && t.Expected.CacheWrite <= 0 {
+		return errors.New("meter_test must include a cache write")
+	}
 	if source.Cached != "" && t.Expected.Cached <= 0 {
 		return errors.New("meter_test must include a cache hit")
 	}
@@ -98,13 +111,26 @@ func (t MeterTest) check(x Exchange) error {
 }
 
 func (s UsageSpec) readCache(o object, u *meter.Units) bool {
+	if s.SeparateCacheWrite {
+		// Reject unknown breakdowns even when the aggregate is zero.
+		for field := range o {
+			if field == "" || field != s.Input && field != s.Cached && field != s.Output && field != s.CacheWrite && field != s.Total {
+				return false
+			}
+		}
+		return quantity(o[s.Cached], &u.Cached) && quantity(o[s.CacheWrite], &u.CacheWrite)
+	}
+	return s.readLegacyCache(o, u)
+}
+
+func (s UsageSpec) readLegacyCache(o object, u *meter.Units) bool {
 	for _, write := range []string{s.CacheWrite, s.CacheWriteAlt} {
 		if write == "" {
 			continue
 		}
 		if raw := o.measurement(write); raw != nil {
 			var n int64
-			// There is no write-rate dimension in the v1 ledger. Never zero-price it.
+			// These legacy selectors are guards, never priced units.
 			if !quantity(raw, &n) || n != 0 {
 				return false
 			}
@@ -167,7 +193,7 @@ func optionalCount(o object, key string, want int64) bool {
 
 func (x Exchange) matchesPublic(o object, units meter.Units) bool {
 	dst, src := x.Protocol.Usage, x.source()
-	if !dst.noWrites(o) || !optionalCount(o, dst.Output, units.Output) ||
+	if !dst.matchesWrites(o, units) || !optionalCount(o, dst.Output, units.Output) ||
 		!optionalCount(o, dst.Cached, units.Cached) || !optionalCount(o, dst.CachedAlias, units.Cached) {
 		return false
 	}
@@ -190,7 +216,10 @@ func (u UsageSpec) undetailed(o object) bool {
 	return o.measurement(u.Total) == nil && o[detail] == nil && o.measurement(u.CachedAlias) == nil
 }
 
-func (u UsageSpec) noWrites(o object) bool {
+func (u UsageSpec) matchesWrites(o object, units meter.Units) bool {
+	if u.SeparateCacheWrite {
+		return optionalCount(o, u.CacheWrite, units.CacheWrite)
+	}
 	writes := UsageSpec{CacheWrite: u.CacheWrite, CacheWriteAlt: u.CacheWriteAlt}
 	return writes.readCache(o, &meter.Units{})
 }
@@ -233,7 +262,7 @@ func (s UsageSpec) project(o object, path string, u meter.Units) error {
 	// Only public counters cross a connector mapping. In particular, never
 	// expose procurement fields or vendor account metadata embedded in usage.
 	counters := object{}
-	input, total := u.Input, u.Input+u.Output
+	input, total := u.Input, u.Input+u.Output+u.CacheWrite
 	if s.CacheIncluded {
 		input += u.Cached
 	}
@@ -241,6 +270,9 @@ func (s UsageSpec) project(o object, path string, u meter.Units) error {
 		total += u.Cached
 	}
 	fields := map[string]int64{s.Input: input, s.Output: u.Output, s.Cached: u.Cached, s.Total: total}
+	if s.SeparateCacheWrite {
+		fields[s.CacheWrite] = u.CacheWrite
+	}
 	for field, n := range fields {
 		if field != "" {
 			if err := counters.put(field, n); err != nil {

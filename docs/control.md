@@ -57,7 +57,7 @@ These counts describe activity at read time. They are not permission to send. Th
 
 ## Inspect, publish and undo
 
-Requests, usage, replay and drafts use the authorized generation. The summary counts logical requests over 24 rolling hours and sums only verified units. Follow `next_cursor` with the same filters. A written response records the local writer's observation. A null posted amount remains distinct from zero.
+Requests, usage, replay and drafts use the authorized generation. The summary counts logical requests over 24 rolling hours and sums only verified units. Positive [cache write](packages.md#separate-cache-writes) counts appear in `cache_write` alongside ordinary input, cached reads and output in verified receipts, hourly buckets and the summary. The field is optional and uses the same decimal string encoding. Old receipts and zero counts omit it. Update strict clients before enabling these packages. Missing or conflicting evidence still contributes no counts. Follow `next_cursor` with the same filters. A written response records the local writer's observation. A null posted amount remains distinct from zero.
 
 Use a synthetic sample with model `sample` and output limit `"4"` for the fixture. Preview runs the policy on synthetic or recorded facts without executing a model, changing a session or reserving funds. A draft is validated against its version and the release revision. Each generation supports 128 draft IDs.
 

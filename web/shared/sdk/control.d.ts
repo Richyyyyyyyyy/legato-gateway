@@ -362,6 +362,7 @@ export interface components {
             unknown: string;
             input: string;
             cached: string;
+            cache_write?: string;
             output: string;
         };
         Summary: {
@@ -370,6 +371,7 @@ export interface components {
             unknown: string;
             input: string;
             cached: string;
+            cache_write?: string;
             output: string;
             open: string;
             hours: components["schemas"]["Hour"][];
@@ -380,6 +382,7 @@ export interface components {
             units: {
                 input: string;
                 cached: string;
+                cache_write?: string;
                 output: string;
             };
         };

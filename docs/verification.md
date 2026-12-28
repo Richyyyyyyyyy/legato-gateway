@@ -4,6 +4,17 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Separate cache write accounting
+
+The [Messages exercise](../internal/gateway/cache_write_test.go) ran against a synthetic loopback peer and disposable PostgreSQL. Each of one JSON and one phased SSE request reported two ordinary inputs, one cached read, three cache writes and four outputs. The [example rates](../examples/messages.json) produced the following results per request.
+
+| Quote | Maximum | Confirmed |
+| --- | ---: | ---: |
+| Test wallet | 38 | 30 |
+| Procurement | 28 | 20 |
+
+Two replays caused no additional sends. The control summary counted six writes. In a separate run, one extra write exceeded the combined input limit. Neither invoice settled automatically and the next request found no eligible target. The [protocol tests](../internal/protocol/cache_write_test.go) cover cumulative and incremental duplicates, conflicting totals, unknown dimensions and incomplete streams. The [browser fixture](../web/tests/console.spec.ts) checks sparse hourly counts and receipt rendering using synthetic control responses. These checks do not establish compatibility with a live provider, cache lifetime pricing or paid billing.
+
 ## Multi-turn text inputs
 
 A [gateway test](../internal/gateway/names_test.go) with disposable PostgreSQL and a loopback HTTP peer exercised the optional [text part declarations](packages.md#request). The original profiles rejected both new arrays. After a site update, one Chat request and one Responses request using the same public name reached the peer with the expected native model and ordered messages. Replays, swapped part kinds, malformed fields, media and unauthorized tools produced no additional sends. Restoring the original pins rejected both arrays again.

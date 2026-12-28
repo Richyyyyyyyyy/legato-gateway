@@ -121,7 +121,7 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 	}
 	if s.Total != "" && (!s.TotalOptional || o.measurement(s.Total) != nil) {
 		var total int64
-		expected := u.Input + u.Output
+		expected := u.Input + u.Output + u.CacheWrite
 		if !s.CacheIncluded && !s.TotalExcludesCache {
 			expected += u.Cached
 		}

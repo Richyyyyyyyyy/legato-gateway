@@ -3,14 +3,15 @@ import { computed } from 'vue'
 import { count, ratio } from './format'
 import type { Summary } from './sdk/types'
 const props = defineProps<{ summary: Summary }>()
-const total = computed(() =>
-  String(BigInt(props.summary.input) + BigInt(props.summary.cached) + BigInt(props.summary.output)),
-)
 const series = computed(() => [
   { label: '普通输入', value: props.summary.input, color: 'var(--accent)' },
   { label: '缓存输入', value: props.summary.cached, color: '#ae681f' },
+  ...(props.summary.cache_write
+    ? [{ label: '缓存写入', value: props.summary.cache_write, color: '#8a58be' }]
+    : []),
   { label: '输出', value: props.summary.output, color: '#5395de' },
 ])
+const total = computed(() => String(series.value.reduce((n, row) => n + BigInt(row.value), 0n)))
 </script>
 <template>
   <section class="panel pad stack">

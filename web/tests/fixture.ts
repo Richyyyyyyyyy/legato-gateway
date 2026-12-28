@@ -220,6 +220,7 @@ export async function site(page: Page, audience: Session['audience']) {
     { ...once, id: 'fixed', name: '固定委托线路' },
   ]
   const api = {
+    summary: structuredClone(summary),
     resources: structuredClone(resources),
     sharing: {
       generation: session.generation,
@@ -261,7 +262,7 @@ export async function site(page: Page, audience: Session['audience']) {
     if (path === 'session') return send(session)
     if (path === 'keys') return send({ items: keys })
     if (!admin && path === 'policies') return send({ items: api.presets })
-    if (path === 'summary') return send(summary)
+    if (path === 'summary') return send(api.summary)
     if (path === 'requests') {
       const filtered = requests.filter((r) =>
         ['key', 'state'].every(

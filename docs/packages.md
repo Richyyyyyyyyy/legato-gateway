@@ -159,6 +159,25 @@ A confirmed standalone completion may have `missing` or `conflict` evidence. The
 
 Standalone clients still receive the completed content and end marker. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
 
+### Separate cache writes
+
+The [Messages text profile](../examples/packages/messages.json) opts in with `"separate_cache_write":true`. Ordinary input, cached reads, writes and output must be disjoint. Set `input`, `cached`, `cache_write` and `output` to distinct field names directly inside the usage object. Each full observation must provide all four nonnegative integers, including explicit zeroes. If `total` is declared, it must be present and equal their sum. The normal rules for [phased streams](#phased-text-streams) allow a verified opening to supply the three input counts when the final update reports only output.
+
+Use this shape only for a single write price. Extra usage fields, including an unpriced breakdown, prevent automatic settlement. Input inclusion, aliases, optional totals, summaries, connector measurement overrides and cache lifetime tiers are unsupported. Each connector needs a [meter test](../examples/packages/local-messages.json) with positive read and write counts. Explicitly price writes in both the [model and target](../examples/messages.json). Without the new switch, existing `cache_write` and `cache_write_alt` selectors still reject nonzero observations.
+
+The example site accepts this synthetic request at `POST /v1/messages` with its local Key in `X-Api-Key`. It requires a matching loopback peer. The bundled Chat simulator does not implement this profile.
+
+```json
+{
+  "model": "sample",
+  "messages": [{"role": "user", "content": [{"type": "text", "text": "Hello"}]}],
+  "max_tokens": 4,
+  "stream": true
+}
+```
+
+The [loopback test](../internal/gateway/cache_write_test.go) includes JSON and SSE replies. Only plain text blocks are accepted. The profile excludes tools, reasoning blocks, media, cache configuration and unrecognized billing details.
+
 ### Verify a peer's counting convention
 
 Before projecting an override, the host checks every independently present ingress input, output, cache read, alias and cache write against the connector evidence. This includes both usage locations and the final counters of a phased stream. Equal totals cannot reconcile unequal components. Shared input and total selectors are read once under the declared source convention. A conflict removes the public invoice and prevents automatic settlement.
@@ -183,7 +202,7 @@ For example, a peer reports nine ordinary input units, six additional cached uni
 }
 ```
 
-The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Declared `cache_write` and `cache_write_alt` selectors reject nonzero writes for automatic settlement until there is a separately priced write unit.
+The public chat response reports 15 input including six cached reads, three output and a total of 18. Only the ingress's declared counters are projected from an override. Unexpected private fields in that usage object are dropped. Keep `total` equal to the ingress selector. Set `total_optional` when a peer sometimes omits it. An explicitly supplied total still must reconcile. A second `cached_alias` must agree with `cached` when both appear. Connector overrides retain the guard-only interpretation of `cache_write` and `cache_write_alt`.
 
 ### Declines and retries
 

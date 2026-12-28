@@ -143,6 +143,7 @@ func TestHostOwnership(t *testing.T) {
 func TestPublishedPackagesAreReproducible(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"chat", "alpha"}, {"chat", "beta"}, {"chat", "local-chat"}, {"responses", "local-responses"},
+		{"messages", "local-messages"},
 		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},
 	} {
 		var p bundle.Protocol

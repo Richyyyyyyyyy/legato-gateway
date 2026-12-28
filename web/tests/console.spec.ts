@@ -65,6 +65,24 @@ for (const role of ['user', 'admin'] as const) {
     }
   })
 }
+test('separate cache writes in totals, sparse hourly data and receipts', async ({ page }) => {
+  const { api, login } = await site(page, 'user')
+  const { summary } = api
+  summary.cache_write = '927'
+  summary.hours[23].cache_write = '927'
+  const units = { input: '1', cached: '2', cache_write: '927', output: '3' }
+  api.requests[0].evidence = { state: 'verified', units }
+  await login()
+  const total = BigInt(summary.input) + BigInt(summary.cached) + BigInt(summary.output) + 927n
+  await expect(page.getByText(total.toLocaleString('en-US'), { exact: true })).toBeVisible()
+  await click(page, '用量')
+  await expect(page.getByRole('button', { name: /缓存写入 927/ })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /缓存写入 0/ })).toHaveCount(23)
+  await click(page, '全部请求')
+  await click(page, api.requests[0].request_id)
+  await expect(page.getByRole('dialog')).toContainText('927 单位')
+})
+
 test('user can change only an authorized standalone preset', async ({ page }) => {
   const { api, login } = await site(page, 'user')
   await login()
