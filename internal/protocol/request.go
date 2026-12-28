@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	functions    map[string]bool
 	ContentBytes int
 	Model        string
 	Limit        int64
@@ -53,7 +54,8 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 		return v.Kind() == '0' && json.Unmarshal(v, &in.Limit) == nil && in.Limit > 0
 	case s.Tools:
 		if s.Catalog != nil {
-			in.Tools = s.Catalog.accepts(v)
+			in.functions = make(map[string]bool)
+			in.Tools = s.Catalog.accepts(v, in.functions)
 			return in.Tools
 		}
 		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })
@@ -86,6 +88,13 @@ func validOption(kind string, v jsontext.Value) bool {
 	}
 }
 
+func (c Connector) acceptsDefinitions(s RequestSpec, in Input) bool {
+	if s.Catalog != nil {
+		return c.AcceptsToolInput(in)
+	}
+	return !in.CallHistory || c.CallHistory
+}
+
 // Build constructs each attempt from the original authorized view. No mutable
 // map, request header or peer-specific patch is inherited from an earlier send.
 func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
@@ -94,7 +103,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
 	o := maps.Clone(in.body)
-	if o == nil || model == "" || in.CallHistory && !c.CallHistory || !c.approves(s.OptionConstraints) {
+	if o == nil || model == "" || !c.acceptsDefinitions(s, in) || !c.approves(s.OptionConstraints) {
 		return nil, ErrInvalid
 	}
 	if err := o.set(s.Model, model); err != nil {

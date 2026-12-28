@@ -57,6 +57,31 @@ func TestFunctionCatalogRequiresUnambiguousFields(t *testing.T) {
 		}
 	}
 }
+func TestFunctionCatalogLimits(t *testing.T) {
+	p := catalogProtocol(t)
+	for _, size := range []int{4094, 4095} {
+		body := inputWith(strings.Replace(findTool, "Find something", strings.Repeat("a", size), 1))
+		if _, err := p.Request.Parse(body); (err == nil) != (size == 4094) {
+			t.Fatal("description", size, err)
+		}
+	}
+	for _, size := range []int{MaxFrame, MaxFrame + 1} {
+		body := inputWith(clockTool + strings.Repeat(" ", size-2-len(clockTool)))
+		if _, err := p.Request.Parse(body); (err == nil) != (size == MaxFrame) {
+			t.Fatal("definition list", size, err)
+		}
+	}
+	args := strings.Fields("a b c d e f g h i j k l m n o p")
+	p.Request.Catalog.Functions["find"] = args
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p.Request.Catalog.Functions["find"] = append(args, "q")
+	if p.Validate() == nil {
+		t.Fatal("too many fields")
+	}
+}
+
 func TestFunctionCatalogRestrictsLiveDefinitions(t *testing.T) {
 	p := catalogProtocol(t)
 	for _, items := range []string{findTool, clockTool, findTool + "," + clockTool} {

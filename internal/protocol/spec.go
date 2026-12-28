@@ -58,6 +58,7 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
+	Functions     *FunctionItems `json:"function_items,omitempty"`
 	RecordFields  []string       `json:"record_fields,omitempty"`
 	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
 	Tools         *ToolOutput    `json:"tools,omitempty"`
@@ -415,6 +416,9 @@ func (c Connector) Validate(p Protocol) error {
 }
 
 func (c Connector) validateMetering(p Protocol) error {
+	if p.Response.Functions != nil && (c.Usage != nil || c.Envelope != "") {
+		return errors.New("function_items requires direct framing with exact protocol usage")
+	}
 	if !c.approvesFirstText(p.Stream) {
 		return errors.New("first_text_on requires matching streaming approval")
 	}

@@ -88,7 +88,11 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 }
 
 func (h CallHistory) acceptsArgs(name, raw string) bool {
-	fields, ok := h.Functions[name]
+	return matchesArguments(h.Functions, name, raw)
+}
+
+func matchesArguments(signatures map[string][]string, name, raw string) bool {
+	fields, ok := signatures[name]
 	if !ok {
 		return false
 	}

@@ -53,11 +53,10 @@ func validSignatures(signatures map[string][]string) bool {
 	return true
 }
 
-func (c FunctionCatalog) accepts(raw jsontext.Value) bool {
+func (c FunctionCatalog) accepts(raw jsontext.Value, seen map[string]bool) bool {
 	if len(raw) > MaxFrame {
 		return false
 	}
-	seen := make(map[string]bool)
 	return validObjects(raw, len(c.Functions), func(item object) bool {
 		name := stringValue(item[c.Name])
 		fields, known := c.Functions[name]

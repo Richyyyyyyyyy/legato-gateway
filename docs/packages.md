@@ -160,6 +160,27 @@ With the catalog above the following is one valid definition.
 
 Version and repack the protocol, update its dependent connectors and explicitly approve the change. Restore the prior pins to return to the previous input rules.
 
+### Function items in a JSON response
+
+Use `response.function_items` with [closed function definitions](#closed-function-definitions) for a direct JSON result. Choose exactly one output contract. This profile replaces `response.tools` and cannot declare it alongside `response.function_items`. It requires a single success status and a direct cumulative token observation without a connector meter override. It does not execute a function.
+
+```json
+{
+  "object": {"field": "object", "value": "reply"},
+  "id": "rid", "call": "invoke", "call_id": "cid", "arguments": "args",
+  "speaker": {"field": "actor", "value": "bot"},
+  "answer": {"item": "message", "parts": "parts", "part": "print"},
+  "text": "value", "part_list": "notes", "text_list": "scores",
+  "problem": "fault", "details": "reason"
+}
+```
+
+The result object carries a fixed object tag, an ID, the model, completion status, the result list and optional usage. Both diagnostic fields must be absent or null. Reject any other top-level field. Item kinds and function names use the catalog's tag field and name field. IDs and status fields use the same spelling as the result object.
+
+Accept exactly one completed text item or 1–32 completed call items. Text requires a single nonblank part, up to 64 KiB, with an empty part list and an optional empty text list. Caller and connector must both permit new calls. Require every name in this request's subset, and check arguments against the complete approved text signature. The combined decoded argument strings cannot exceed 512 KiB. Response, call and item IDs must be 1–96 ASCII characters, start with a letter or digit, and use only letters, digits, underscores, hyphens or periods. Call and item IDs must be distinct across the list. Never mix a text answer and calls in this profile. The [tests](../internal/protocol/function_items_test.go) include full synthetic objects.
+
+Approve a new protocol version and matching connector pins together. Roll back to the prior approved packages to remove this capability.
+
 ### Completed function history
 
 The optional [history protocol](../examples/packages/history/responses.json) and [connector](../examples/packages/history/local-responses.json) transport completed calls as client-supplied context. No function is executed. These records do not prove that an external operation occurred. The example still permits only text responses in JSON and named SSE. It does not accept new tool definitions, tool selection, media or private continuation references.
@@ -307,7 +328,9 @@ The following declaration belongs under `response.public_summary`.
 
 An execution may return tool calls only when the request included valid tool definitions and the selected connector declared `tools: true`. This is a transport capability. The client still has to check names, arguments and its own execution permissions. Legato never executes a tool.
 
-A protocol exposing `request.tools` must declare `response.tools`. The [Chat example](../examples/packages/chat.json) uses the following response fields.
+A protocol exposing `request.tools` must declare exactly one output contract. Choose [`response.function_items`](#function-items-in-a-json-response) for a closed list with named functions and a single success status. For the call-list format below, choose `response.tools` with a dedicated tool finish status.
+
+The [Chat example](../examples/packages/chat.json) uses the following response fields.
 
 ```json
 {
@@ -320,7 +343,7 @@ A protocol exposing `request.tools` must declare `response.tools`. The [Chat exa
 
 `items` is a direct child of the protocol's result selector. Both `id` and `arguments` are relative to each call. A complete list has 1–32 entries with distinct IDs up to 128 bytes and JSON object arguments encoded as strings. The combined argument limit is 512 KiB. `finish` must be a dedicated member of the protocol's successful finish values, with at least one other value for ordinary results. A tool finish requires calls and calls require that finish. Field names on protected selector and guard paths are exact. Case variants are rejected even when the correctly spelled field is also present.
 
-A streaming tool protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
+A streaming `response.tools` protocol uses a marker and `stream.tools.items` directly under the chunk. JSON and stream call lists are distinct. The host rejects a list on the wrong branch, including in a usage frame. Use unconditional `response.guards` to exclude unsupported aliases and alternative locations. Undeclared vendor-specific field meanings cannot be inferred by the host. A malformed or unauthorized call interrupts the attempt without another send. Earlier permitted text may already be visible.
 
 **Upgrade older tool profiles together.** Earlier profiles with `request.tools` but no corresponding output contract fail validation. Assign a new version to the protocol and to every connector that uses it, pack again, review and replace the pins together, then explicitly approve the new site. For the base Chat example use version `1.1.1`. Protocols without tool support do not need this declaration.
 

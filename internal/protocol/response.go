@@ -9,6 +9,7 @@ import (
 )
 
 type Exchange struct {
+	liveFunctions  map[string]bool
 	firstTextOn    string
 	closedEnvelope bool
 	recordLimit    int64
@@ -26,7 +27,8 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	s := p.Response.PublicSummary
 	return Exchange{
-		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
+		liveFunctions: in.functions,
+		recordLimit:   in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
 		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
 	}
