@@ -17,6 +17,21 @@ type MeterTest struct {
 }
 
 func (t *MeterTest) UnmarshalJSON(data []byte) error {
+	var invoice struct {
+		Observation jsontext.Value            `json:"observation"`
+		Expected    map[string]jsontext.Value `json:"expected"`
+	}
+	if err := json.Unmarshal(data, &invoice, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	if raw, ok := invoice.Expected["calls"]; ok {
+		if len(invoice.Expected) != 1 || string(raw) != "1" {
+			return errors.New("meter_test.expected requires exactly one call")
+		}
+		t.Observation = invoice.Observation
+		t.Expected = &meter.Units{Calls: 1}
+		return nil
+	}
 	var v struct {
 		Observation jsontext.Value `json:"observation"`
 		Expected    struct {

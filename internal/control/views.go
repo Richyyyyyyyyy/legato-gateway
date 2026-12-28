@@ -181,7 +181,11 @@ func (h *handler) resources(ctx context.Context, tx pgx.Tx) (any, error) {
 	var models, targets []map[string]any
 	for _, id := range slices.Sorted(maps.Keys(h.rt.Models)) {
 		m := h.rt.Models[id]
-		models = append(models, map[string]any{"id": id, "protocol": m.Protocol, "max_input": m.MaxInput, "max_output": m.MaxOutput})
+		row := map[string]any{"id": id, "protocol": m.Protocol, "max_input": m.MaxInput, "max_output": m.MaxOutput}
+		if m.Retail.Call != nil {
+			row["unit"] = "call"
+		}
+		models = append(models, row)
 	}
 	for _, id := range slices.Sorted(maps.Keys(h.rt.Targets)) {
 		t := h.rt.Targets[id]

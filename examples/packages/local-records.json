@@ -1,0 +1,11 @@
+{
+  "name": "local.records",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/index",
+    "rename": {"query": "text"},
+    "meter_test": {"observation": {"usage": {"requests": 1}}, "expected": {"calls": 1}}
+  }
+}

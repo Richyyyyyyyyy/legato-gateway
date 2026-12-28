@@ -51,7 +51,11 @@ async function copy() {
     请求可能已执行，网关不会自动重发。请保留请求号，以便核实。
   </div>
   <dl class="amounts">
-    <template v-if="record.evidence?.state === 'verified'">
+    <div v-if="record.evidence?.state === 'verified' && 'calls' in record.evidence.units">
+      <dt>按次用量</dt>
+      <dd>{{ count(record.evidence.units.calls) }} 次</dd>
+    </div>
+    <template v-else-if="record.evidence?.state === 'verified' && 'input' in record.evidence.units">
       <div>
         <dt>普通输入</dt>
         <dd>{{ count(record.evidence.units.input) }} 单位</dd>

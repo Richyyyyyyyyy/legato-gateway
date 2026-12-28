@@ -65,6 +65,24 @@ for (const role of ['user', 'admin'] as const) {
     }
   })
 }
+test('call counts stay separate from text units', async ({ page }) => {
+  const { api, login } = await site(page, 'user')
+  const { summary } = api
+  summary.calls = '27'
+  summary.hours[23].calls = '27'
+  api.requests[0].evidence = { state: 'verified', units: { calls: '1' } }
+  await login()
+  const total = BigInt(summary.input) + BigInt(summary.cached) + BigInt(summary.output)
+  await expect(page.getByText(total.toLocaleString('en-US'), { exact: true })).toBeVisible()
+  await expect(page.getByText('27 次', { exact: true })).toBeVisible()
+  await click(page, '用量')
+  await expect(page.getByRole('button', { name: /按次用量 27/ })).toHaveCount(1)
+  await click(page, '全部请求')
+  await click(page, api.requests[0].request_id)
+  await expect(page.getByRole('dialog')).toContainText('1 次')
+  await expect(page.getByRole('dialog')).not.toContainText('普通输入')
+})
+
 test('separate cache writes in totals, sparse hourly data and receipts', async ({ page }) => {
   const { api, login } = await site(page, 'user')
   const { summary } = api

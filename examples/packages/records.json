@@ -1,0 +1,19 @@
+{
+  "name": "text.records",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/lookup",
+    "auth": {"name": "Authorization", "prefix": "Bearer "},
+    "request": {
+      "model": "model", "content": "query", "content_type": "text",
+      "limit": "max_results", "default_limit": 5
+    },
+    "response": {
+      "model": "model", "result": "results", "record_fields": ["title", "url", "snippet"],
+      "finish": "status", "success": ["complete"]
+    },
+    "usage": {"unit": "call", "mode": "cumulative", "path": "usage", "calls": "requests"}
+  }
+}

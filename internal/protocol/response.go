@@ -9,6 +9,7 @@ import (
 )
 
 type Exchange struct {
+	recordLimit  int64
 	allowSummary bool
 	AllowTools   bool
 	Source       *UsageSpec
@@ -23,7 +24,7 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	s := p.Response.PublicSummary
 	return Exchange{
-		allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)), Protocol: p, Source: c.Usage, Envelope: c.Envelope,
+		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)), Protocol: p, Source: c.Usage, Envelope: c.Envelope,
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
 	}
 }
@@ -52,6 +53,9 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
+	if x.Protocol.Usage.Unit == "call" && !x.validRecords(o) {
+		return false
+	}
 	if r.PublicSummary != nil && !x.closedResult(o) {
 		return false
 	}
@@ -117,6 +121,9 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 	var u meter.Units
 	if raw.Kind() != '{' || json.Unmarshal(raw, &o) != nil {
 		return u, false
+	}
+	if s.Unit == "call" {
+		return meter.Units{Calls: 1}, len(o) == 1 && string(o[s.Calls]) == "1"
 	}
 	if !quantity(o.get(s.Input), &u.Input) || !quantity(o.get(s.Output), &u.Output) {
 		return u, false

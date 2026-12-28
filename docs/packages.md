@@ -249,9 +249,28 @@ Use cumulative usage at one top-level field without `alternate` or `total`. The 
 
 Publish a new protocol version and repack every dependent connector together. To roll back, restore the approved previous set under a new site revision. Earlier receipts retain their original evidence and never trigger another send.
 
+### Single-call records
+
+The [lookup protocol](../examples/packages/records.json) and [connector](../examples/packages/local-records.json) describe a bounded JSON operation for a standalone test wallet. The [example site](../examples/records.json) sends only to a loopback peer. Approved packages supply all field names, paths and success values. The client can submit this synthetic input.
+
+```json
+{"model":"sample","query":"lakes","max_results":5}
+```
+
+The peer receives the mapped text, limit and native model. A valid synthetic reply could be
+
+```json
+{"model":"local-demo","status":"complete","results":[{"title":"East","url":"https://example.invalid/a","snippet":"A lake"}],"usage":{"requests":1}}
+```
+
+- Use `content_type: "text"` and a positive result limit. The model's `max_input` caps decoded UTF-8 bytes (at most 16,384). `max_output` caps the record count (at most 64) and must cover the default limit. Options, tools, streams and call history are unavailable.
+- Declare 1–8 distinct `response.record_fields`. Only the model, terminal indicator, record array and optional usage object may appear at the top level. Each record requires exactly those fields, each a nonblank string of at most 16,384 UTF-8 bytes. The array may be empty. Values are opaque text. No link is followed or authenticated.
+- Set `usage.unit` to `call`, `mode` to `cumulative` and specify a top-level `path` and one flat `calls` selector. The usage object must contain that sole counter as the integer `1`. The connector requires a matching `meter_test` with `expected` equal to `{"calls":1}`. No envelopes, alternate counters, usage overrides, refusal certificates or successor attempts are allowed.
+- A missing or null usage object gives `missing` evidence. Unexpected counts or extra usage fields give `conflict`. The ordinary suspension and withholding rules apply. An invalid response shape cannot complete the request. Neither completion nor the number of records supplies a count. Do not approve a peer that cannot provide an independently verified invoice.
+
 ### Usage
 
-`usage.unit` is `tokens`. `path` selects the usage object. Optional `alternate` selects another representation of the same measurement. If both occur they must agree. Within that object `input` and `output` are required selectors. A declared `cached` or `total` must be present as an integer. A missing count is never interpreted as zero. `cache_included` means input already includes cached reads. For example 100 total input with 80 cached and 2 output becomes 20 ordinary input, 80 cached and 2 output. The downstream protocol payload keeps its original counting convention.
+For token protocols, `usage.unit` is `tokens`. `path` selects the usage object. Optional `alternate` selects another representation of the same measurement. If both occur they must agree. Within that object `input` and `output` are required selectors. A declared `cached` or `total` must be present as an integer. A missing count is never interpreted as zero. `cache_included` means input already includes cached reads. For example 100 total input with 80 cached and 2 output becomes 20 ordinary input, 80 cached and 2 output. The downstream protocol payload keeps its original counting convention.
 
 - `cumulative` counts must not decrease. Duplicate totals do not add to the bill. A progress sample alone is insufficient. The last phase must include usage at or after content completion.
 - `delta` requires an `event_id` selector for a stable string ID on each observation. Equal repeats count once. Conflicts or gaps in identity prevent automatic settlement. At most 4,096 distinct IDs are kept per stream.

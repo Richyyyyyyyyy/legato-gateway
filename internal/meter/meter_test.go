@@ -100,3 +100,31 @@ func TestCacheWriteRateBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestOneCallHasExclusivePricing(t *testing.T) {
+	for _, bad := range []string{`{"call":null}`, `{"call":-1}`, `{"call":1000001}`, `{"call":1.0}`, `{"call":7,"input":0}`,
+		`{"call":"1"}`, `{"call":0,"call":0}`, `{"call":1,"cache_write":null}`} {
+		var r Rates
+		if json.Unmarshal([]byte(bad), &r) == nil {
+			t.Fatal(bad)
+		}
+	}
+	u := Units{Calls: 1}
+	if _, err := (Rates{}).Cost(u); err == nil {
+		t.Fatal("token rate applied to a call")
+	}
+	for _, price := range []int64{0, 7, MaxRate} {
+		r := Rates{Call: &price}
+		for _, bad := range []Units{{}, {Calls: 2}, {Calls: 1, Input: 1}, {Output: 1}} {
+			if _, err := r.Cost(bad); err == nil {
+				t.Fatal("mixed", bad)
+			}
+		}
+		if cost, err := r.Cost(u); err != nil || cost != price {
+			t.Fatal(cost, err)
+		}
+		if ceiling, err := r.Bound(1000, 10); err != nil || ceiling != price {
+			t.Fatal(ceiling, err)
+		}
+	}
+}

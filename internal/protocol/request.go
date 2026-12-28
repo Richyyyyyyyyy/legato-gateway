@@ -8,12 +8,13 @@ import (
 )
 
 type Input struct {
-	Model       string
-	Limit       int64
-	Streaming   bool
-	Tools       bool
-	CallHistory bool
-	body        object
+	ContentBytes int
+	Model        string
+	Limit        int64
+	Streaming    bool
+	Tools        bool
+	CallHistory  bool
+	body         object
 }
 
 // AcceptsToolInput checks the two independent transport permissions. Only
