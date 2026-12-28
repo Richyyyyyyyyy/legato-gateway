@@ -8,6 +8,8 @@ Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录
 
 **v0.6.0 新增[按次计量的记录查询](docs/packages.md#single-call-records)。** 一笔有界 JSON 查询可以返回多条记录。只有连接器明确确认调用一次、响应完成交付后，才可按次向客户收费。可以用测试钱包或安装[本地账户扩展](docs/account-v1.md#single-call-extension)。启用前请先升级数据库及严格解析回执的客户端。
 
+**使用示例包的站点**请按[升级步骤](docs/operations.md#upgrade-response-guards)更新响应校验，拒绝同时报告成功和错误的结果。旧站点仍使用原归档和摘要，须显式批准更新。
+
 **v0.5.1 支持带独立写入期限的 HTTP/1 直连复用。** 已固定目标地址、未使用代理的发送器最多保留一条空闲连接。每笔请求仍须重新取得许可，超过期限就停止写入，结果不明时不重发。请核对[使用条件](docs/operations.md#egress-and-cost)和[验证记录](docs/verification.md#direct-connection-write-windows)。
 
 **v0.5.0 增加了可在隔离环境接入的[本地账户契约](docs/account-v1.md)。** 新站可以单独安装账户实现，在同一个 PostgreSQL 数据库中核验客户权限、按批准额度预留，再按实际交付结算。默认仍使用[测试钱包](docs/operations.md#shared-test-wallets)。真实客户流量、收付款和资产迁移需要单独验收。

@@ -8,6 +8,8 @@ Legato is a small, self-hosted Go service with PostgreSQL. The included packages
 
 **v0.6.0 adds [single-call records](docs/packages.md#single-call-records).** A bounded JSON query can return a list of records. Charge once only when the connector confirms a single call and the response is delivered. A site can use a test wallet or install the [account extension](docs/account-v1.md#single-call-extension). Upgrade the schema and strict receipt readers before enabling this profile.
 
+**If you use the example packages**, [upgrade the response guards](docs/operations.md#upgrade-response-guards) to reject completions carrying contradictory errors. Existing sites keep their original pins until explicit approval.
+
 **v0.5.1 can reuse a pinned direct HTTP/1 connection across requests with independent write deadlines.** A sender retains at most one idle connection. Every request needs a new permit. The gateway continues to reject late writes and never resends after an uncertain outcome. Check [connection eligibility](docs/operations.md#egress-and-cost) and the [verification record](docs/verification.md#direct-connection-write-windows).
 
 **v0.5.0 added a [local account contract](docs/account-v1.md) for isolated integration.** A fresh site can authorize customers, reserve an approved amount and settle a delivered request with its own account implementation in the same PostgreSQL database. The included [test wallets](docs/operations.md#shared-test-wallets) remain the default. Live customer traffic, payments and migration require separate acceptance.

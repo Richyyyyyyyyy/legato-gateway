@@ -12,6 +12,12 @@ The [mixed account test](../internal/gateway/account_calls_test.go) starts with 
 
 This test changes the catalog within one binary. Follow the [migration instructions](operations.md#upgrade-an-existing-site) before starting it against an existing database.
 
+## Conflicting completion evidence
+
+The [packaged guard tests](../internal/gateway/response_guards_test.go) check explicit nulls and conflicting errors across the shipped Chat, Responses and Messages profiles. The [envelope tests](../internal/gateway/envelope_test.go) cover the separate outer object on the synthetic Beta connector. A protocol guard sees the extracted payload. Only a connector opting into `closed_envelope` also restricts the outer object to its single declared member.
+
+The historical [approval fixture](../internal/journal/testdata/pool-v1/fixture.json) retains its v0.5.1 bytes and fingerprint. Updated examples require new approval. The gateway does not rewrite a previously approved deployment. See [how to upgrade](operations.md#upgrade-response-guards).
+
 ## Account authority upgrade
 
 A local rehearsal used the published v0.4.0 Windows amd64 toolkit and a v0.5.0 candidate built with the release flags. A single PostgreSQL 17 instance held two disposable databases. Each writer stopped before another version started. All requests, accounts and peer responses were synthetic.
