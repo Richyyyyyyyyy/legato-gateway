@@ -20,6 +20,7 @@ const module = "github.com/Richyyyyyyyyy/legato-gateway"
 
 var imports = map[string]string{
 	"cmd/legato":        "bundle contract control database gateway journal ledger policy site",
+	"internal/account":  "contract meter",
 	"internal/contract": "",
 	"internal/control":  "contract database journal ledger policy site",
 	"internal/database": "",
@@ -48,7 +49,7 @@ func permitted(owner, dep string) bool {
 		return false
 	}
 	if strings.HasPrefix(dep, "github.com/jackc/pgx/v5") {
-		return slices.Contains([]string{"cmd/legato", "internal/control", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
+		return slices.Contains([]string{"cmd/legato", "internal/account", "internal/control", "internal/database", "internal/ledger", "internal/site", "internal/journal", "internal/gateway"}, owner)
 	}
 	if !strings.Contains(strings.Split(dep, "/")[0], ".") {
 		if owner == "internal/policy" || owner == "internal/meter" || owner == "internal/protocol" {

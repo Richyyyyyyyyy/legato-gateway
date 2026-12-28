@@ -1,0 +1,32 @@
+# Site account contract v1
+
+[Architecture](architecture.md) · [Operator guide](operations.md) · [Conformance example](../internal/account/account_test.go)
+
+This interface is for a separately reviewed local account authority in the **same PostgreSQL database** as the gateway. This page defines the adapter contract. The presence of routines does not activate a site. Do not install any code from a protocol archive. The sample is synthetic, with no customer data or external payment service.
+
+The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions. A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
+
+The four SQL signatures and return formats below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The internal Go adapter is not a plugin API.
+
+## Values and operations
+
+All strings marked ID follow the site identifier rules. The site is taken from the approved resource file. The credential ID is stable across secret rotation. The template ID selects an approved upper bound on models, targets, regions and policies. The authority may narrow a model grant. It may never widen the template. A stamp is an opaque version ID covering all mutable authorization facts.
+
+| Routine in `legato_account_v1` | Parameters in order | Result columns in order |
+| --- | --- | --- |
+| `identify` | site text, SHA-256 of the high-entropy caller secret as bytea | credential ID text, template ID text, allowed model IDs text[], stamp text |
+| `reserve` | site, credential ID, template ID, stamp, model ID and request ID as text, maximum input and output as bigint, separate cache write boolean, hold expiry timestamptz | maximum bigint, currency text, currency epoch bigint, rate revision bigint |
+| `permit` | request ID text | one timestamptz, the latest permitted dispatch time |
+| `settle` | request ID text, eligible boolean, ordinary input, cached input, separately written cache and output as bigint | captured boolean, posted amount bigint |
+
+A successful call returns exactly one row. No row from `identify` means no grant. Multiple rows are invalid. Neither plaintext credentials nor prompt text enter this contract. An unknown authority or failed lookup cannot fall back to a different identity source.
+
+Amounts are integers in units of 10⁻⁸ of the stated three-letter uppercase currency. The maximum per logical request is 9,000,000,000,000,000 of these units. The epoch is nonnegative and the price revision is positive. A hold belongs to the original payer and price revision until one terminal decision. A released hold posts zero. A zero price and a release are distinct outcomes. Overspending, a capture without eligibility or a nonzero release must abort the transaction.
+
+## Required transaction behavior
+
+1. Resolve the caller and check the current scope. After the journal serializes and checks idempotency, reserve exactly once in the admission transaction. Refuse missing prices and unsupported counter shapes. No transaction may span the upstream request.
+2. For each permitted attempt, lock and recheck the original authority after contention. Return a deadline. The host enforces it alongside the request and approval clocks. The account function alone cannot issue or recover a send permit.
+3. Preserve terminal evidence before writing the final bytes. Only the journal can declare a verified, delivered result eligible. For a release, supply four zero counters. On settlement the authority must recheck the hold expiry under lock, apply the original pricing, post balanced movements, release the remainder and persist an idempotent receipt in the same transaction. Never send a new model request on recovery.
+
+Use SQLSTATE `P5101` or `P5102` for unavailable credit or quota, `P5103` for capacity, `P5104` for denied authority and `P5105` for an unavailable approved price. Other errors fail closed without forwarding database detail. A production implementation needs independent tests for alternate identities, concurrent limits, price changes, revocation and recovery.

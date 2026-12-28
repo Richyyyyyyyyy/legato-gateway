@@ -15,6 +15,7 @@ This document separates the implemented single-site request path from proposed e
 | [Egress](../internal/egress) | Destination checks, credential injection and one non-replayable POST | Check actual socket destinations and redirects |
 | [Journal](../internal/journal) | Logical requests, attempts, capacity, session affinity, delivery and recovery | Race two independent pools and interrupt each output phase |
 | [Meter](../internal/meter) | Counter normalization and fixed-unit arithmetic | Check duplicates, cache inclusion, conflict and quote bounds |
+| [Account adapter](../internal/account) | [Fixed PostgreSQL account calls](account-v1.md) for a separately reviewed local authority | Check one-row identity, transaction rollback, quote units and post limits |
 | [Ledger](../internal/ledger) | Test wallets, balanced entries, reservations and procurement commitments | Race capture and expiry, reconcile one account at a time |
 | [Database](../internal/database) | Pool budgets, transaction isolation and append-only SQL migrations | Bootstrap, rerun, verify digests and restore into an isolated database |
 | [Control API](../internal/control) | Role and resource checks, previews, drafts and operation receipts | Revoke access during a blocked publication and check both callers |
