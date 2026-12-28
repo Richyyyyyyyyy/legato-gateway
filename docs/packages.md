@@ -339,7 +339,7 @@ The synthetic functions are `lookup` with one required string `term` and `list` 
 }
 ```
 
-The [JSON result](../internal/gateway/testdata/functions.json) and [12-event stream](../internal/gateway/testdata/functions.sse) use synthetic model and call IDs. Return only completed calls and their results as history. The optional `parsed_arguments` copy is checked and removed. Re-declare any functions to be available in the new turn. The [loopback tests](../internal/gateway/functions_test.go) compare preview decisions, live selection and replay. These examples do not handle arbitrary tool schemas, mixed reasoning and tools, server-side continuation, external execution or arbitrary client metadata.
+The [JSON result](../internal/gateway/testdata/functions.json) and [12-event stream](../internal/gateway/testdata/functions.sse) use synthetic model and call IDs. Return only completed calls and their results as history. The optional `parsed_arguments` copy is checked and removed. To reuse the fixtures with the discovery site, replace the test model `native` with the selected target's native name (`local-demo` in that configuration). Supply a final blank event delimiter when serving the SSE fixture. The test handler appends the last newline. Re-declare any functions to be available in the new turn. The [loopback tests](../internal/gateway/functions_test.go) compare preview decisions, live selection and replay. These examples do not handle arbitrary tool schemas, mixed reasoning and tools, server-side continuation, external execution or arbitrary client metadata.
 
 ### Conflicting completion evidence
 

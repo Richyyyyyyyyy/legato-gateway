@@ -4,6 +4,16 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Function calls and returned history
+
+The [local function package](packages.md#local-function-example) binds an explicit definition catalog and a closed response shape. [Protocol checks](../internal/protocol/function_events_test.go) cover reversed call completion order, changed names and arguments, missing frames, prior IDs, stopped streams and the retained tail limit. The gateway buffers the function branch until it can verify the complete result. An initial response event can already have been delivered. A client must handle an interrupted body even after terminal validation at the gateway.
+
+[Gateway tests](../internal/gateway/functions_test.go) use PostgreSQL and a deterministic local HTTP peer. The preferred text target lacks the required transport approvals. Preview, admission and replay agree on the eligible target. Two interleaved calls retain their own IDs, arguments and declared order. A partial stream, changed owner or undeclared function releases no function payload. Retrying the same operation does not reach the peer again. The failed stream leaves an unresolved attempt and the simulated expiry releases the customer hold.
+
+In a separate local exercise the Python client `openai` 2.53.0 used its normal JSON and streaming interfaces against the loopback gateway. It read two call items and a twelve-event stream. Its streamed item dump included the extra decoded argument object. The opt-in field accepted a matching copy and stripped it from the outbound history. A changed copy failed before the peer. Two results returned in reverse order with a smaller live catalog produced one text answer. Three requests and two duplicate submissions produced three peer receipts and three reconciliations. This exercise used synthetic data and did not call a remote model or run any function.
+
+These checks cover only the declared text signatures. They do not establish compatibility with arbitrary client versions, automatic server-side continuation, mixed reasoning and tool results, built-in services or arbitrary JSON schemas. Restore earlier package pins through a new approval to remove the capability.
+
 ## Stream identity and first text
 
 The [interruption tests](../internal/gateway/interruptions_test.go) distinguish recognized unsuccessful events from protocol errors. They exercise independent supplier review, release on expiry and single dispatch. The [ordered event tests](../internal/gateway/order_test.go) exercise response and item identity, sequence gaps, repeated frames, index changes, text disagreement and cancellation. A received prefix may remain visible when later evidence conflicts. The gateway cannot retract earlier bytes.
