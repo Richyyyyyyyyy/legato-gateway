@@ -27,9 +27,9 @@ type FunctionItems struct {
 
 func (f FunctionItems) validate(p Protocol) error {
 	r, u, c := p.Response, p.Usage, p.Request.Catalog
-	if c == nil || r.PublicSummary != nil || p.Stream != nil || len(r.Success) != 1 ||
-		u.Unit != "tokens" || u.Mode != "cumulative" || u.Alternate != "" {
-		return errors.New("function_items requires a function catalog, one JSON outcome and direct cumulative token usage")
+	if c == nil || r.PublicSummary != nil || len(r.Success) != 1 ||
+		u.Unit != "tokens" || u.Mode != "cumulative" || !functionFraming(p.Stream, u) {
+		return errors.New("function_items requires a function catalog, one outcome and approved cumulative token framing")
 	}
 	for _, path := range u.countPaths() {
 		if strings.Contains("."+path+".", ".0.") {
@@ -37,6 +37,13 @@ func (f FunctionItems) validate(p Protocol) error {
 		}
 	}
 	return f.validateFields(r, u.Path, c)
+}
+
+func functionFraming(s *StreamSpec, u UsageSpec) bool {
+	if s == nil {
+		return u.Alternate == ""
+	}
+	return s.Functions != nil && u.Alternate == s.Envelope+"."+u.Path
 }
 
 func (f FunctionItems) validateFields(r ResponseSpec, usage string, c *FunctionCatalog) error {

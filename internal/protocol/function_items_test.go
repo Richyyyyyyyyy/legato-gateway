@@ -42,7 +42,7 @@ func functionExchange(t *testing.T, p Protocol, definitions string, tools bool) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p.Exchange(Connector{Tools: tools}, in, "native")
+	return p.Exchange(Connector{Tools: tools, CallHistory: tools && p.Request.HasCallHistory(), Streaming: p.Stream != nil}, in, "native")
 }
 
 func TestFunctionItemsRespectBothGrants(t *testing.T) {

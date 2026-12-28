@@ -70,14 +70,15 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
-	SingleText    *SingleText    `json:"single_text,omitempty"`
-	Order         *TextOrder     `json:"order,omitempty"`
-	Interruptions *Interruptions `json:"interruptions,omitempty"`
-	Phases        *PhaseSpec     `json:"phases,omitempty"`
-	Blocks        *BlockSpec     `json:"blocks,omitempty"`
-	Marker        string         `json:"marker,omitempty"`
-	Chunk         string         `json:"chunk,omitempty"`
-	Tools         *ToolSpec      `json:"tools,omitempty"`
+	Functions     *FunctionEvents `json:"function_events,omitempty"`
+	SingleText    *SingleText     `json:"single_text,omitempty"`
+	Order         *TextOrder      `json:"order,omitempty"`
+	Interruptions *Interruptions  `json:"interruptions,omitempty"`
+	Phases        *PhaseSpec      `json:"phases,omitempty"`
+	Blocks        *BlockSpec      `json:"blocks,omitempty"`
+	Marker        string          `json:"marker,omitempty"`
+	Chunk         string          `json:"chunk,omitempty"`
+	Tools         *ToolSpec       `json:"tools,omitempty"`
 
 	EventField string   `json:"event_field,omitempty"`
 	Events     []string `json:"events,omitempty"`
@@ -246,6 +247,9 @@ func (p Protocol) validateStream() error {
 			if err := i.validate(p); err != nil {
 				return err
 			}
+		}
+		if err := p.validateFunctionEvents(); err != nil {
+			return err
 		}
 		if err := p.validatePhases(); err != nil {
 			return err
@@ -453,7 +457,7 @@ func (c Connector) checkToolGrants(p Protocol) error {
 	if c.Streaming && p.Stream == nil || c.Tools && p.Request.Tools == "" {
 		return errors.New("unsupported connector capability")
 	}
-	if c.Streaming && c.Tools && p.Stream.Tools == nil {
+	if c.Streaming && c.Tools && p.Stream.Tools == nil && p.Stream.Functions == nil {
 		return errors.New("missing stream tool fragment contract")
 	}
 	return nil

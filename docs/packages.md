@@ -162,7 +162,7 @@ Version and repack the protocol, update its dependent connectors and explicitly 
 
 ### Function items in a JSON response
 
-Use `response.function_items` with [closed function definitions](#closed-function-definitions) for a direct JSON result. Choose exactly one output contract. This profile replaces `response.tools` and cannot declare it alongside `response.function_items`. It requires a single success status and a direct cumulative token observation without a connector meter override. It does not execute a function.
+Use `response.function_items` with [closed function definitions](#closed-function-definitions) for a direct JSON result. Choose exactly one output contract. This profile replaces `response.tools` and cannot declare it alongside `response.function_items`. It requires a single success status and direct cumulative token observations without a connector meter override. A streaming profile additionally needs [ordered function events](#ordered-function-events). It does not execute a function.
 
 ```json
 {
@@ -272,7 +272,7 @@ The optional [Responses 1.6.0 protocol](../examples/packages/interruptions/respo
 | Cancellation | `response.cancelled` and `cancelled` | Neither a problem nor partial details | `peer_cancelled` |
 | Partial output | `response.incomplete` and `incomplete` | A details object with only the declared reason. This sample accepts `max_output_tokens` | `peer_partial` |
 
-Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. Only direct named text streams with cumulative nested usage are eligible. Marker streams, phases, new tool calls, public summaries, connector wrappers and usage overrides are outside this contract.
+Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. This declaration is limited to direct named streams with cumulative nested usage. On its own it grants only the text profile. Calls require the separate [ordered function event extension](#ordered-function-events). Marker streams, phases, public summaries, connector wrappers and usage overrides remain incompatible.
 
 The event object must contain exactly the event discriminator, an integer sequence from 0 through 300,000,000 and the envelope. An SSE event name, when supplied, must match the discriminator. The envelope must contain the matching native model, status and an output array. An optional ID and the exact object label must occur together. Only the declared diagnostics and usage can accompany these fields. The output may be empty or contain up to 32 text items with at most 256 nonblank parts in total. Each item and part must have exactly its two declared fields. Any present non-null usage must agree with the cumulative counts, approved dimensions and request bounds. These checks validate one event and do not reconstruct sequence continuity or missing text.
 
@@ -297,6 +297,24 @@ Number every JSON event consecutively, beginning at zero or one. An item positio
 An inconsistent frame stops the stream before that frame is forwarded. Earlier progress can remain visible. Identical consecutive text with distinct event numbers can be legitimate. An inconsistent closing copy can therefore be detected only when it arrives. The [admission tests](../internal/gateway/order_test.go) cover both cases. No structural failure confirms a supplier invoice, authorizes a new attempt or captures a customer charge.
 
 Upgrade all readers first. To test in isolation, use a copy of the [discovery site](../examples/discovery.json) with its Responses pin replaced by `{"file":"packages/ordered/local-responses.legato","sha256":"f0094bfa2b96b0442a1ace095af824cd855afa6b6e7c58aa61715f17c0102c58"}`. Review and explicitly approve the changed site. Keep the earlier approved archive for rollback under a new revision.
+
+### Ordered function events
+
+A protocol may add `stream.function_events` to [ordered single-text streams](#ordered-single-text-streams) with [function items](#function-items-in-a-json-response). Keep the original eight text event names and the terminal. Specify two additional distinct names outside that list.
+
+```json
+{"fragment":"args_piece","complete":"args_end"}
+```
+
+The response and stream declarations must agree on all shared names, status values and object, speaker and text shapes. Use cumulative token counters inside the final envelope, with the corresponding direct JSON path as the primary observation. The selected connector must approve streaming and, for a request with live definitions, tools. When using [returned history](#completed-calls-alongside-new-definitions), approve both permissions together.
+
+- After opening the response and optional progress, the first item selects either the ordinary one-answer text path or the function path. A stream cannot switch between them.
+- Open each call at the next index starting at zero. Its item contains the active status, unique item and call IDs, call kind, the name of a function supplied in this request and an empty argument string. Never reuse a historical ID.
+- Fragment events carry the index, item owner and a nonempty string in the declared fragment field. Fragments of open calls may interleave. The completion event includes the same index, owner and method name plus the exact assembled argument string. Check the signature before closing the item. The item end and final response must repeat the approved data, including the original call order.
+- The existing 32-call and 512 KiB argument limits apply. The serialized, withheld tail including all call frames and the final envelope is bounded at 1 MiB. The caller may see the initial response but no function frame is released before terminal validation and the gateway's normal completion step. Network delivery itself can still fail partway. A client must wait for a complete response before using a call.
+- Interrupted calls cannot provide a successful tool result. A recognized interruption during a call requires an empty output list. Missing or contradictory evidence cannot authorize a replacement attempt.
+
+See the [interleaving and cancellation tests](../internal/protocol/function_events_test.go). Restore the prior signed-off protocol and connector pins together to remove this extension.
 
 ### Conflicting completion evidence
 
