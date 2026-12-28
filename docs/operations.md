@@ -83,6 +83,24 @@ Wallet membership is permanent for a Key ID. Removing and later restoring a memb
 
 An operator can inspect the aggregate with `legato balance -wallet team` and `legato export -wallet team`. Key views omit the aggregate. Membership gives no access to another Key's receipts, sessions or policies. A policy group alone does not share funds. These are nonnegative integer test credits with no currency conversion, deposit or debt import.
 
+## Standalone route aliases
+
+A site may approve another exact POST path for an installed protocol. For example, the [alias site](../examples/route-alias.json) accepts both `/v1/chat/completions` and `/chat/completions` using one connector. The following field goes in the site document.
+
+```json
+{
+  "route_aliases": [
+    {"path": "/chat/completions", "protocol": "text.chat"}
+  ]
+}
+```
+
+Use the installed protocol name. An alias cannot point to a second alias or a connector. Paths follow the [fixed path rules](packages.md#common-fields). The control namespace is also reserved. A new alias cannot collide with an existing path, even by case alone. The gateway matches paths exactly. It does not add prefixes, strip slashes, redirect or accept encoded variants. Check any reverse proxy for rewrites before approval.
+
+Both spellings use the same credential header, standalone Key grants, model names, session identity, upstream targets and idempotency scope. Submit the same `Idempotency-Key` and body through either spelling to identify the original request. Another body conflicts. Requests without an idempotency key remain separate. Delegated Keys and dispatch challenges must use the primary path.
+
+Run `legato check` to validate the file. A [full site approval](#publish-and-roll-back) checks historical ownership and records each path with its protocol name and canonical path. Removing an alias in another approval closes that entrance. Restoring it with the same binding preserves earlier receipts. Neither a removed alias nor a retired primary path can be reassigned to a different binding. See the [upgrade requirements](#upgrade-an-existing-site) for pre-existing sites.
+
 ## Model names
 
 A standalone site can expose the same name on two protocols. For example, edit a copy of [the local site](../examples/local.json) and set `"public_name": "small"` on both model entries. Keep `chat` and `text` as the internal IDs referenced by the targets and Key. A request for `small` on the Chat route selects `chat`. The same name on the Responses route selects `text`. Granting `chat` alone never grants `text`.
@@ -99,9 +117,11 @@ Watch the number and age of due receipts alongside completion latency. A faster 
 
 ## Upgrade an existing site
 
+**Migration 014 records ingress paths.** Before upgrading, inventory current and retired public routes from approved site files and package archives. Earlier database fingerprints cannot reconstruct those bindings. After migration, apply the reviewed current site before enabling aliases or replacing routes. A restart or policy edit alone does not record the existing paths. Keep older retired paths out of new assignments unless their original bindings can be verified. If the history is unavailable, avoid reusing earlier paths. Include `ingress_paths` in backups and restores.
+
 **Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
-The procedure below covers the schema changes from v0.2.1 through v0.4.0. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers schema changes from v0.2.1 through migration 014. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
@@ -118,6 +138,7 @@ Use [the synthetic example](../examples/fixture.json) or [the local inference ex
 | --- | --- |
 | `format`, `site` | `legato/v1` and the durable identity of this site. Never repurpose key, target or site IDs for a different owner. |
 | `archives` | Up to 64 archive paths below the directory of the site document, with mandatory SHA-256 pins. For `config/site.json` place a pin such as `packages/demo.legato` under `config/packages/`. The trusted local directory must not contain untrusted symlinks. Path checks reject lexical escapes. See offline approval below. |
+| `route_aliases` | Up to 64 optional [standalone entry paths](#standalone-route-aliases). Each requires a distinct `path` and an installed `protocol` name. |
 | `models` | Up to 256 internal IDs, each with an installed protocol, `max_input`, `max_output` and fixed retail rates. An optional `public_name` selects the [caller-facing name](#model-names) for that protocol. |
 | `targets` | Up to 256 concrete deployments. Each binds a model, connector, native model value, region, failure domain, priority, concurrency, endpoint and procurement rates. |
 | `capacity_pools` | Up to 256 optional [shared upstream limits](#shared-upstream-capacity). Each target can reference one `capacity_pool`. |
@@ -200,7 +221,7 @@ Store the latest trusted revision separately from the database. Set `LEGATO_MIN_
 
 ## Failure handling
 
-Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and route. The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
+Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and canonical protocol path, including its [approved aliases](#standalone-route-aliases). The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
 
 A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
 

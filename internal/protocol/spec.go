@@ -130,7 +130,8 @@ var (
 	fieldPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
 )
 
-func pathOK(s string) bool {
+// ValidPath accepts only a fixed, non-reserved path with no URL encoding.
+func ValidPath(s string) bool {
 	return len(s) <= 256 && pathPattern.MatchString(s) && !strings.HasPrefix(s, "/_legato") && s != "/livez" && s != "/readyz"
 }
 
@@ -163,7 +164,7 @@ func (h Header) valid() bool {
 }
 
 func (p Protocol) Validate() error {
-	if !pathOK(p.Path) || !p.Auth.valid() {
+	if !ValidPath(p.Path) || !p.Auth.valid() {
 		return errors.New("invalid ingress path or credential header")
 	}
 	if err := p.Request.validate(); err != nil {
@@ -332,7 +333,7 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
-	if !pathOK(c.Path) {
+	if !ValidPath(c.Path) {
 		return errors.New("connector path must be fixed, without a query, fragment or traversal")
 	}
 	if err := c.checkHeaders(); err != nil {

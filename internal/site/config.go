@@ -37,6 +37,7 @@ type Config struct {
 	Hold          int               `json:"hold_seconds"`
 	Pending       int               `json:"pending_limit"`
 	Archives      []Lock            `json:"archives"`
+	RouteAliases  []RouteAlias      `json:"route_aliases,omitempty"`
 	Models        []Model           `json:"models"`
 	Targets       []Target          `json:"targets"`
 	Policies      []policy.Document `json:"policies"`
@@ -197,6 +198,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	if err = r.catalog(c.Models, c.Policies); err != nil {
+		return nil, err
+	}
+	if err = r.installAliases(c.RouteAliases); err != nil {
 		return nil, err
 	}
 	if err = r.configureCapacity(c); err != nil {

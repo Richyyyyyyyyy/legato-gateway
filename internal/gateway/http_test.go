@@ -99,7 +99,11 @@ func (r *rig) receipt(t *testing.T, w *httptest.ResponseRecorder) journal.Receip
 }
 
 func TestReplicaRaceOverHTTP(t *testing.T) {
-	a := setup(t)
+	raceRequests(t, setup(t), path, "decline", 2)
+}
+
+func raceRequests(t *testing.T, a *rig, secondPath, mode string, sends int64) {
+	t.Helper()
 	db, err := database.Open(t.Context(), a.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +115,10 @@ func TestReplicaRaceOverHTTP(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range cap(results) {
 		wg.Go(func() {
-			q := req(t.Context(), urls[i%2], "ONE", "idem", "decline", false, false)
+			q := req(t.Context(), urls[i%2], "ONE", "idem", mode, false, false)
+			if i%2 == 1 {
+				q.URL.Path = secondPath
+			}
 			resp, err := http.DefaultClient.Do(q)
 			if err != nil {
 				t.Error(err)
@@ -130,7 +137,7 @@ func TestReplicaRaceOverHTTP(t *testing.T) {
 		counts[v.StatusCode]++
 		ids[v.Header.Get(gateway.HeaderID)] = true
 	}
-	if counts[200] != 1 || counts[409] != 15 || len(ids) != 1 || a.peer.Received.Load() != 2 || a.peer.Accepted.Load() != 1 {
+	if counts[200] != 1 || counts[409] != 15 || len(ids) != 1 || a.peer.Received.Load() != sends || a.peer.Accepted.Load() != 1 {
 		t.Fatal(counts, ids, a.peer.Received.Load(), a.peer.Accepted.Load())
 	}
 	for id := range ids {

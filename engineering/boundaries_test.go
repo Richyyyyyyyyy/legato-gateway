@@ -97,7 +97,7 @@ var writes = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from|update)\s+
 func TestHostOwnership(t *testing.T) {
 	owners := map[string]string{
 		"control": "control_operations control_drafts",
-		"site":    "releases active_release artifacts suspended_targets approved_policies scope_publications",
+		"site":    "releases active_release artifacts ingress_paths suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
 		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
 	}

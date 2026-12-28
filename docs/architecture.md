@@ -42,7 +42,7 @@ A **package** describes capabilities and their versioned inputs and outputs. A *
 
 The first [package format](packages.md) is declarative. It covers bounded field mappings, protocol envelopes, stream events and usage records. An unsupported operation must fail validation. Arbitrary executable extensions are outside the first milestone.
 
-Two connectors can reference the same protocol definition. Only the ingress binding owns the public route. Removing one connector must leave the other usable.
+Two connectors can reference the same protocol definition. The protocol owns its canonical route. [Standalone aliases](operations.md#standalone-route-aliases) resolve to that same binding. The site records path ownership at publication and never looks up route history during admission. Removing one connector must leave the other usable.
 
 ## Decisions and side effects
 

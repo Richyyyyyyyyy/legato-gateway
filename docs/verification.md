@@ -4,6 +4,12 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Standalone route aliases
+
+The [HTTP race](../internal/gateway/aliases_test.go) ran two local replicas with independent database pools, one synthetic peer and a shared PostgreSQL database. Sixteen concurrent POSTs split across the canonical and alternate paths used one Key, request body and idempotency key. One succeeded and fifteen returned 409. Both replicas returned the same request ID. The peer recorded one arrival and one acceptance. The recorded charge was eight test credits.
+
+A streaming case retained the request ID across removal and restoration. Delegated credentials, dispatch through the alias, query strings and malformed paths never reached the peer. [Publication tests](../internal/site/aliases_test.go) removed all routes, rejected new owners for both old primary and alias paths and restored the original bindings. The tests used a fresh schema. Pre-migration route history and upstream proxy behavior require a [separate check](operations.md#upgrade-an-existing-site).
+
 ## Separate cache write accounting
 
 The [Messages exercise](../internal/gateway/cache_write_test.go) ran against a synthetic loopback peer and disposable PostgreSQL. Each of one JSON and one phased SSE request reported two ordinary inputs, one cached read, three cache writes and four outputs. The [example rates](../examples/messages.json) produced the following results per request.

@@ -84,25 +84,37 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.post(w, r)
 }
 
-func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) operation(w http.ResponseWriter, r *http.Request) (journal.Intent, bool) {
 	path, dispatch := strings.CutPrefix(r.URL.Path, dispatchPrefix)
 	route, ok := h.store.Runtime.Routes[path]
-	if !ok || r.Method != http.MethodPost {
+	if !ok || r.Method != http.MethodPost || dispatch && path != route.Path {
 		failure(w, 404, "unknown_operation")
-		return
+		return journal.Intent{}, false
 	}
 	key, ok := h.authenticate(r, route.Auth)
 	if !ok {
 		failure(w, 401, "unauthorized")
-		return
+		return journal.Intent{}, false
+	}
+	if path != route.Path && key.Mode != site.Standalone {
+		respondError(w, site.ErrDenied)
+		return journal.Intent{}, false
 	}
 	intent, err := parse(r, key, route)
 	if err != nil {
 		respondError(w, err)
-		return
+		return journal.Intent{}, false
 	}
 	if dispatch != (intent.DispatchGeneration != 0) || (dispatch || intent.TrialGeneration != 0) && !directExchange(r) {
 		respondError(w, site.ErrDenied)
+		return journal.Intent{}, false
+	}
+	return intent, true
+}
+
+func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+	intent, ok := h.operation(w, r)
+	if !ok {
 		return
 	}
 	ticket, err := h.store.Admit(r.Context(), intent)
@@ -126,11 +138,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	}()
 	ctx, cancel := context.WithDeadline(r.Context(), ticket.Deadline)
 	defer cancel()
-	if key.Mode == site.Delegated {
+	if intent.Key.Mode == site.Delegated {
 		untrack := h.active.track(ticket.Request, cancel)
 		defer untrack()
 	}
-	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: route.Protocol, delegated: key.Mode == site.Delegated}
+	c := call{store: h.store, grants: &h.grants, ctx: ctx, w: w, ticket: ticket, input: intent.Input, route: intent.Route.Protocol, delegated: intent.Key.Mode == site.Delegated}
 	c.run()
 }
 
