@@ -7,7 +7,7 @@
   "pending_limit": 128,
   "archives": [
     {"file": "packages/alpha.legato", "sha256": "1feab3886b70afeb2f84ed8c79caef97aee059a453c2451b2e9aa72dae3fa17a"},
-    {"file": "packages/beta.legato", "sha256": "8811dfa52864f7bb094fcd4a2006aa30c89c5b26b8a6fa2ce9056f5ca6de36f4"}
+    {"file": "packages/beta.legato", "sha256": "13772ae0e96d831ff259d2ab3734195f544f4db30da5a8627960e40b5501d353"}
   ],
   "models": [
     {

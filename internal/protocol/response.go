@@ -9,14 +9,15 @@ import (
 )
 
 type Exchange struct {
-	recordLimit  int64
-	allowSummary bool
-	AllowTools   bool
-	Source       *UsageSpec
-	Protocol     Protocol
-	Envelope     string
-	Native       string
-	Public       string
+	closedEnvelope bool
+	recordLimit    int64
+	allowSummary   bool
+	AllowTools     bool
+	Source         *UsageSpec
+	Protocol       Protocol
+	Envelope       string
+	Native         string
+	Public         string
 }
 
 // Exchange creates an output contract for one physical attempt. A shared
@@ -24,9 +25,19 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	s := p.Response.PublicSummary
 	return Exchange{
-		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)), Protocol: p, Source: c.Usage, Envelope: c.Envelope,
+		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
+		Protocol: p, Source: c.Usage, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools,
 	}
+}
+
+// Only the connector wrapper is subject to this check. Named event
+// envelopes and content blocks have their own fields and validation.
+func (x Exchange) payload(o object) (object, error) {
+	if x.closedEnvelope && (x.Envelope == "" || len(o) != 1) {
+		return nil, ErrInvalid
+	}
+	return o.unwrap(x.Envelope)
 }
 
 func (x Exchange) Response(raw []byte) (Result, error) {
@@ -34,7 +45,7 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	o, err = o.unwrap(x.Envelope)
+	o, err = x.payload(o)
 	if err != nil || !x.Protocol.accepts(o) || !x.validMeterFields(o) || !x.complete(o) {
 		return Result{}, ErrInvalid
 	}

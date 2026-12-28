@@ -34,6 +34,7 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 | Connector | `path` | Relative to the operator's origin. No input can change the origin or path. |
 | Connector | `auth` | Optional outbound credential header with the same syntax. The host injects the exact locally bound secret. No caller headers are forwarded. |
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
+| Connector | `closed_envelope` | Set to `true` only with `envelope` to require that payload to be the sole outer field. Omit for the legacy behavior. |
 | Connector | `tools`, `streaming`, `call_history` | Booleans, off by default. The protocol must declare matching support. History and new tool calls have separate permissions. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
 
@@ -189,7 +190,13 @@ The following example protocols check for explicit errors on JSON responses and 
 
 Earlier progress may already be visible. The conflicting frame, successful terminal signal and diagnostic payload are withheld. The attempt becomes unknown and the connector is suspended. The gateway keeps the supplier obligation unresolved and releases the retail hold at expiry. Never retry the model call to recover a missing invoice. See the [synthetic tests](../internal/gateway/response_guards_test.go) and [upgrade steps](operations.md#upgrade-response-guards).
 
-Guards inspect the protocol object **after** a connector unwraps its payload. They cannot inspect sibling fields on that outer wrapper. Use the Beta envelope only with the synthetic peer that guarantees a sole payload. Do not approve a wrapper whose siblings can contradict the result or supply a different bill. The named SSE envelope, such as `response`, is inside the protocol object and is covered by the nested guards. The closed summary and single-call profiles already reject undeclared top-level fields, including explicit nulls.
+Guards inspect the protocol object **after** a connector unwraps its payload. The named SSE envelope, such as `response`, is inside the protocol object and is covered by the nested guards. The closed summary and single-call profiles already reject undeclared top-level fields, including explicit nulls.
+
+### Closed connector envelopes
+
+[Beta 1.1.2](../examples/packages/beta.json) sets `"envelope":"result"` and `"closed_envelope":true`. The outer object must contain exactly one field with the declared spelling and an object value. The check runs on a successful JSON reply and on each JSON stream frame before protocol guards and metering. All siblings fail, even nulls, identical counts and harmless metadata. An ambiguous wrapper cannot supply a final invoice or authorize another attempt. Literal end markers stay unwrapped. HTTP refusal evidence is checked separately. The payload keeps its own protocol fields, including any named stream event metadata the protocol permits.
+
+Omitting `closed_envelope` retains the previous behavior of ignoring otherwise unrelated outer fields. Do not use that mode if a sibling can carry an error, status, bill or other material evidence. A present flag must be the JSON literal `true`. A missing payload selector, `false` and `null` are invalid declarations. Meter test observations still describe the extracted protocol object. Follow the [binary and archive upgrade order](operations.md#upgrade-response-guards) and verify the peer's reply shape with both JSON and streaming requests.
 
 ### Public summaries at completion
 

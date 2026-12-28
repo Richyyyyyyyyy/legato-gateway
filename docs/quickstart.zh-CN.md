@@ -27,7 +27,7 @@ Set-Location .\legato-trial\legato-v0.6.0-windows-amd64
 
 ## 启动模拟上游和网关
 
-请配套使用同一发行版的站点文件和归档。已有站点切换前，请先[核对新版响应守卫并重新批准配置](operations.md#upgrade-response-guards)。
+请配套使用同一发行版的程序、站点文件和归档。旧程序无法加载 Beta 1.1.2。已有站点切换前，请先[核对新版响应守卫并重新批准配置](operations.md#upgrade-response-guards)。
 
 准备一个独立的空数据库。数据库用户需要建表和创建 `legato` 模式的权限。请在本地设置连接串，避免把密码写进配置包或命令历史。下面用交互方式读取连接串，格式示例为 `postgresql://USER:PASSWORD@127.0.0.1:5432/legato?sslmode=disable`。关闭数据库 TLS 仅用于本机隔离演示。
 

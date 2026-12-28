@@ -143,6 +143,8 @@ A listing does not test a provider, guarantee stream or tool support, check avai
 
 ## Upgrade response guards
 
+**Upgrade the program before enabling Beta 1.1.2.** This connector adds [closed envelope validation](packages.md#closed-connector-envelopes). Earlier binaries reject the new archive. First upgrade every program that loads the site, including administration and validation tools, against the current approved pins. Verify the old site's fingerprint and readiness with the new program. Then follow the archive approval steps below. A peer that returns outer metadata needs a separately reviewed contract. Do not disable validation to work around conflicting billing evidence.
+
 The [response guard updates](packages.md#conflicting-completion-evidence) change the pinned archives in `examples/fixture.json`, `local.json`, `route-alias.json`, `discovery.json` and `messages.json`. The path names, protocol identities and endpoints stay the same. Each updated file has a new configuration fingerprint. An old site with its original archives and pins keeps its earlier behavior, including the risk of charging a reply that also reports an error.
 
 1. Retain the approved site file and matching archive bytes from its release. Read `legato head -config CURRENT` with that complete set. Drain active requests and retain outstanding settlement ownership.

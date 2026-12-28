@@ -1,12 +1,13 @@
 {
   "name": "fixture.beta",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
     "path": "/beta/create",
     "auth": {"name": "X-Api-Key", "prefix": ""},
     "envelope": "result",
+    "closed_envelope": true,
     "streaming": true,
     "tools": true
   }

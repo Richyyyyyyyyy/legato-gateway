@@ -108,22 +108,35 @@ type UsageSpec struct {
 	Total              string `json:"total,omitempty"`
 }
 
+// Omission preserves the existing wrapper contract. A present flag must
+// explicitly select the stricter contract.
+type closedEnvelope bool
+
+func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
+	if string(raw) != "true" {
+		return errors.New("closed_envelope must be true when present")
+	}
+	*f = true
+	return nil
+}
+
 type Connector struct {
 	OptionConstraints
-	PublicSummary bool              `json:"public_summary,omitzero"`
-	CallHistory   bool              `json:"call_history,omitzero"`
-	AttemptHeader string            `json:"attempt_header,omitempty"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	SessionHeader string            `json:"session_header,omitempty"`
-	Rename        map[string]string `json:"rename,omitempty"`
-	Usage         *UsageSpec        `json:"usage,omitempty"`
-	MeterTest     *MeterTest        `json:"meter_test,omitempty"`
-	Path          string            `json:"path"`
-	Auth          *Header           `json:"auth,omitempty"`
-	Envelope      string            `json:"envelope,omitempty"`
-	Decline       *Refusal          `json:"decline,omitempty"`
-	Tools         bool              `json:"tools"`
-	Streaming     bool              `json:"streaming"`
+	PublicSummary  bool              `json:"public_summary,omitzero"`
+	CallHistory    bool              `json:"call_history,omitzero"`
+	AttemptHeader  string            `json:"attempt_header,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	SessionHeader  string            `json:"session_header,omitempty"`
+	Rename         map[string]string `json:"rename,omitempty"`
+	Usage          *UsageSpec        `json:"usage,omitempty"`
+	MeterTest      *MeterTest        `json:"meter_test,omitempty"`
+	Path           string            `json:"path"`
+	Auth           *Header           `json:"auth,omitempty"`
+	Envelope       string            `json:"envelope,omitempty"`
+	ClosedEnvelope closedEnvelope    `json:"closed_envelope,omitzero"`
+	Decline        *Refusal          `json:"decline,omitempty"`
+	Tools          bool              `json:"tools"`
+	Streaming      bool              `json:"streaming"`
 }
 
 type Refusal struct {
@@ -363,7 +376,7 @@ func (c Connector) Validate(p Protocol) error {
 	if err := c.checkMapping(p.Request); err != nil {
 		return err
 	}
-	if c.Envelope != "" && !fieldPattern.MatchString(c.Envelope) {
+	if (c.Envelope != "" || bool(c.ClosedEnvelope)) && !fieldPattern.MatchString(c.Envelope) {
 		return errors.New("invalid connector envelope")
 	}
 	if err := c.checkCapabilities(p); err != nil {

@@ -173,7 +173,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	o, err = o.unwrap(s.Envelope)
+	o, err = s.payload(o)
 	if err != nil {
 		return false, err
 	}
