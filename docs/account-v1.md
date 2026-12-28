@@ -36,7 +36,7 @@ Amounts are integers in units of 10⁻⁸ of the stated three-letter uppercase c
 
 ## Required transaction behavior
 
-1. Resolve the caller and check the current scope. After the journal serializes and checks idempotency, reserve exactly once in the admission transaction. Refuse missing prices and unsupported counter shapes. No transaction may span the upstream request.
+1. The model endpoint resolves the caller before the journal starts admission. Treat this lookup as provisional. After the journal serializes and checks idempotency, recheck the stamp and reserve exactly once in the admission transaction. Refuse missing prices and unsupported counter shapes. No transaction may span the upstream request.
 2. For each permitted attempt, lock and recheck the original authority after contention. Return a deadline. The host enforces it alongside the request and approval clocks, rechecks after commit and carries it through the final network write. Only the request deadline governs a response already in progress. The account function alone cannot issue or recover a send permit.
 3. Preserve terminal evidence before writing the final bytes. Only the journal can declare a verified, delivered result eligible. For a release, supply four zero counters. On settlement the authority must recheck the hold expiry under lock, apply the original pricing, post balanced movements, release the remainder and persist an idempotent receipt in the same transaction. Never send a new model request on recovery.
 

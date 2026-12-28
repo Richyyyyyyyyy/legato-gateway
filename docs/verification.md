@@ -4,6 +4,18 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Account authority upgrade
+
+A local rehearsal used the published v0.4.0 Windows amd64 toolkit and a v0.5.0 candidate built with the release flags. A single PostgreSQL 17 instance held two disposable databases. Each writer stopped before another version started. All requests, accounts and peer responses were synthetic.
+
+- The old site had one delivered request and one unknown attempt. A backup restored the original 013 schema in a separate database. Upgrading the working database through 015 preserved the old columns in 23 tables, both traces and the configuration fingerprint.
+- On the upgraded site, the original authority was `builtin`. No historical request acquired a managed quote. The path table started empty. Reapproving the current site recorded both paths. An approved alias then returned the same request ID with HTTP 409 and caused no second send.
+- The v0.4.0 commands `serve -approved-only`, `bind` and `apply` refused the upgraded schema. The restored old site and the upgraded site released the expired hold independently. A subsequent synthetic termination record allowed a capacity change while the unknown procurement cost remained open.
+
+This exercise did not run mixed-version writers, reconstruct retired paths, transfer balances or test an in-place downgrade. Follow the [upgrade procedure](operations.md#upgrade-an-existing-site).
+
+The separate [account fixture](../internal/gateway/accounts_test.go) exercises an explicitly installed database contract. A delayed permit commit that outlasted the grant produced zero upstream requests. It is not a production billing implementation.
+
 ## Standalone route aliases
 
 The [HTTP race](../internal/gateway/aliases_test.go) ran two local replicas with independent database pools, one synthetic peer and a shared PostgreSQL database. Sixteen concurrent POSTs split across the canonical and alternate paths used one Key, request body and idempotency key. One succeeded and fifteen returned 409. Both replicas returned the same request ID. The peer recorded one arrival and one acceptance. The recorded charge was eight test credits.
