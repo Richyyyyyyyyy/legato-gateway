@@ -15,6 +15,11 @@ type RouteAlias struct {
 	Protocol string `json:"protocol"`
 }
 
+func additionalPath(path string) bool {
+	lower := strings.ToLower(path)
+	return protocol.ValidPath(path) && protocol.ValidPath(lower) && lower != "/control" && !strings.HasPrefix(lower, "/control/")
+}
+
 // The map key is the caller's spelling. The ingress retains its original
 // path and digest for authorization, idempotency and session affinity.
 func (r *Runtime) installAliases(aliases []RouteAlias) error {
@@ -22,8 +27,7 @@ func (r *Runtime) installAliases(aliases []RouteAlias) error {
 		return errors.New("too many route aliases")
 	}
 	for _, a := range aliases {
-		path := strings.ToLower(a.Path)
-		if !protocol.ValidPath(a.Path) || !protocol.ValidPath(path) || path == "/control" || strings.HasPrefix(path, "/control/") {
+		if !additionalPath(a.Path) {
 			return fmt.Errorf("invalid or reserved route alias %q", a.Path)
 		}
 		for existing := range r.Routes {

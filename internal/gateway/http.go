@@ -228,6 +228,10 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 		return
 	}
+	if d, name := h.store.Runtime.DiscoveryRoute(path); d != nil {
+		h.discover(w, r.WithContext(ctx), d, name)
+		return
+	}
 	if path != catalogPath && !strings.HasPrefix(path, statusPath) {
 		failure(w, 404, "not_found")
 		return
@@ -255,6 +259,31 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, receipt)
+}
+
+func (h *Handler) discover(w http.ResponseWriter, r *http.Request, d *site.Discovery, name string) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		failure(w, 400, "invalid_request")
+		return
+	}
+	secret, ok := credential(r, d.Auth)
+	if !ok {
+		failure(w, 401, "unauthorized")
+		return
+	}
+	models, err := h.store.Runtime.Discover(r.Context(), h.store.DB, d, secret, name)
+	switch {
+	case errors.Is(err, account.ErrGrant):
+		failure(w, 401, "unauthorized")
+	case err != nil:
+		respondError(w, err)
+	case name == "":
+		writeJSON(w, 200, d.Shape.Render(models))
+	case len(models) == 1:
+		writeJSON(w, 200, d.Shape.Detail(models[0]))
+	default:
+		failure(w, 404, "not_found")
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -18,13 +18,13 @@ legato pack -protocol examples/packages/chat.json -connector my-connector.json -
 
 A single archive is one strict UTF-8 JSON document of at most 128 KiB. It carries `format`, `protocol`, `protocol_sha256`, `connector` and `connector_sha256`. Use the CLI to produce the exact serialization. The connector digest includes the protocol digest. Reusing a published name and version with different content is rejected at activation, even if the new file has a valid pin. Updating a protocol also requires updating dependent connector versions.
 
-Two connectors can share one protocol digest. The protocol owns the public POST route. Removing one connector and its targets preserves the other route. Two different protocol digests cannot claim the same route or protocol name in one site. Omit the final unused protocol's models and grants when removing all of its archives.
+Two connectors can share one protocol digest. The protocol owns the public POST route. Removing one connector and its targets preserves the other route. Two different protocol digests cannot claim the same POST route or protocol name in one site. Omit the final unused protocol's models and grants when removing all of its archives.
 
 ## Common fields
 
 Each section requires `name`, `author`, `license`, `version` and `spec`. Use ASCII letters or digits for the first character of an identifier and letters, digits, dots, underscores or hyphens thereafter. Identifiers have at most 96 characters. Use three unsigned version components, for example `1.2.0`. Use a license identifier you are entitled to publish.
 
-Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. The HTTP method is always POST.
+Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. Inference uses POST. Only [model discovery](#model-discovery) can declare read-only GET operations.
 
 A field name starts with an ASCII letter or underscore and contains at most 64 letters, digits, underscores or hyphens. A selector is a dot-separated sequence of up to eight field names or a `0` selecting the first array element. No expressions or wildcards are evaluated.
 
@@ -36,6 +36,25 @@ A field name starts with an ASCII letter or underscore and contains at most 64 l
 | Connector | `envelope` | Optional top-level object field to unwrap on every successful JSON body or JSON data frame. A literal end marker stays unwrapped. |
 | Connector | `tools`, `streaming`, `call_history` | Booleans, off by default. The protocol must declare matching support. History and new tool calls have separate permissions. |
 | Connector | `decline` | Optional pre-execution refusal certificate described below. |
+
+### Model discovery
+
+An optional `spec.discovery` on a protocol declares an authenticated GET collection at `path` and a detail lookup at that exact path followed by a slash and one public model name. Both inherit the protocol's credential header. The [sample site](../examples/discovery.json) installs the [Chat](../examples/packages/discovery/chat.json) and [Responses](../examples/packages/discovery/responses.json) packages. This is the Chat declaration.
+
+```json
+{
+  "path": "/v1/models", "items": "data", "id": "id", "tag": "object",
+  "list": "list", "item": "model", "labels": "protocols", "label": "chat-completions"
+}
+```
+
+- `tag` names the discriminator field. Its two literal identifier values `list` and `item` must differ. `items` names the array of entries. `id` names the public model field. No other model attributes or inferred timestamps are included.
+- Optionally declare `labels` and `label` together. `labels` names the array of caller-visible protocol identifiers. `label` is this protocol's public identifier. Omit both for a response without this extension. All field names must be distinct even ignoring case.
+- Sharing a discovery path requires identical authentication and output declarations except for unique public labels. Other discovery paths cannot nest or collide, including case-only variants. Keep the namespace separate from inference routes, aliases, control and reserved paths. A protocol without a matching declaration contributes no models.
+
+The Responses 1.3.0 discovery example retains the [completed function history](#completed-function-history) input contract and text-only output guards from version 1.2.0. Its [connector](../examples/packages/discovery/local-responses.json) explicitly accepts that history. Discovery alone grants no permission to submit history or receive new calls.
+
+Publish a new protocol version and repack all dependent connectors before approving replacement pins. To remove discovery restore the earlier approved pins in a new revision. Existing request receipts are unchanged. See [authorization and examples](operations.md#client-model-discovery).
 
 ### Connector-specific mappings
 

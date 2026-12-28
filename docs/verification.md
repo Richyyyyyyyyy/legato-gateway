@@ -21,6 +21,14 @@ The [Messages exercise](../internal/gateway/cache_write_test.go) ran against a s
 
 Two replays caused no additional sends. The control summary counted six writes. In a separate run, one extra write exceeded the combined input limit. Neither invoice settled automatically and the next request found no eligible target. The [protocol tests](../internal/protocol/cache_write_test.go) cover cumulative and incremental duplicates, conflicting totals, unknown dimensions and incomplete streams. The [browser fixture](../web/tests/console.spec.ts) checks sparse hourly counts and receipt rendering using synthetic control responses. These checks do not establish compatibility with a live provider, cache lifetime pricing or paid billing.
 
+## Client model discovery
+
+[HTTP tests](../internal/gateway/discovery_test.go) exercised the opt-in collection and public-name lookup against disposable PostgreSQL. Two protocols shared one name. Key, target-pool, region, connector suspension and live account restrictions narrowed what callers saw. Unauthorized details returned the same error as absent names. The original catalog still returned one granted name. The synthetic peer received no requests and no reservation or account hold was created.
+
+The combined Responses 1.3.0 test used the same approved site and Key to discover `grove` and submit a completed call and result pair. With nonzero synthetic rates the request settled for three retail units and five procurement units. A subsequent reply containing an unauthorized tool list inside a text item returned HTTP 502 without exposing that list or posting a second retail charge.
+
+An account lookup waited on a publication lock while a separate transaction revoked access. The read returned 401 after the lock was released. Unpublished and stale configurations and a missing account routine returned 503. [Package tests](../engineering/boundaries_test.go) reproduced the original and new archives byte for byte. No external model catalog or SDK compatibility was tested.
+
 ## Completed function history
 
 A [loopback gateway test](../internal/gateway/history_test.go) used PostgreSQL, two connectors sharing the same protocol and synthetic client-supplied history. The preferred connector lacked history permission. The authorized peer received one JSON and one streaming request in the original item order. Both followed the single-attempt tool rule. Each receipt showed two ordinary inputs, one cached read and one output. Both retail and procurement recorded three test units per request. Replaying the same request returned its original ID. Changing a historical result under the same idempotency key conflicted without another send.

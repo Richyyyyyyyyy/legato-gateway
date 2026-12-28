@@ -1,0 +1,46 @@
+{
+  "format": "legato/v1",
+  "site": "lab",
+  "procurement_limit": 0,
+  "archives": [
+    {"file": "packages/discovery/local-chat.legato", "sha256": "57fd2d9b48596fc4f5f6bb474a3c4651728a3d3fb55a8fd2125c9c47444f867d"},
+    {"file": "packages/discovery/local-responses.legato", "sha256": "299b77ba1278d2792596252d2f95d914de6a2c328a05fdd425d54cb936025ea3"}
+  ],
+  "models": [
+    {
+      "id": "chat", "public_name": "grove", "protocol": "text.chat", "max_input": 4096, "max_output": 512,
+      "retail": {"input": 0, "cached": 0, "output": 0}
+    },
+    {
+      "id": "text", "public_name": "grove", "protocol": "text.responses", "max_input": 4096, "max_output": 512,
+      "retail": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-chat", "connector": "local.chat", "model": "chat", "native": "local-demo",
+      "endpoint": {"origin": "http://127.0.0.1:59188", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 0, "cached": 0, "output": 0}
+    },
+    {
+      "id": "local-text", "connector": "local.responses", "model": "text", "native": "local-demo",
+      "endpoint": {"origin": "http://127.0.0.1:59188", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "policies": [
+    {"id": "default", "rules": [{"id": "only", "when": "always", "order": ["priority"], "attempts": 1}]}
+  ],
+  "keys": [
+    {
+      "id": "one", "secret_env": "LEGATO_KEY_ONE", "mode": "standalone",
+      "models": ["chat", "text"], "regions": ["local"], "policy": "default", "concurrency": 2
+    },
+    {
+      "id": "two", "secret_env": "LEGATO_KEY_TWO", "mode": "standalone",
+      "models": ["text"], "regions": ["local"], "policy": "default", "concurrency": 2
+    }
+  ]
+}

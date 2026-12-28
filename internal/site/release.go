@@ -210,12 +210,17 @@ func (r *Runtime) Head(ctx context.Context, db *database.Pools) (Release, error)
 	var h Release
 	err := database.Tx(ctx, db.Admission, func(tx pgx.Tx) error {
 		var err error
-		h, err = r.approved(ctx, tx, nil)
-		if err == nil && r.Managed {
-			return account.Verify(ctx, tx)
-		}
+		h, err = r.checkedHead(ctx, tx)
 		return err
 	})
+	return h, err
+}
+
+func (r *Runtime) checkedHead(ctx context.Context, tx pgx.Tx) (Release, error) {
+	h, err := r.approved(ctx, tx, nil)
+	if err == nil && r.Managed {
+		err = account.Verify(ctx, tx)
+	}
 	return h, err
 }
 

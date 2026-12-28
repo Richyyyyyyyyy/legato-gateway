@@ -119,6 +119,28 @@ A replica starts checking due receipts without waiting for traffic. From v0.3.3,
 
 Watch the number and age of due receipts alongside completion latency. A faster worker may consume more database capacity while catching up. A claim can also move an unresolved receipt to a future deadline. Check [the recovery exercise](verification.md#standalone-recovery-and-request-work) before interpreting a quiet queue. A released customer hold does not resolve an outstanding procurement obligation.
 
+## Client model discovery
+
+The [example site](../examples/discovery.json) opts into [protocol discovery](packages.md#model-discovery). Use the approved model credential in the same header as inference. No request body or query string is accepted. With the example Key `one`, `GET /v1/models` returns one public name with two protocols.
+
+```json
+{"data":[{"id":"grove","object":"model","protocols":["chat-completions","responses"]}],"object":"list"}
+```
+
+With Key `two`, `GET /v1/models/grove` returns only the authorized protocol.
+
+```json
+{"id":"grove","object":"model","protocols":["responses"]}
+```
+
+With the same Key `two`, send the [completed history example](packages.md#completed-function-history) to `POST /v1/responses` using `grove` as the model. The peer must accept that history and return only text.
+
+Choose the inference path for the selected protocol. Sending an internal ID or upstream name does not bypass the public name check. Missing and unauthorized details both return 404. A valid caller with no matching routes receives an empty list.
+
+Discovery is for standalone callers. It checks the active release and resolves either the static Key or the intersection of the [current account grant](account-v1.md) and its template. Within that grant, each listed protocol needs an authorized target in a permitted region whose connector is not suspended. Names and optional protocol labels follow grant order. The existing `GET /_legato/models` continues to list granted names without these target filters.
+
+A listing does not test a provider, guarantee stream or tool support, check available funds or reserve capacity. An absent or stale release or an unavailable account contract stops the read. No model request or retail charge is created.
+
 ## Upgrade an existing site
 
 **Migration 014 records ingress paths.** Before upgrading, inventory current and retired public routes from approved site files and package archives. Earlier database fingerprints cannot reconstruct those bindings. After migration, apply the reviewed current site before enabling aliases or replacing routes. A restart or policy edit alone does not record the existing paths. Keep older retired paths out of new assignments unless their original bindings can be verified. If the history is unavailable, avoid reusing earlier paths. Include `ingress_paths` in backups and restores.

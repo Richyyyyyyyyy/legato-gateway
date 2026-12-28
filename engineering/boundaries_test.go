@@ -92,7 +92,7 @@ func TestBinaryDependencies(t *testing.T) {
 	}
 }
 
-var native = regexp.MustCompile(`(?i)/v1/(chat/completions|responses|messages)|prompt_tokens|completion_tokens|\[DONE\]|response\.completed|tool_calls`)
+var native = regexp.MustCompile(`(?i)/v1/(chat/completions|responses|messages|models)|prompt_tokens|completion_tokens|\[DONE\]|response\.completed|tool_calls`)
 var writes = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from|update)\s+([a-z_]+)\b`)
 
 func TestHostOwnership(t *testing.T) {
@@ -144,6 +144,7 @@ func TestHostOwnership(t *testing.T) {
 func TestPublishedPackagesAreReproducible(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"chat", "alpha"}, {"chat", "beta"}, {"chat", "local-chat"}, {"responses", "local-responses"},
+		{"discovery/chat", "discovery/local-chat"}, {"discovery/responses", "discovery/local-responses"},
 		{"messages", "local-messages"}, {"history/responses", "history/local-responses"},
 		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},
 	} {

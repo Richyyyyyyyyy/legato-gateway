@@ -27,12 +27,13 @@ type Header struct {
 }
 
 type Protocol struct {
-	Path     string       `json:"path"`
-	Auth     Header       `json:"auth"`
-	Request  RequestSpec  `json:"request"`
-	Response ResponseSpec `json:"response"`
-	Stream   *StreamSpec  `json:"stream,omitempty"`
-	Usage    UsageSpec    `json:"usage"`
+	Path      string       `json:"path"`
+	Auth      Header       `json:"auth"`
+	Request   RequestSpec  `json:"request"`
+	Response  ResponseSpec `json:"response"`
+	Stream    *StreamSpec  `json:"stream,omitempty"`
+	Usage     UsageSpec    `json:"usage"`
+	Discovery *Discovery   `json:"discovery,omitempty"`
 }
 
 type RequestSpec struct {
@@ -164,11 +165,20 @@ func (h Header) valid() bool {
 		(h.Prefix == "" || h.Prefix == "Bearer ")
 }
 
-func (p Protocol) Validate() error {
+func (p Protocol) validateIngress() error {
 	if !ValidPath(p.Path) || !p.Auth.valid() {
 		return errors.New("invalid ingress path or credential header")
 	}
-	if err := p.Request.validate(); err != nil {
+	if p.Discovery != nil {
+		if err := p.Discovery.validate(); err != nil {
+			return err
+		}
+	}
+	return p.Request.validate()
+}
+
+func (p Protocol) Validate() error {
+	if err := p.validateIngress(); err != nil {
 		return err
 	}
 	r := p.Response

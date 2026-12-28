@@ -109,6 +109,7 @@ type Deployment struct {
 }
 
 type Runtime struct {
+	discovery        map[string]*Discovery
 	Managed          bool
 	connectorTargets map[string][]string
 	modelTargets     map[string][]string
@@ -205,7 +206,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	if err = r.catalog(c.Models, c.Policies); err != nil {
 		return nil, err
 	}
-	if err = r.installAliases(c.RouteAliases); err != nil {
+	if err = r.configureIngress(c.RouteAliases); err != nil {
 		return nil, err
 	}
 	if err = r.configureCapacity(c); err != nil {
