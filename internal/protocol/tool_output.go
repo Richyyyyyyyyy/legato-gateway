@@ -17,6 +17,9 @@ type ToolOutput struct {
 }
 
 func (p Protocol) validateToolOutput() error {
+	if !p.compatibleRoundTrip() {
+		return errors.New("returned call history must match the completed function item fields")
+	}
 	if f := p.Response.Functions; f != nil {
 		if p.Response.Tools != nil {
 			return errors.New("response.tools and response.function_items are mutually exclusive")

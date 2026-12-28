@@ -90,7 +90,7 @@ func (s *functionResults) accept(x Exchange, item object) bool {
 	r, c := x.Protocol.Response, x.Protocol.Request.Catalog
 	f := r.Functions
 	id := stringValue(item[f.ID])
-	if s.text || !contract.ID(id) || s.seen[id] || stringValue(item[r.Finish]) != r.Success[0] {
+	if s.text || !contract.ID(id) || s.seen[id] || x.previous[id] || stringValue(item[r.Finish]) != r.Success[0] {
 		return false
 	}
 	switch stringValue(item[c.Tag.Field]) {
@@ -107,7 +107,7 @@ func (s *functionResults) accept(x Exchange, item object) bool {
 func (s *functionResults) call(x Exchange, item object, id string) bool {
 	f, c := x.Protocol.Response.Functions, x.Protocol.Request.Catalog
 	key, name := stringValue(item[f.CallID]), stringValue(item[c.Name])
-	if !x.AllowTools || !x.liveFunctions[name] || len(item) != 6 || !contract.ID(key) || key == id || s.seen[key] {
+	if !x.AllowTools || !x.liveFunctions[name] || len(item) != 6 || !contract.ID(key) || key == id || s.seen[key] || x.previous[key] {
 		return false
 	}
 	args := stringValue(item[f.Arguments])

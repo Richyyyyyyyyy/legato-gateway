@@ -203,7 +203,22 @@ The optional [history protocol](../examples/packages/history/responses.json) and
 }
 ```
 
-The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. History cannot be combined with `request.tools` or grant permission for [new tool output](#tool-output-authorization). Configure the peer to return text only and constrain its output item types with guards.
+The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. The original history profile cannot be combined with `request.tools`. Configure that peer to return text only and constrain its output item types with guards. History never grants permission for [new tool output](#tool-output-authorization).
+
+### Completed calls alongside new definitions
+
+To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.
+
+```json
+{
+  "id": "rid",
+  "status": {"field": "status", "value": "ok"}
+}
+```
+
+This permits exactly two extra fields together on a historical call, the item ID and the completed status. Ordinary four-field calls remain valid. The history tag, message tag value, call tag, method name, argument and call ID fields, returned ID and status must match the output contract. Both declarations must specify the same allowed functions and the same ordered argument lists. The caller may declare only a subset for the current turn. Every earlier call must still have a result. Keep all historical item and call IDs unique and do not reuse them for new output.
+
+Connectors for this joint profile must approve both `tools` and `call_history` or neither. Plain text can use a connector with neither permission. A prior call alone cannot enable another call. The single preview flag selects the same combined transport grant for either kind of tool-bearing input. Use new versioned pins for this profile and revert them together to remove it.
 
 Approve the history protocol and repack every sharing connector together. To withdraw the capability, restore the prior reviewed pins under a new site revision. Earlier receipts retain their original facts and meter evidence.
 

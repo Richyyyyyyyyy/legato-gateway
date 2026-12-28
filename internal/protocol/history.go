@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -10,6 +12,7 @@ import (
 // CallHistory accepts only completed input records. Functions maps each
 // allowed name to its exact set of required text argument fields.
 type CallHistory struct {
+	Returned  *ReturnedCall       `json:"returned,omitempty"`
 	Call      string              `json:"call"`
 	Result    string              `json:"result"`
 	ID        string              `json:"id"`
@@ -19,8 +22,14 @@ type CallHistory struct {
 	Functions map[string][]string `json:"functions"`
 }
 
-// HasCallHistory identifies the one tool-bearing shape approved on this
-// protocol. Validation makes it mutually exclusive with new definitions.
+// ReturnedCall permits a previously completed item to retain its item
+// identity and status. The peer still receives client-supplied history.
+type ReturnedCall struct {
+	ID     string  `json:"id"`
+	Status ItemTag `json:"status"`
+}
+
+// HasCallHistory is independent of whether a live catalog was supplied.
 func (s RequestSpec) HasCallHistory() bool {
 	return s.Items != nil && s.Items.History != nil
 }
@@ -30,6 +39,12 @@ func (h CallHistory) validate(i TextItems) error {
 		return errors.New("call history requires distinct message, call and result tags")
 	}
 	fields := []string{i.Actor, i.Text, i.Tag.Field, h.ID, h.Name, h.Arguments, h.Output}
+	if h.Returned != nil {
+		fields = append(fields, h.Returned.ID, h.Returned.Status.Field)
+		if !contract.ID(h.Returned.Status.Value) {
+			return errors.New("invalid returned call status")
+		}
+	}
 	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
 		return errors.New("invalid or overlapping call history fields")
 	}
@@ -39,9 +54,34 @@ func (h CallHistory) validate(i TextItems) error {
 	return nil
 }
 
+func (s RequestSpec) compatibleHistory() bool {
+	if !s.HasCallHistory() {
+		return true
+	}
+	h := s.Items.History
+	if s.Tools == "" {
+		return h.Returned == nil
+	}
+	c := s.Catalog
+	return c != nil && h.Returned != nil && s.Items.Tag != nil && s.Items.Tag.Field == c.Tag.Field && h.Name == c.Name &&
+		maps.EqualFunc(c.Functions, h.Functions, slices.Equal[[]string])
+}
+
+func (p Protocol) compatibleRoundTrip() bool {
+	if !p.Request.HasCallHistory() || p.Request.Tools == "" {
+		return true
+	}
+	f, r := p.Response.Functions, p.Response
+	h := p.Request.Items.History
+	return f != nil && h.Returned != nil && h.Returned.ID == f.ID && h.Returned.Status.Field == r.Finish &&
+		len(r.Success) == 1 && h.Returned.Status.Value == r.Success[0] && h.Call == f.Call && h.ID == f.CallID && h.Arguments == f.Arguments &&
+		p.Request.Items.Tag.Value == f.Answer.Item
+}
+
 // A group may contain parallel calls and results in any matching order.
 // Once results start, all must arrive before the next call or message.
 type historyState struct {
+	reserved  map[string]bool
 	seen      map[string]bool // true while the result is still missing
 	pending   int
 	resolving bool
@@ -55,20 +95,7 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 	}
 	switch kind {
 	case h.Call:
-		_, used := s.seen[id]
-		if used || s.resolving || len(s.seen) >= maxCalls || len(item) != 4 {
-			return false
-		}
-		args := stringValue(item[h.Arguments])
-		s.size += len(args)
-		if s.size > MaxFrame || !h.acceptsArgs(stringValue(item[h.Name]), args) {
-			return false
-		}
-		if s.seen == nil {
-			s.seen = make(map[string]bool)
-		}
-		s.seen[id] = true
-		s.pending++
+		return s.acceptCall(h, item, id)
 	case h.Result:
 		if !s.seen[id] || len(item) != 3 {
 			return false
@@ -84,6 +111,49 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+func (s *historyState) acceptCall(h *CallHistory, item object, id string) bool {
+	if _, used := s.seen[id]; used || s.resolving || len(s.seen) >= maxCalls {
+		return false
+	}
+	if h.Returned == nil {
+		if len(item) != 4 {
+			return false
+		}
+	} else if !s.reserveIDs(h.Returned, item, id) {
+		return false
+	}
+	args := stringValue(item[h.Arguments])
+	s.size += len(args)
+	if s.size > MaxFrame || !h.acceptsArgs(stringValue(item[h.Name]), args) {
+		return false
+	}
+	if s.seen == nil {
+		s.seen = map[string]bool{}
+	}
+	s.seen[id] = true
+	s.pending++
+	return true
+}
+
+func (s *historyState) reserveIDs(r *ReturnedCall, item object, callID string) bool {
+	if s.reserved == nil {
+		s.reserved = map[string]bool{}
+	}
+	if s.reserved[callID] {
+		return false
+	}
+	s.reserved[callID] = true
+	if len(item) == 4 {
+		return true
+	}
+	id := stringValue(item[r.ID])
+	if len(item) != 6 || !r.Status.matches(item) || !contract.ID(id) || s.reserved[id] {
+		return false
+	}
+	s.reserved[id] = true
 	return true
 }
 

@@ -55,7 +55,7 @@ func (r *Runtime) ControlFacts(ctx context.Context, tx pgx.Tx, generation int64,
 			return policy.Facts{}, ErrDenied
 		}
 		input.CallHistory = route.Request.HasCallHistory()
-		input.Tools = !input.CallHistory
+		input.Tools = !input.CallHistory || route.Request.Tools != ""
 	}
 	return r.RunFacts(ctx, tx, k, m, input, affinity, blocked)
 }

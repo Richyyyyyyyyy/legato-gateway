@@ -8,14 +8,14 @@ import (
 )
 
 type Input struct {
-	functions    map[string]bool
-	ContentBytes int
-	Model        string
-	Limit        int64
-	Streaming    bool
-	Tools        bool
-	CallHistory  bool
-	body         object
+	functions, previous map[string]bool
+	ContentBytes        int
+	Model               string
+	Limit               int64
+	Streaming           bool
+	Tools               bool
+	CallHistory         bool
+	body                object
 }
 
 // AcceptsToolInput checks the two independent transport permissions. Only
@@ -88,9 +88,13 @@ func validOption(kind string, v jsontext.Value) bool {
 	}
 }
 
+func (c Connector) paired(s RequestSpec) bool {
+	return !s.HasCallHistory() || s.Tools == "" || c.CallHistory == c.Tools
+}
+
 func (c Connector) acceptsDefinitions(s RequestSpec, in Input) bool {
 	if s.Catalog != nil {
-		return c.AcceptsToolInput(in)
+		return c.paired(s) && c.AcceptsToolInput(in)
 	}
 	return !in.CallHistory || c.CallHistory
 }

@@ -440,6 +440,13 @@ func (c Connector) checkCapabilities(p Protocol) error {
 	if !c.approves(p.Request.OptionConstraints) {
 		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
 	}
+	return c.checkToolGrants(p)
+}
+
+func (c Connector) checkToolGrants(p Protocol) error {
+	if !c.paired(p.Request) {
+		return errors.New("a joint function profile requires paired tools and call_history permissions")
+	}
 	if c.CallHistory && !p.Request.HasCallHistory() {
 		return errors.New("call history requires an input contract")
 	}

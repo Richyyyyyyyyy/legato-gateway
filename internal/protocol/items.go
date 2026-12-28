@@ -45,8 +45,8 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
-		if s.HasCallHistory() && s.Tools != "" {
-			return errors.New("call history cannot authorize new tool definitions")
+		if !s.compatibleHistory() {
+			return errors.New("history with tools requires returned item fields and a matching function catalog")
 		}
 		return s.Items.validate()
 	default:
@@ -115,6 +115,7 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 		return history.pending == 0 && i.validMessage(item, &remaining)
 	})
 	in.CallHistory = len(history.seen) != 0
+	in.previous = history.reserved
 	return ok && history.pending == 0
 }
 
