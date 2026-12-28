@@ -52,6 +52,10 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	case s.Limit:
 		return v.Kind() == '0' && json.Unmarshal(v, &in.Limit) == nil && in.Limit > 0
 	case s.Tools:
+		if s.Catalog != nil {
+			in.Tools = s.Catalog.accepts(v)
+			return in.Tools
+		}
 		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })
 		return in.Tools
 	}

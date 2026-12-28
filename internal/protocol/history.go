@@ -33,13 +33,8 @@ func (h CallHistory) validate(i TextItems) error {
 	if !unique(fields, fieldPattern.MatchString) || !disjoint(fields) {
 		return errors.New("invalid or overlapping call history fields")
 	}
-	if len(h.Functions) == 0 || len(h.Functions) > maxCalls {
-		return errors.New("call history requires 1 to 32 approved functions")
-	}
-	for name, args := range h.Functions {
-		if !contract.ID(name) || args == nil || len(args) > 16 || !unique(args, fieldPattern.MatchString) || !disjoint(args) {
-			return errors.New("invalid function or argument names in call history")
-		}
+	if !validSignatures(h.Functions) {
+		return errors.New("invalid function or argument names in call history")
 	}
 	return nil
 }

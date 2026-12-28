@@ -134,6 +134,32 @@ To try the sample, copy [the discovery site](../examples/discovery.json) and rep
 
 This example approves input only. The original text output guards and named event list remain in force. A peer returning a reasoning item or summary event outside that contract interrupts the attempt. Test peer behavior before approval. To roll back, restore the previous set of pins in a new revision. Existing receipts keep their original facts and usage.
 
+### Closed function definitions
+
+A protocol that already declares `request.tools` can narrow accepted definitions with `request.function_catalog`. Without this field the existing object-list rule is unchanged. This option checks input only. It grants no execution, retry, history or output capability.
+
+```json
+{
+  "tag": {"field": "kind", "value": "procedure"},
+  "name": "method", "description": "help", "schema": "shape", "strict": "closed",
+  "members": "keys", "required": "needed", "extra": "more",
+  "object": "record", "text": "word", "functions": {"find": ["term"], "clock": []}
+}
+```
+
+The tool list is optional. If supplied it contains 1–32 distinct approved definitions and occupies at most 512 KiB. Each definition has the declared tag, exact name, a true strict flag and its parameter schema. The schema must use the object tag and contain the complete member map, all required names in any order, and a false extra-members flag. Each member has only its text tag and an optional description. A description on either a definition or a member is a string encoded in at most 4,096 bytes. Up to 16 field names are allowed per signature. Use empty members and an empty required list for no arguments. Other shapes are rejected.
+
+With the catalog above the following is one valid definition.
+
+```json
+{
+  "kind": "procedure", "method": "find", "closed": true,
+  "shape": {"kind": "record", "keys": {"term": {"kind": "word"}}, "needed": ["term"], "more": false}
+}
+```
+
+Version and repack the protocol, update its dependent connectors and explicitly approve the change. Restore the prior pins to return to the previous input rules.
+
 ### Completed function history
 
 The optional [history protocol](../examples/packages/history/responses.json) and [connector](../examples/packages/history/local-responses.json) transport completed calls as client-supplied context. No function is executed. These records do not prove that an external operation occurred. The example still permits only text responses in JSON and named SSE. It does not accept new tool definitions, tool selection, media or private continuation references.

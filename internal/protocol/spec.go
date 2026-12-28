@@ -37,6 +37,7 @@ type Protocol struct {
 
 type RequestSpec struct {
 	OptionConstraints
+	Catalog      *FunctionCatalog  `json:"function_catalog,omitempty"`
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
@@ -271,6 +272,9 @@ func (r RequestSpec) validate() error {
 			return errors.New("invalid stream_flag")
 		}
 		fields = append(fields, r.StreamFlag.Field)
+	}
+	if r.Catalog != nil && (r.Tools == "" || !r.Catalog.valid()) {
+		return errors.New("function_catalog requires tools, distinct fields and closed text signatures")
 	}
 	if err := r.validateOptions(); err != nil {
 		return err
