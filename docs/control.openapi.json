@@ -1122,6 +1122,10 @@
           "output": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "calls": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
           }
         },
         "required": [
@@ -1177,6 +1181,10 @@
             },
             "minItems": 24,
             "maxItems": 24
+          },
+          "calls": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
           }
         },
         "required": [
@@ -1203,30 +1211,49 @@
             ]
           },
           "units": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "input": {
-                "type": "string",
-                "pattern": "^(0|[1-9][0-9]{0,18})$"
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  },
+                  "cached": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  },
+                  "cache_write": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  },
+                  "output": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  }
+                },
+                "required": [
+                  "input",
+                  "cached",
+                  "output"
+                ]
               },
-              "cached": {
-                "type": "string",
-                "pattern": "^(0|[1-9][0-9]{0,18})$"
-              },
-              "cache_write": {
-                "type": "string",
-                "pattern": "^(0|[1-9][0-9]{0,18})$"
-              },
-              "output": {
-                "type": "string",
-                "pattern": "^(0|[1-9][0-9]{0,18})$"
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "calls": {
+                    "type": "string",
+                    "enum": [
+                      "1"
+                    ]
+                  }
+                },
+                "required": [
+                  "calls"
+                ]
               }
-            },
-            "required": [
-              "input",
-              "cached",
-              "output"
             ]
           }
         },
@@ -1426,6 +1453,12 @@
             "type": "string",
             "pattern": "^[1-9][0-9]{0,18}$",
             "description": "Ingress generation recorded for a loopback-only successor exercise. A conditional decision is not a grant."
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "call"
+            ]
           }
         },
         "required": [
@@ -1669,6 +1702,12 @@
           "max_output": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "call"
+            ]
           }
         },
         "required": [

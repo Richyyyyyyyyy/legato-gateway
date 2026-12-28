@@ -17,6 +17,10 @@ import (
 )
 
 const Version = "postgres-v1"
+
+// Older reconcilers validate Authority but ignore an additional unit field.
+// A distinct quote version makes those readers stop before token settlement.
+const CallVersion = Version + "-call"
 const Scale = 8
 const MaxAmount int64 = 9_000_000_000_000_000
 
@@ -45,6 +49,7 @@ type Reservation struct {
 	Model         string
 	Request       string
 	Input, Output int64
+	Call          bool
 	CacheWrite    bool
 	Expires       time.Time
 }
@@ -53,6 +58,7 @@ type Reservation struct {
 // credentials or provider identifiers. The authority owns the rate card.
 type Quote struct {
 	Authority string `json:"authority"`
+	Unit      string `json:"unit,omitempty"`
 	Currency  string `json:"currency"`
 	Scale     int    `json:"scale"`
 	Epoch     int64  `json:"epoch,string"`
@@ -66,7 +72,8 @@ type Result struct {
 }
 
 func (q Quote) valid() bool {
-	return q.Authority == Version && q.Scale == Scale && unit.MatchString(q.Currency) && q.Epoch >= 0 && q.Revision > 0 && q.Ceiling >= 0 && q.Ceiling <= MaxAmount
+	known := q.Authority == Version && q.Unit == "" || q.Authority == CallVersion && q.Unit == "call"
+	return known && q.Scale == Scale && unit.MatchString(q.Currency) && q.Epoch >= 0 && q.Revision > 0 && q.Ceiling >= 0 && q.Ceiling <= MaxAmount
 }
 
 func (g Grant) Valid() bool {
@@ -125,17 +132,33 @@ func Identify(ctx context.Context, q Reader, site, secret string) (Grant, error)
 	return g, nil
 }
 
+func (r Reservation) valid() bool {
+	if !r.Grant.Valid() || !slices.Contains(r.Grant.Models, r.Model) || !contract.ID(r.Site) || !contract.ID(r.Request) || !contract.ID(r.Model) || r.Expires.IsZero() {
+		return false
+	}
+	if r.Call {
+		return r.Input == 0 && r.Output == 0 && !r.CacheWrite
+	}
+	return min(r.Input, r.Output) > 0 && max(r.Input, r.Output) <= meter.MaxCount
+}
+
 // Reserve, Permit and Settle must use the journal's own transaction.
 func Reserve(ctx context.Context, tx pgx.Tx, r Reservation) (Quote, error) {
-	if !r.Grant.Valid() || !slices.Contains(r.Grant.Models, r.Model) || !contract.ID(r.Site) || !contract.ID(r.Request) || !contract.ID(r.Model) ||
-		min(r.Input, r.Output) <= 0 || max(r.Input, r.Output) > meter.MaxCount || r.Expires.IsZero() {
+	if !r.valid() {
 		return Quote{}, ErrContract
 	}
 	out := Quote{Authority: Version, Scale: Scale}
-	err := one(ctx, tx, `SELECT * FROM legato_account_v1.reserve(
- $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::bigint,$8::bigint,$9::boolean,$10::timestamptz)`,
-		[]any{r.Site, r.Grant.Principal, r.Grant.Template, r.Grant.Stamp, r.Model, r.Request, r.Input, r.Output, r.CacheWrite, r.Expires},
-		&out.Ceiling, &out.Currency, &out.Epoch, &out.Revision)
+	sql := `SELECT * FROM legato_account_v1.reserve(
+ $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::bigint,$8::bigint,$9::boolean,$10::timestamptz)`
+	args := []any{r.Site, r.Grant.Principal, r.Grant.Template, r.Grant.Stamp, r.Model, r.Request}
+	if r.Call {
+		out.Authority, out.Unit = CallVersion, "call"
+		sql = `SELECT * FROM legato_account_v1.reserve_call(
+ $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::timestamptz)`
+	} else {
+		args = append(args, r.Input, r.Output, r.CacheWrite)
+	}
+	err := one(ctx, tx, sql, append(args, r.Expires), &out.Ceiling, &out.Currency, &out.Epoch, &out.Revision)
 	if err != nil {
 		return Quote{}, failure(err)
 	}
@@ -164,15 +187,32 @@ func Settle(ctx context.Context, tx pgx.Tx, id string, q Quote, bill bool, u met
 	if !bill {
 		u = meter.Units{}
 	}
+	sql := `SELECT * FROM legato_account_v1.settle(
+  $1::text,$2::boolean,$3::bigint,$4::bigint,$5::bigint,$6::bigint)`
+	args := []any{id, bill, u.Input, u.Cached, u.CacheWrite, u.Output}
+	if q.Unit == "call" {
+		if bill && !u.SingleCall() {
+			return Result{}, ErrContract
+		}
+		sql = `SELECT * FROM legato_account_v1.settle_call($1::text,$2::boolean,$3::bigint)`
+		args = []any{id, bill, u.Calls}
+	} else if u.Calls != 0 {
+		return Result{}, ErrContract
+	}
 	var result Result
-	err := one(ctx, tx, `SELECT * FROM legato_account_v1.settle(
-  $1::text,$2::boolean,$3::bigint,$4::bigint,$5::bigint,$6::bigint)`,
-		[]any{id, bill, u.Input, u.Cached, u.CacheWrite, u.Output}, &result.Captured, &result.Amount)
+	err := one(ctx, tx, sql, args, &result.Captured, &result.Amount)
 	if err != nil {
 		return Result{}, failure(err)
 	}
-	if result.Captured && !bill || !result.Captured && result.Amount != 0 || result.Amount < 0 || result.Amount > q.Ceiling {
+	if !result.valid(q, bill) {
 		return Result{}, ErrContract
 	}
 	return result, nil
+}
+
+func (r Result) valid(q Quote, bill bool) bool {
+	if !r.Captured {
+		return r.Amount == 0
+	}
+	return bill && r.Amount >= 0 && r.Amount <= q.Ceiling && (q.Unit != "call" || r.Amount == q.Ceiling)
 }

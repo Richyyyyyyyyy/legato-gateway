@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/policy"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
@@ -166,5 +167,12 @@ func TestUnsignedSeedContract(t *testing.T) {
 		if pattern.MatchString(invalid) {
 			t.Fatal("accepted invalid seed", invalid)
 		}
+	}
+}
+
+func TestCallQuantityWire(t *testing.T) {
+	raw, err := json.Marshal(meter.Units{Calls: 1}, quantities)
+	if err != nil || string(raw) != `{"calls":"1"}` {
+		t.Fatal(string(raw), err)
 	}
 }

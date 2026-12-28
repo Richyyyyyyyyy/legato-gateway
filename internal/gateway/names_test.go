@@ -202,8 +202,8 @@ func TestMultiTurnInputsRequireApprovedProfiles(t *testing.T) {
 	old := r.config
 	next := old
 	next.Archives = []site.Lock{
-		{File: "packages/multiturn/local-chat.legato", Digest: "a33ee34162ad22a1c2bbd73f17f7c4f1cf3b4bd240483db170774408fdd28042"},
-		{File: "packages/multiturn/local-responses.legato", Digest: "df47404df429b224a3a50c75eb45f9c8f5003c616be1b78df0619a88fde4873a"},
+		{File: "packages/multiturn/local-chat.legato", Digest: "f35adeea079e35872e8a0aecf59fea3814490393e83765f6f94f37bd81a723bb"},
+		{File: "packages/multiturn/local-responses.legato", Digest: "f74aa197f9e76d44032842ff70c9d199ffecf0a85f0d6a286488b8c521fcb2e4"},
 	}
 	r.replaceCatalog(t, next, 1)
 	for _, invalid := range []string{

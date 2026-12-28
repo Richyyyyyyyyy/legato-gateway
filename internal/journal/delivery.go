@@ -22,7 +22,7 @@ func (s Store) StartOutput(ctx context.Context, t Ticket) error {
 
 func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *meter.Evidence) (*int64, error) {
 	if e.State == meter.Verified {
-		if e.Units.Input+e.Units.Cached+e.Units.CacheWrite > t.Model.MaxInput || e.Units.Output > t.Limit {
+		if (t.Model.Retail.Call != nil) != e.Units.SingleCall() || e.Units.Input+e.Units.Cached+e.Units.CacheWrite > t.Model.MaxInput || e.Units.Output > t.Limit {
 			e.State = meter.Conflict
 		}
 	}

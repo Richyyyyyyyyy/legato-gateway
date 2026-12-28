@@ -9,12 +9,12 @@
 从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.5.1-windows-amd64.zip'
+$file = 'legato-v0.6.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.5.1-windows-amd64
+Set-Location .\legato-trial\legato-v0.6.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -26,6 +26,8 @@ Set-Location .\legato-trial\legato-v0.5.1-windows-amd64
 如已准备本地 PostgreSQL 测试库，请先试[本地策略工作台](studio.zh-CN.md)。工具包附带两套页面、临时授权和模拟请求。以下手动启动网关的步骤可以单独完成。
 
 ## 启动模拟上游和网关
+
+请配套使用同一发行版的程序、站点文件和归档。旧程序无法加载 Beta 1.1.2。已有站点切换前，请先[核对新版响应守卫并重新批准配置](operations.md#upgrade-response-guards)。
 
 准备一个独立的空数据库。数据库用户需要建表和创建 `legato` 模式的权限。请在本地设置连接串，避免把密码写进配置包或命令历史。下面用交互方式读取连接串，格式示例为 `postgresql://USER:PASSWORD@127.0.0.1:5432/legato?sslmode=disable`。关闭数据库 TLS 仅用于本机隔离演示。
 

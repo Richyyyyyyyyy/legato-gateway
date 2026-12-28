@@ -14,7 +14,11 @@ var ErrDenied = errors.New("operation outside approved grant")
 
 func (r *Runtime) Quote(key Key, route Ingress, input protocol.Input) (Model, int64, error) {
 	id := r.names[modelName{route.Name, input.Model}]
-	return r.quote(key, id, input.Limit)
+	m, bound, err := r.quote(key, id, input.Limit)
+	if err == nil && m.Retail.Call != nil && (input.ContentBytes < 1 || int64(input.ContentBytes) > m.MaxInput) {
+		return Model{}, 0, ErrDenied
+	}
+	return m, bound, err
 }
 
 func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
@@ -32,10 +36,24 @@ func (r *Runtime) quote(key Key, id string, limit int64) (Model, int64, error) {
 	return m, amount, nil
 }
 
+func (m Model) requestFacts(key Key, in protocol.Input, affinity string) (policy.Facts, error) {
+	f := policy.Facts{Tools: in.Tools || in.CallHistory, Stream: in.Streaming, Delegated: key.Mode == Delegated, Affinity: affinity}
+	if m.Retail != nil && m.Retail.Call != nil {
+		if f.Tools || f.Stream || f.Delegated {
+			return f, ErrDenied
+		}
+		f.Unit = "call"
+	}
+	return f, nil
+}
+
 // Facts excludes unavailable and out-of-scope destinations before ranking.
 // A policy can see no credentials, body, endpoint or mutable target fields.
 func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, blocked map[string]bool) (policy.Facts, error) {
-	f := policy.Facts{Tools: in.Tools || in.CallHistory, Stream: in.Streaming, Delegated: key.Mode == Delegated, Affinity: affinity}
+	f, err := m.requestFacts(key, in, affinity)
+	if err != nil {
+		return f, err
+	}
 	ids := r.modelTargets[m.ID]
 	if len(ids) == 0 {
 		return f, nil

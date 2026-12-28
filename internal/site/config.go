@@ -327,17 +327,30 @@ func (r *Runtime) install(dir string, locks []Lock) (map[string]bundle.Archive, 
 	return connectors, nil
 }
 
+func (m Model) validateRetail(route Ingress) error {
+	if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
+		return fmt.Errorf("model %s: invalid rates or limits", m.ID)
+	}
+	if (route.Usage.Unit == "call") != (m.Retail.Call != nil) {
+		return errors.New("retail call rate must match protocol unit")
+	}
+	if m.Retail.Call != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
+		return errors.New("call billing requires bounded records")
+	}
+	if route.Usage.SeparateCacheWrite != (m.Retail.CacheWrite != nil) {
+		return fmt.Errorf("model %s: retail cache_write rate must match protocol units", m.ID)
+	}
+	return nil
+}
+
 func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 	for _, m := range models {
 		route, found := r.routeForProtocol(m.Protocol)
 		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !found {
 			return fmt.Errorf("invalid model or missing protocol for %s", m.ID)
 		}
-		if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
-			return fmt.Errorf("model %s: invalid rates or limits", m.ID)
-		}
-		if route.Usage.SeparateCacheWrite != (m.Retail.CacheWrite != nil) {
-			return fmt.Errorf("model %s: retail cache_write rate must match protocol units", m.ID)
+		if err := m.validateRetail(route); err != nil {
+			return err
 		}
 		r.Models[m.ID] = m
 	}
@@ -408,6 +421,9 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageSpec) error {
 	if t.Concurrency < 1 || t.Concurrency > 1024 || t.Priority < 0 || t.Priority > 1000000 || t.Cost == nil || t.Cost.Validate() != nil {
 		return errors.New("invalid capacity, priority or procurement rates")
+	}
+	if (usage.Unit == "call") != (t.Cost.Call != nil) {
+		return errors.New("procurement call rate must match protocol unit")
 	}
 	if usage.SeparateCacheWrite != (t.Cost.CacheWrite != nil) {
 		return errors.New("procurement cache_write rate must match protocol units")

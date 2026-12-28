@@ -57,6 +57,7 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
+	RecordFields  []string       `json:"record_fields,omitempty"`
 	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
 	Tools         *ToolOutput    `json:"tools,omitempty"`
 	Guards        []Guard        `json:"guards,omitempty"`
@@ -87,6 +88,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	Calls              string `json:"calls,omitempty"`
 	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
 	SummaryInput       string `json:"summary_input,omitempty"`
 	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
@@ -99,29 +101,42 @@ type UsageSpec struct {
 	Unit               string `json:"unit"`
 	Mode               string `json:"mode"`
 	EventID            string `json:"event_id,omitempty"`
-	Input              string `json:"input"`
+	Input              string `json:"input,omitempty"`
 	Cached             string `json:"cached,omitempty"`
 	CacheIncluded      bool   `json:"cache_included"`
-	Output             string `json:"output"`
+	Output             string `json:"output,omitempty"`
 	Total              string `json:"total,omitempty"`
+}
+
+// Omission preserves the existing wrapper contract. A present flag must
+// explicitly select the stricter contract.
+type closedEnvelope bool
+
+func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
+	if string(raw) != "true" {
+		return errors.New("closed_envelope must be true when present")
+	}
+	*f = true
+	return nil
 }
 
 type Connector struct {
 	OptionConstraints
-	PublicSummary bool              `json:"public_summary,omitzero"`
-	CallHistory   bool              `json:"call_history,omitzero"`
-	AttemptHeader string            `json:"attempt_header,omitempty"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	SessionHeader string            `json:"session_header,omitempty"`
-	Rename        map[string]string `json:"rename,omitempty"`
-	Usage         *UsageSpec        `json:"usage,omitempty"`
-	MeterTest     *MeterTest        `json:"meter_test,omitempty"`
-	Path          string            `json:"path"`
-	Auth          *Header           `json:"auth,omitempty"`
-	Envelope      string            `json:"envelope,omitempty"`
-	Decline       *Refusal          `json:"decline,omitempty"`
-	Tools         bool              `json:"tools"`
-	Streaming     bool              `json:"streaming"`
+	PublicSummary  bool              `json:"public_summary,omitzero"`
+	CallHistory    bool              `json:"call_history,omitzero"`
+	AttemptHeader  string            `json:"attempt_header,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	SessionHeader  string            `json:"session_header,omitempty"`
+	Rename         map[string]string `json:"rename,omitempty"`
+	Usage          *UsageSpec        `json:"usage,omitempty"`
+	MeterTest      *MeterTest        `json:"meter_test,omitempty"`
+	Path           string            `json:"path"`
+	Auth           *Header           `json:"auth,omitempty"`
+	Envelope       string            `json:"envelope,omitempty"`
+	ClosedEnvelope closedEnvelope    `json:"closed_envelope,omitzero"`
+	Decline        *Refusal          `json:"decline,omitempty"`
+	Tools          bool              `json:"tools"`
+	Streaming      bool              `json:"streaming"`
 }
 
 type Refusal struct {
@@ -209,6 +224,9 @@ func (p Protocol) Validate() error {
 	if err := p.validateSelectors(); err != nil {
 		return err
 	}
+	if err := p.validateRecords(); err != nil {
+		return err
+	}
 	return p.validateSummary()
 }
 
@@ -266,6 +284,12 @@ func (s StreamSpec) validateEvents() error {
 }
 
 func (u UsageSpec) validateIngress() error {
+	if u.Unit == "call" {
+		if u != (UsageSpec{Unit: "call", Mode: "cumulative", Path: u.Path, Calls: u.Calls}) || !fieldPattern.MatchString(u.Path) || !fieldPattern.MatchString(u.Calls) {
+			return errors.New("call usage requires one flat cumulative count")
+		}
+		return nil
+	}
 	if u.SummaryInput != "" {
 		return errors.New("summary_input is a connector-only observation rule")
 	}
@@ -273,7 +297,7 @@ func (u UsageSpec) validateIngress() error {
 }
 
 func (u UsageSpec) validate() error {
-	if u.Unit != "tokens" || (u.Mode != "cumulative" && u.Mode != "delta") {
+	if u.Calls != "" || u.Unit != "tokens" || (u.Mode != "cumulative" && u.Mode != "delta") {
 		return errors.New("unsupported usage unit or mode")
 	}
 	if u.Mode == "delta" && !selector(u.EventID) || u.Mode == "cumulative" && u.EventID != "" {
@@ -352,7 +376,7 @@ func (c Connector) Validate(p Protocol) error {
 	if err := c.checkMapping(p.Request); err != nil {
 		return err
 	}
-	if c.Envelope != "" && !fieldPattern.MatchString(c.Envelope) {
+	if (c.Envelope != "" || bool(c.ClosedEnvelope)) && !fieldPattern.MatchString(c.Envelope) {
 		return errors.New("invalid connector envelope")
 	}
 	if err := c.checkCapabilities(p); err != nil {
@@ -360,6 +384,11 @@ func (c Connector) Validate(p Protocol) error {
 	}
 	if c.Decline != nil && !c.Decline.valid() {
 		return errors.New("a decline requires an error status and exact rejection code")
+	}
+	if p.Usage.Unit == "call" {
+		if c.Envelope != "" || c.Decline != nil || c.MeterTest == nil || c.Usage != nil {
+			return errors.New("call requires a meter_test without envelope, decline or usage override")
+		}
 	}
 	return c.checkMeter(p.Usage)
 }

@@ -96,7 +96,9 @@ func (p TextParts) validate(roles []string) error {
 
 func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 	if v.Kind() == '"' {
-		return (s.ContentType == "text" || s.ContentType == "text_or_array") && strings.TrimSpace(stringValue(v)) != ""
+		text := stringValue(v)
+		in.ContentBytes = len(text)
+		return (s.ContentType == "text" || s.ContentType == "text_or_array") && strings.TrimSpace(text) != ""
 	}
 	i := s.Items
 	if i == nil || (s.ContentType != "array" && s.ContentType != "text_or_array") {
@@ -140,6 +142,10 @@ func (i TextItems) validShape(item object) bool {
 }
 
 func validObjects(v jsontext.Value, maximum int, accept func(object) bool) bool {
+	return objectArray(v, maximum, false, accept)
+}
+
+func objectArray(v jsontext.Value, maximum int, allowEmpty bool, accept func(object) bool) bool {
 	if v.Kind() != '[' {
 		return false
 	}
@@ -164,5 +170,5 @@ func validObjects(v jsontext.Value, maximum int, accept func(object) bool) bool 
 			return false
 		}
 	}
-	return n > 0
+	return allowEmpty || n > 0
 }

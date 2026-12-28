@@ -1,6 +1,6 @@
 {
   "name": "text.chat",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -36,6 +36,10 @@
         "finish": "tool_calls"
       },
       "guards": [
+        {"path": "error", "absent": true},
+        {"path": "choices.*.error", "absent": true},
+        {"path": "choices.*.delta.error", "absent": true},
+        {"path": "choices.*.message.error", "absent": true},
         {"path": "function_call", "absent": true},
         {"path": "tool_calls", "absent": true},
         {"path": "choices.*.function_call", "absent": true},

@@ -11,6 +11,7 @@ defineProps<{ facts: Facts }>()
       <span v-if="facts.delegated && facts.trial_generation" class="tag">
         隔离演练 · 入口代次 {{ facts.trial_generation }}
       </span>
+      <span v-if="facts.unit === 'call'" class="tag">按次计量 · 最多一次发送</span>
       <span class="tag">{{ facts.tools ? '含工具' : '无工具' }}</span>
       <span class="tag">{{ facts.stream ? '流式' : '非流式' }}</span>
       <span class="tag">会话偏好 · {{ facts.affinity || '无' }}</span>

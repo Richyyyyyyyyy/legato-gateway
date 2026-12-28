@@ -52,6 +52,9 @@ func (r *Runtime) checkModelGrants(k Key) error {
 		if !ok {
 			return errors.New("unknown model")
 		}
+		if k.Mode == Delegated && m.Retail.Call != nil {
+			return errors.New("call billing requires standalone authorization")
+		}
 		if k.Mode == Delegated && m.Name() != id {
 			return errors.New("delegated grants require the model ID as the public name")
 		}

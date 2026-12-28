@@ -1,6 +1,6 @@
 {
   "name": "text.messages",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -19,6 +19,8 @@
       "model": "model", "result": "content", "finish": "stop_reason",
       "success": ["end_turn", "max_tokens", "stop_sequence"],
       "guards": [
+        {"path": "error", "absent": true},
+        {"path": "message.error", "absent": true},
         {"path": "tool_use", "absent": true},
         {"path": "message.tool_use", "absent": true},
         {"path": "tool_calls", "absent": true},

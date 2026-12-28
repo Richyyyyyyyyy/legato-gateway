@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/account"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/jackc/pgx/v5"
@@ -219,7 +218,7 @@ func (r *Runtime) Head(ctx context.Context, db *database.Pools) (Release, error)
 func (r *Runtime) checkedHead(ctx context.Context, tx pgx.Tx) (Release, error) {
 	h, err := r.approved(ctx, tx, nil)
 	if err == nil && r.Managed {
-		err = account.Verify(ctx, tx)
+		err = r.verifyAccount(ctx, tx)
 	}
 	return h, err
 }

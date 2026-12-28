@@ -2,26 +2,39 @@ package journal_test
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
-// This fixture was approved by the previous binary. An optional limit must
-// not invalidate the fingerprint of a site that has never configured one.
+// Retain the v0.5.1 approval and its exact pinned packages independently
+// of changes to the current examples. This fixture never sends a request.
 func TestLegacyPoolFingerprint(t *testing.T) {
-	cfg := testdb.Config(t)
-	legacy := testdb.Compile(t, cfg)
+	const dir = "testdata/pool-v1"
+	raw, err := os.ReadFile(dir + "/fixture.json")
+	must(t, err)
+	var cfg site.Config
+	must(t, contract.Decode(raw, &cfg))
+	compile := func() *site.Runtime {
+		t.Helper()
+		rt, err := site.Compile(cfg, dir, testdb.Secret)
+		must(t, err)
+		t.Cleanup(rt.Close)
+		return rt
+	}
+	legacy := compile()
 	if legacy.Fingerprint != "38452aef8d4a3c361a443f962ee8c92469ec37dcdcc40ff7817a053fb7d6f19a" {
 		t.Fatal("fixture approval changed without a migration plan", legacy.Fingerprint)
 	}
 	cfg.ValidUntil = time.Now().Add(time.Hour)
-	temporary := testdb.Compile(t, cfg)
+	temporary := compile()
 	cfg.Procurement = ledger.Terms{Pool: "default", Currency: "TEST", AttemptLimit: 3}
-	if testdb.Compile(t, cfg).Fingerprint == temporary.Fingerprint {
+	if compile().Fingerprint == temporary.Fingerprint {
 		t.Fatal("a permit cap must change approval")
 	}
 }
