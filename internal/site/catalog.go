@@ -1,0 +1,76 @@
+package site
+
+import (
+	"context"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Only a full approval changes resource ownership. A policy edit leaves
+// the current generation and its suspension evidence in effect.
+func (r *Runtime) publishCatalog(ctx context.Context, tx pgx.Tx, generation int64) error {
+	if !r.Managed {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM catalog_head"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO catalog_head(generation,site,fingerprint,valid_until)
+ VALUES($1,$2,$3,$4)`, generation, r.Site, r.Fingerprint, r.ApprovalExpiry()); err != nil {
+		return err
+	}
+	labels := make(map[string]string)
+	for _, d := range r.discovery {
+		for protocol, label := range d.labels {
+			labels[protocol] = label
+		}
+	}
+	// Include every target for connector-wide suspension, even if the
+	// deployment never appears in a template or has no public label.
+	rows := make([][]any, 0, len(r.Targets))
+	for _, t := range r.Targets {
+		m := r.Models[t.Model]
+		unit := "tokens"
+		if m.Retail.Call != nil {
+			unit = "call"
+		}
+		rows = append(rows, []any{generation, t.ID, t.Connector, m.ID, m.Name(), m.Protocol, labels[m.Protocol], unit, m.Retail.CacheWrite != nil})
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"catalog_targets"},
+		[]string{"generation", "target", "connector", "model", "public_name", "protocol", "label", "unit", "cache_write"}, pgx.CopyFromRows(rows)); err != nil {
+		return err
+	}
+	return r.publishTemplates(ctx, tx, generation, labels)
+}
+
+// At most one array of approved targets per template, regardless of how
+// many models share a connector. Do not expand a Key-by-model product.
+func (r *Runtime) publishTemplates(ctx context.Context, tx pgx.Tx, generation int64, labels map[string]string) error {
+	rows := make([][]any, 0, len(r.Keys))
+	for _, k := range r.Keys {
+		if eligible := r.catalogTargets(k, labels); len(eligible) > 0 {
+			rows = append(rows, []any{generation, k.ID, eligible})
+		}
+	}
+	_, err := tx.CopyFrom(ctx, pgx.Identifier{"catalog_templates"}, []string{"generation", "template", "targets"}, pgx.CopyFromRows(rows))
+	return err
+}
+
+// A legacy template may repeat model IDs. Walk the bounded target set
+// once, without changing the approved configuration or its fingerprint.
+func (r *Runtime) catalogTargets(k Key, labels map[string]string) []string {
+	allowed := make(map[string]bool)
+	for _, id := range k.Models {
+		allowed[id] = true
+	}
+	scope := k.targetScope()
+	var eligible []string
+	for id, t := range r.Targets {
+		if allowed[t.Model] && labels[r.Models[t.Model].Protocol] != "" && scope.exclusion(t.Target) == "" {
+			eligible = append(eligible, id)
+		}
+	}
+	slices.Sort(eligible)
+	return eligible
+}

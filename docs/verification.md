@@ -4,6 +4,14 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Stream identity and first text
+
+The [interruption tests](../internal/gateway/interruptions_test.go) distinguish recognized unsuccessful events from protocol errors. They exercise independent supplier review, release on expiry and single dispatch. The [ordered event tests](../internal/gateway/order_test.go) exercise response and item identity, sequence gaps, repeated frames, index changes, text disagreement and cancellation. A received prefix may remain visible when later evidence conflicts. The gateway cannot retract earlier bytes.
+
+The [marker stream tests](../internal/gateway/single_text_test.go) bind an answer to its own invoice. The [early text tests](../internal/gateway/first_text_test.go) require both approvals, a prior role frame, a matching terminal choice and no earlier visible text. They exercise disconnects, invalid final evidence and release without another attempt. Early text changes the number of data frames. It cannot shorten the wait for final counts or authorize a charge.
+
+The [catalog tests](../internal/gateway/account_catalog_test.go) cover two protocols with one public name, target pools, regions, shared suspensions, renewal, expiration and transaction rollback. The [bounded projection test](../internal/site/catalog_test.go) supplies 100,000 repeated model references with 256 targets. Only one target set is materialized per template.
+
 ## Single-call records and recovery
 
 The [record tests](../internal/gateway/records_test.go) use a synthetic peer. The connector must report exactly one call, independently of the number of rows. An interrupted client write can leave procurement evidenced without a customer charge. Missing metering cannot authorize a charge or an automatic second attempt.

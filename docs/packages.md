@@ -178,6 +178,64 @@ Choose exactly one streaming contract, or omit streaming.
 
 The frame reader supports UTF-8 SSE data, event names, comments and multiline data. It accepts LF and CRLF. Each event must end in a blank line. Other SSE fields, unknown required events, malformed JSON and EOF without a terminal marker interrupt the stream. Limits are 512 KiB per frame, 32 MiB of input and 16,384 frames per stream. At most 1 MiB of terminal frames is withheld. The first terminal marker closes the attempt.
 
+### Single-answer marker streams
+
+The [Chat 1.4.0 protocol](../examples/packages/single/chat.json) and [connector](../examples/packages/single/local-chat.json) opt into `stream.single_text`. It binds a plain-text marker stream to one response. This check applies to JSON **frames** in SSE. It does not impose the same frame shape on buffered JSON requests.
+
+- The package names `id`, `created` and `kind` and supplies the expected `value`. Every frame, including a separate invoice, must carry the same ID, integer creation time (0 through 2⁵³−1), object kind and native model. The gateway retains its normal public model projection. Up to four declared `metadata` fields may be omitted, null or ID-shaped strings. The sample treats these as descriptive only. Approve it only when these fields cannot change the authorized rate.
+- The existing chunk and finish selectors must address distinct fields of item zero in the same top-level array. Each content frame carries one item with `index` equal to integer zero, an object delta and an explicit finish field. A declared `null_field` is optional and can only be null. The first delta may give the declared `role` with the exact `speaker`. Only `text` (a string or null) can also occur in deltas. At least one nonblank text fragment must precede or accompany the approved finish.
+- At most one cumulative usage observation is allowed, either on that finish or on a subsequent frame with the same identity and an explicitly empty choice array. The usual literal marker and delivery requirements still apply. Missing or conflicting counts do not become zero. In particular, the sample requires explicit cached reads and rejects automatic pricing for nonzero cache writes. The complete finish frame, including any text it contains, stays withheld until the terminal transaction commits.
+
+A mixed response, nonzero index or misplaced invoice interrupts the attempt without another send or a retail capture. Previously written text can remain visible. This profile supports no new tools, connector envelope, counter override, refusal text or filtered completion. It retains the sample's existing `length` finish policy. Check this policy against the caller's handling of truncated text before approval.
+
+Upgrade readers first. To try it in isolation, copy [the discovery site](../examples/discovery.json) and replace its Chat pin with `{"file":"packages/single/local-chat.legato","sha256":"02998e5c6e8399b259cac68e2f6b3c8e418898351bec7a595f3c125fc011a83d"}`. Check the complete site and explicitly approve it as a new revision. See the [synthetic acceptance tests](../internal/gateway/single_text_test.go).
+
+### Early text after a role frame
+
+The [Chat 1.5.0 protocol](../examples/packages/early/chat.json) and [connector](../examples/packages/early/local-chat.json) can deliver the first text before the end marker arrives. This is a separate opt-in for [single-answer marker streams](#single-answer-marker-streams). Set `stream.single_text.first_text_on` in the protocol and `first_text_on` in the streaming connector to the same approved success value. Only choose an ordinary successful finish. The example selects `stop`.
+
+Use this only with clients that accept a change in framing. **One eligible JSON frame becomes two.** The order of the text, finish and usage is preserved. The raw event count, byte representation and timing change. Never enable it for signed, sequenced, resumable or frame-sensitive streams. Upgrade the host before approving these packages. For an isolated test, change the Chat archive in a copy of [the discovery site](../examples/discovery.json) to `{"file":"packages/early/local-chat.legato","sha256":"93a5627c891f1c0b8a2f75fe4f09c0f0f22bc1f028e057c7fd78b786a59478da"}` and check the complete configuration.
+
+The first frame must have emitted the approved role with absent, null or empty text. The immediately following frame must supply the first nonblank text and the selected finish, with no non-null invoice. Both frames must omit optional metadata or set it to null. Other cases keep the original buffering, including a first frame containing both text and finish, a prior text fragment, an inline bill or a different finish.
+
+After validation, the gateway emits the original text delta with a null finish and holds the original finish with an empty delta. Both projections retain the same public model, response identity, timestamp and choice index. The real finish, any later invoice and the actual end marker still wait for durable terminal evidence. The gateway invents no usage or completion. A client can see the entire text before a later disconnect or rejected invoice. Visible text alone never proves successful completion or authorizes a charge. See the [delivery and recovery tests](../internal/gateway/first_text_test.go).
+
+### Recognized unsuccessful events
+
+The optional [Responses 1.6.0 protocol](../examples/packages/interruptions/responses.json) and [connector](../examples/packages/interruptions/local-responses.json) extend the 1.4.1 options profile with `stream.interruptions`. The example covers a limited subset of named text events. With this profile, the finish field belongs only to the nested response. A second occurrence at the event root, including null or a case variant, is invalid. This restriction does not affect non-streaming responses. It does not include the separate summary profile. No existing site opts in by default. Upgrade all binaries that read the archive before trying it. In a copy of the [discovery site](../examples/discovery.json), replace the Responses archive entry with `{"file":"packages/interruptions/local-responses.legato","sha256":"e119adf40465bd4586c5c1d6102f5e2cce65e8ae0053cfaa52a67788b7a3db2c"}`. Review the peer and approve the complete changed site as a new revision.
+
+| Branch | Matching event and status in the sample | Required evidence | Attempt reason |
+| --- | --- | --- | --- |
+| Failure | `response.failed` and `failed` | A problem object with only an ID-shaped code and nonblank message of at most 4,096 UTF-8 bytes | `peer_failed` |
+| Cancellation | `response.cancelled` and `cancelled` | Neither a problem nor partial details | `peer_cancelled` |
+| Partial output | `response.incomplete` and `incomplete` | A details object with only the declared reason. This sample accepts `max_output_tokens` | `peer_partial` |
+
+Declare three distinct events and statuses, disjoint from normal progress and success. A diagnostic for a different branch must be absent or null. The protocol must guard both diagnostic paths as absent on ordinary envelopes. A progress event may not carry a terminal status. Only direct named text streams with cumulative nested usage are eligible. Marker streams, phases, new tool calls, public summaries, connector wrappers and usage overrides are outside this contract.
+
+The event object must contain exactly the event discriminator, an integer sequence from 0 through 300,000,000 and the envelope. An SSE event name, when supplied, must match the discriminator. The envelope must contain the matching native model, status and an output array. An optional ID and the exact object label must occur together. Only the declared diagnostics and usage can accompany these fields. The output may be empty or contain up to 32 text items with at most 256 nonblank parts in total. Each item and part must have exactly its two declared fields. Any present non-null usage must agree with the cumulative counts, approved dimensions and request bounds. These checks validate one event and do not reconstruct sequence continuity or missing text.
+
+A recognized interruption closes the attempt without forwarding the event, its text or diagnostics. The request stays `unknown`. No success signal or second attempt is authorized. Before the first write the caller receives a generic HTTP 502. After an earlier write the gateway retains the visible prefix and can send its generic interruption signal. See [settlement and suspension](operations.md#connector-suspension) and the [synthetic acceptance tests](../internal/gateway/interruptions_test.go). An unrecognized status, conflicting terminal, malformed count or unapproved field still triggers protocol drift.
+
+### Ordered single-text streams
+
+The opt-in [Responses 1.7.0 protocol](../examples/packages/ordered/responses.json) and [connector](../examples/packages/ordered/local-responses.json) extend the [interruption profile](#recognized-unsuccessful-events) with `stream.order`. They support a single text item and a single content part. The [synthetic event sequence](../internal/gateway/testdata/ordered.sse) shows the required wire fields. Existing packages retain their previous behavior.
+
+With this declaration, the eight names in `stream.events` have these positions in order. The ninth event uses the separate `terminal` name.
+
+| Position | Required behavior |
+| --- | --- |
+| 1 and optional 2 | Open a response, then optionally report progress once. Both envelopes carry the same response ID, object label, native model, active status and empty output. Usage must be absent or null. |
+| 3 and 4 | Open the one item and its empty text part. Pin the item ID separately from the response ID. Require the declared item and part tags and speaker. |
+| 5 | Append one or more nonempty string fragments. The aggregate limit is 64 KiB of decoded UTF-8 text. |
+| 6, 7 and 8 | Finish text, part and item. Each must repeat the exact accumulated text. The final item contains exactly one part. |
+| Terminal | Require the original response identity, successful status, item and complete text. The usual usage, commit and delivery checks still apply. |
+
+Number every JSON event consecutively, beginning at zero or one. An item position and a part position must each be the integer zero wherever they occur. Content and text events carry the bound item ID. The declared `part_list` must be an empty array on a part. The declared `text_list` must be an empty array on each text event and may also occur as an empty array on a part. Additional event or output fields, multiple items, annotations, tools, hidden reasoning and resuming a previous stream are outside this profile. A recognized interruption can also be the first frame. Require the same consecutive numbering and response identity on interruptions, with either empty output or the corresponding previously opened item and exact text.
+
+An inconsistent frame stops the stream before that frame is forwarded. Earlier progress can remain visible. Identical consecutive text with distinct event numbers can be legitimate. An inconsistent closing copy can therefore be detected only when it arrives. The [admission tests](../internal/gateway/order_test.go) cover both cases. No structural failure confirms a supplier invoice, authorizes a new attempt or captures a customer charge.
+
+Upgrade all readers first. To test in isolation, use a copy of the [discovery site](../examples/discovery.json) with its Responses pin replaced by `{"file":"packages/ordered/local-responses.legato","sha256":"f0094bfa2b96b0442a1ace095af824cd855afa6b6e7c58aa61715f17c0102c58"}`. Review and explicitly approve the changed site. Keep the earlier approved archive for rollback under a new revision.
+
 ### Conflicting completion evidence
 
 The following example protocols check for explicit errors on JSON responses and on every JSON stream frame. `absent: true` allows either an omitted field or JSON null. A non-null value rejects the object even when the finish signal and usage counts look valid.

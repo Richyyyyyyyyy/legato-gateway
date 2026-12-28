@@ -15,6 +15,7 @@ import (
 var ErrIncomplete = errors.New("stream ended without terminal evidence")
 
 type frame struct {
+	early    []byte
 	name     string
 	data     []byte
 	observed bool
@@ -103,7 +104,9 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
-	phase blockState
+	single singleTextState
+	order  textOrderState
+	phase  blockState
 	Exchange
 	spec       StreamSpec
 	counter    *meter.Counter
@@ -134,11 +137,7 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		if err != nil {
 			return Result{}, err
 		}
-		if terminal || s.finished {
-			if err = result.hold(f, x.Protocol.Usage); err != nil {
-				return Result{}, err
-			}
-		} else if err = emit(f.progress(x.Protocol.Usage)); err != nil {
+		if err = s.deliver(f, terminal, &result, emit); err != nil {
 			return Result{}, err
 		}
 		if terminal {
@@ -150,6 +149,19 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		}
 	}
 	return Result{}, contract.ErrLimit
+}
+
+func (s *streamState) deliver(f frame, terminal bool, result *Result, emit func([]byte) error) error {
+	if !terminal && !s.finished {
+		return emit(f.progress(s.Protocol.Usage))
+	}
+	if err := result.hold(f, s.Protocol.Usage); err != nil {
+		return err
+	}
+	if f.early != nil {
+		return emit(f.early)
+	}
+	return nil
 }
 
 func (s *streamState) evidence() meter.Evidence {
@@ -177,9 +189,13 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if err := s.checkLifecycle(f.name, o); err != nil {
+		return false, err
+	}
 	if !s.Protocol.accepts(o) || !s.validMeterFields(o) || !s.spec.exactEvent(o) {
 		return false, ErrInvalid
 	}
+	priorRole := s.single.roleOnly
 	var terminal bool
 	if s.spec.Phases != nil {
 		terminal, err = s.phasedEvent(f.name, o)
@@ -190,8 +206,7 @@ func (s *streamState) consume(f *frame) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	f.data, err = encode(o)
-	return terminal, err
+	return terminal, s.encodeFrame(o, f, priorRole)
 }
 
 func (spec StreamSpec) exactEvent(o object) bool {
@@ -228,7 +243,7 @@ func (s *streamState) observeEvent(f *frame, o object) (bool, error) {
 }
 
 func (s *streamState) chunk(name string, o object, observed bool) error {
-	if name != "" || !s.model(o, false) {
+	if name != "" || !s.validChunk(o, observed) || !s.model(o, false) {
 		return ErrInvalid
 	}
 	var cursor pathCursor
@@ -255,9 +270,29 @@ func (s *streamState) chunk(name string, o object, observed bool) error {
 	return nil
 }
 
+func (s *streamState) terminalStatus(body object) bool {
+	status := stringValue(body.get(s.Protocol.Response.Finish))
+	i := s.spec.Interruptions
+	return slices.Contains(s.Protocol.Response.Success, status) || i != nil &&
+		(status == i.Failure.Status || status == i.Cancel.Status || status == i.Partial.Status)
+}
+
+// In a named interruption profile the outcome belongs exclusively to the
+// response object. A second status at event level is ambiguous, even null.
+func (s *streamState) validEventName(o object, name, kind string) bool {
+	if kind == "" || name != "" && name != kind {
+		return false
+	}
+	if s.spec.Interruptions == nil {
+		return true
+	}
+	value, exact := o.exactField(s.Protocol.Response.Finish)
+	return exact && value == nil
+}
+
 func (s *streamState) event(f *frame, o object) (bool, error) {
 	kind := stringValue(o[s.spec.EventField])
-	if kind == "" || f.name != "" && f.name != kind {
+	if !s.validEventName(o, f.name, kind) {
 		return false, ErrInvalid
 	}
 	terminal := kind == s.spec.Terminal
@@ -276,7 +311,7 @@ func (s *streamState) event(f *frame, o object) (bool, error) {
 			if !s.complete(nested) {
 				return false, ErrIncomplete
 			}
-		} else if !s.model(nested, false) || slices.Contains(s.Protocol.Response.Success, stringValue(nested.get(s.Protocol.Response.Finish))) {
+		} else if !s.model(nested, false) || s.terminalStatus(nested) {
 			return false, ErrInvalid
 		}
 		if err = o.set(s.spec.Envelope, nested); err != nil {

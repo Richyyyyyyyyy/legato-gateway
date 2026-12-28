@@ -47,6 +47,34 @@ func (m Model) requestFacts(key Key, in protocol.Input, affinity string) (policy
 	return f, nil
 }
 
+// Static target eligibility is shared by publication and admission.
+// Nil selects all approved targets. An explicit set remains restrictive.
+type targetScope struct {
+	regions []string
+	targets map[string]bool
+}
+
+func (k Key) targetScope() targetScope {
+	s := targetScope{regions: k.Regions}
+	if k.Targets != nil {
+		s.targets = make(map[string]bool, len(k.Targets))
+		for _, id := range k.Targets {
+			s.targets[id] = true
+		}
+	}
+	return s
+}
+
+func (s targetScope) exclusion(t Target) string {
+	if s.targets != nil && !s.targets[t.ID] {
+		return "pool"
+	}
+	if !slices.Contains(s.regions, t.Region) {
+		return "region"
+	}
+	return ""
+}
+
 // Facts excludes unavailable and out-of-scope destinations before ranking.
 // A policy can see no credentials, body, endpoint or mutable target fields.
 func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, blocked map[string]bool) (policy.Facts, error) {
@@ -61,10 +89,7 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 	f.Candidates = make([]policy.Candidate, 0, len(ids))
 	// Only target order is static. Evaluate this caller's current pool
 	// and all pricing and suspension evidence for each decision.
-	allowed := make(map[string]bool, len(key.Targets))
-	for _, id := range key.Targets {
-		allowed[id] = true
-	}
+	scope := key.targetScope()
 	for _, id := range ids {
 		t := r.Targets[id]
 		maximum, err := t.Cost.Bound(m.MaxInput, in.Limit)
@@ -75,11 +100,10 @@ func (r *Runtime) Facts(key Key, m Model, in protocol.Input, affinity string, bl
 			maximum = max(maximum, *t.DeclineCost)
 		}
 		c := policy.Candidate{ID: t.ID, Priority: t.Priority, Domain: t.Domain, Cost: maximum, Signals: t.Signals}
+		excluded := scope.exclusion(t.Target)
 		switch {
-		case key.Targets != nil && !allowed[t.ID]:
-			c.Excluded = "pool"
-		case !slices.Contains(key.Regions, t.Region):
-			c.Excluded = "region"
+		case excluded != "":
+			c.Excluded = excluded
 		case !t.Spec.AcceptsToolInput(in):
 			c.Excluded = "tools"
 		case in.Streaming && !t.Spec.Streaming:

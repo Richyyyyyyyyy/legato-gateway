@@ -87,16 +87,27 @@ func (c *call) attempt() *journal.Ticket {
 	x := c.route.Exchange(dest.Spec, c.input, dest.Native)
 	result, err := c.read(x, response)
 	if err != nil {
-		drift := errors.Is(err, protocol.ErrInvalid) || errors.Is(err, protocol.ErrIncomplete) || errors.Is(err, contract.ErrLimit)
-		reason := "interrupted"
-		if drift {
-			reason = "invalid_upstream_response"
-		}
-		c.unknown(reason, response.StatusCode, drift)
+		c.readFailure(err, response.StatusCode)
 		return nil
 	}
 	c.complete(result)
 	return nil
+}
+
+func (c *call) readFailure(err error, status int) {
+	var stop *protocol.Interruption
+	if errors.As(err, &stop) {
+		if c.ticket.WithinQuote(stop.Units) {
+			c.unknown(stop.Error(), status, false)
+			return
+		}
+		err = protocol.ErrInvalid
+	}
+	if errors.Is(err, protocol.ErrInvalid) || errors.Is(err, protocol.ErrIncomplete) || errors.Is(err, contract.ErrLimit) {
+		c.unknown("invalid_upstream_response", status, true)
+		return
+	}
+	c.unknown("interrupted", status, false)
 }
 
 // The original ingress rechecks the frozen intent after local capacity and

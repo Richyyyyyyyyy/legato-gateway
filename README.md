@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.6.0 adds [single-call records](docs/packages.md#single-call-records).** A bounded JSON query can return a list of records. Charge once only when the connector confirms a single call and the response is delivered. A site can use a test wallet or install the [account extension](docs/account-v1.md#single-call-extension). Upgrade the schema and strict receipt readers before enabling this profile.
+**v0.7.0 adds optional [ordered text events](docs/packages.md#ordered-single-text-streams), [single-answer streams](docs/packages.md#single-answer-marker-streams) and a [read-only account catalog](docs/account-v1.md#read-only-template-catalog).** A matching protocol and connector can also release the [first text after a role frame](docs/packages.md#early-text-after-a-role-frame) while the gateway waits for final usage. Existing packages retain their original framing. Review [migration 017](docs/operations.md#upgrade-an-existing-site) before upgrading.
+
+**v0.6.0 added [single-call records](docs/packages.md#single-call-records).** A bounded JSON query can return a list of records. Charge once only when the connector confirms a single call and the response is delivered. A site can use a test wallet or install the [account extension](docs/account-v1.md#single-call-extension). Upgrade the schema and strict receipt readers before enabling this profile.
 
 **If you use the example packages**, [upgrade the response guards](docs/operations.md#upgrade-response-guards) to reject completions carrying contradictory errors. Existing sites keep their original pins until explicit approval.
 

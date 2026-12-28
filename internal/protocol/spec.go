@@ -68,11 +68,14 @@ type ResponseSpec struct {
 }
 
 type StreamSpec struct {
-	Phases *PhaseSpec `json:"phases,omitempty"`
-	Blocks *BlockSpec `json:"blocks,omitempty"`
-	Marker string     `json:"marker,omitempty"`
-	Chunk  string     `json:"chunk,omitempty"`
-	Tools  *ToolSpec  `json:"tools,omitempty"`
+	SingleText    *SingleText    `json:"single_text,omitempty"`
+	Order         *TextOrder     `json:"order,omitempty"`
+	Interruptions *Interruptions `json:"interruptions,omitempty"`
+	Phases        *PhaseSpec     `json:"phases,omitempty"`
+	Blocks        *BlockSpec     `json:"blocks,omitempty"`
+	Marker        string         `json:"marker,omitempty"`
+	Chunk         string         `json:"chunk,omitempty"`
+	Tools         *ToolSpec      `json:"tools,omitempty"`
 
 	EventField string   `json:"event_field,omitempty"`
 	Events     []string `json:"events,omitempty"`
@@ -122,6 +125,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
+	FirstTextOn    string            `json:"first_text_on,omitempty"`
 	PublicSummary  bool              `json:"public_summary,omitzero"`
 	CallHistory    bool              `json:"call_history,omitzero"`
 	AttemptHeader  string            `json:"attempt_header,omitempty"`
@@ -207,16 +211,8 @@ func (p Protocol) Validate() error {
 		len(r.Success) < 1 || len(r.Success) > 8 || !unique(r.Success, contract.ID) {
 		return errors.New("invalid response model, result or completion condition")
 	}
-	if (p.Stream != nil) != (p.Request.Stream != "") {
-		return errors.New("streaming requires an input flag and an event contract")
-	}
-	if p.Stream != nil {
-		if err := p.Stream.validate(); err != nil {
-			return err
-		}
-		if err := p.validatePhases(); err != nil {
-			return err
-		}
+	if err := p.validateStream(); err != nil {
+		return err
 	}
 	if err := p.Usage.validateIngress(); err != nil {
 		return err
@@ -228,6 +224,32 @@ func (p Protocol) Validate() error {
 		return err
 	}
 	return p.validateSummary()
+}
+
+func (p Protocol) validateStream() error {
+	if (p.Stream != nil) != (p.Request.Stream != "") {
+		return errors.New("streaming requires an input flag and an event contract")
+	}
+	if p.Stream != nil {
+		if err := p.Stream.validate(); err != nil {
+			return err
+		}
+		if text := p.Stream.SingleText; text != nil && !text.valid(p) {
+			return errors.New("single_text requires one flat marker choice and distinct text fields")
+		}
+		if ord := p.Stream.Order; ord != nil && !ord.valid(p) {
+			return errors.New("order requires a single named text lifecycle with distinct event fields")
+		}
+		if i := p.Stream.Interruptions; i != nil {
+			if err := i.validate(p); err != nil {
+				return err
+			}
+		}
+		if err := p.validatePhases(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r RequestSpec) validate() error {
@@ -384,6 +406,16 @@ func (c Connector) Validate(p Protocol) error {
 	}
 	if c.Decline != nil && !c.Decline.valid() {
 		return errors.New("a decline requires an error status and exact rejection code")
+	}
+	return c.validateMetering(p)
+}
+
+func (c Connector) validateMetering(p Protocol) error {
+	if !c.approvesFirstText(p.Stream) {
+		return errors.New("first_text_on requires matching streaming approval")
+	}
+	if p.Stream != nil && (p.Stream.Interruptions != nil || p.Stream.SingleText != nil) && (c.Envelope != "" || c.Usage != nil) {
+		return errors.New("interruptions and single_text require direct framing and exact protocol usage")
 	}
 	if p.Usage.Unit == "call" {
 		if c.Envelope != "" || c.Decline != nil || c.MeterTest == nil || c.Usage != nil {

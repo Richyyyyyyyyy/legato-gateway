@@ -6,7 +6,7 @@ This interface is for a separately reviewed local account authority in the **sam
 
 The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions plus two optional [single-call routines](#single-call-extension). A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
 
-The SQL signatures and return formats below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The internal Go adapter is not a plugin API.
+The SQL signatures, return formats and the SELECT interface of `account_catalog_v1` below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The Go adapter and the tables backing the view are internal implementation details.
 
 ## Enable on an isolated site
 
@@ -41,6 +41,16 @@ Amounts are integers in units of 10⁻⁸ of the stated three-letter uppercase c
 3. Preserve terminal evidence before writing the final bytes. Only the journal can declare a verified, delivered result eligible. For a token release, supply four zero counters. On settlement the authority must recheck the hold expiry under lock, apply the original pricing, post balanced movements, release the remainder and persist an idempotent receipt in the same transaction. Never send a new model request on recovery.
 
 Use SQLSTATE `P5101` or `P5102` for unavailable credit or quota, `P5103` for capacity, `P5104` for denied authority and `P5105` for an unavailable approved price. Other errors fail closed without forwarding database detail. A production implementation needs independent tests for alternate identities, concurrent limits, price changes, revocation and recovery.
+
+## Read-only template catalog
+
+Migration 017 adds the optional reader interface `legato.account_catalog_v1`. A full approval of a managed site publishes the current template bounds in the same transaction as its active generation. Rebinding policy preserves the generation. An old approval has no rows until the operator explicitly reapplies it. Reapproval has [operational effects](operations.md#upgrade-an-existing-site), including resetting overrides and suspensions.
+
+The view has one row for each eligible combination of `site`, `generation`, `template` and internal `model`. It includes the active `revision`, optional `valid_until`, `public_name`, protocol ID `protocol`, public discovery `label`, `unit` (tokens or call) and a `cache_write` flag. Only protocols declaring a nonempty discovery label participate. The same public name may have different contracts and prices across protocols. A remaining target must satisfy the approved template pool and region filters. A suspension excludes its entire connector in that generation, including when the original suspension came from a target outside the template.
+
+Grant a trusted account service schema usage and SELECT on the view only. Never expose the raw view to callers. Restrict each read by current site, template, account identity, credential, model subset, required revision floor and matching price card. Only public names and labels belong in a customer directory. Customer balances, payment status, credentials, supplier details and request bodies are outside this projection.
+
+Treat the result as display evidence at the statement snapshot. It cannot prove that a matching replica is running, check an external restore fence, promise live capacity, cover a specific tool request or authorize a send. The gateway rechecks the release and grant on admission. Missing, expired or inconsistent directory evidence must not fall back to a cached catalog.
 
 ## Single-call extension
 
