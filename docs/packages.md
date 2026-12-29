@@ -230,6 +230,32 @@ Enable `call_history` on the connector. Policy and preview use `tools: true` for
 
 Upgrade all archive readers first. In a copy of the [discovery site](../examples/discovery.json), replace the Chat archive entry with `{"file":"packages/grouped/local-chat.legato","sha256":"6c34c1cd6395fb4162db0578be328dbbfe18f8474cfbc4e21b8db56c7a16e25a"}`. This example replaces live Chat tool support with history and text replies. Check the peer and explicitly approve the revision in isolation. To roll back, approve the previous pins in a new revision. Earlier receipts retain their original evidence.
 
+### Grouped history with new calls
+
+The [Chat 1.7.0 protocol](../examples/packages/turns/chat.json) and [connector](../examples/packages/turns/local-chat.json) let the caller offer new functions on the same turn as [grouped history](#grouped-function-history). Add the following top-level field to that example request. Both prior results are still required. Only `lookup` is available for this turn.
+
+```json
+{
+  "tools": [
+    {"type": "function", "function": {
+      "name": "lookup", "strict": true,
+      "parameters": {
+        "type": "object", "properties": {"term": {"type": "string"}},
+        "required": ["term"], "additionalProperties": false
+      }
+    }}
+  ]
+}
+```
+
+Use `request.tools` together with a [closed catalog](#closed-function-definitions) matching the history tag, function name field and exact ordered signatures. Each definition contains the tag and a nested object under the history `method` field. This object holds the name, strict flag, schema and optional description. The connector approves both `tools` and `call_history` or neither. A plain request can use either connector. History alone cannot authorize a new call. Policy preview uses `tools: true` for either form of tool input.
+
+- For [JSON](../internal/gateway/testdata/turns.json), `response.tools.object` supplies the completion tag in the kind field from [single-answer streams](#single-answer-marker-streams). Use the same identity fields, one choice at index zero, the approved speaker and a dedicated call finish. Return either nonblank text or 1–32 calls with absent, null or empty text. Call IDs must be unique and fresh across the history and result. Each name must occur in this request's definitions. All decoded argument strings together can use up to 512 KiB.
+- For [SSE](../internal/gateway/testdata/turns.sse), append a blank line to the fixture. Open calls in ascending index order from zero with the entire ID, tag, name and a string argument fragment, possibly empty. Later fragments may interleave. Supply just the index and a method object with a nonempty argument fragment. Each index can occur once per frame. The call finish checks the assembled arguments. A role frame may already be visible. The gateway holds every call frame through the final marker and terminal commit within the 1 MiB tail limit. Wait for the complete reply before using any call. Legato executes no function.
+- Both formats require matching call selectors, a direct connector and cumulative token billing. Only declared counters are accepted. Check the [transport tests](../internal/gateway/turns_test.go) and [rejection cases](../internal/gateway/turns_contract_test.go). This profile excludes mixed text and call output, arbitrary schemas, client-added fields and private continuations.
+
+Upgrade all package readers. To try it locally, replace the Chat pin in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/turns/local-chat.legato","sha256":"8b2a641623a834c7b2a739784c040db9f111a29bef8970f2ec5990cc6d9679a4"}`. Change the fixture model from `native` to `local-demo` at that peer. Review and approve the new configuration explicitly. To disable the capability, restore the earlier pins under a new revision. Existing receipts keep their original evidence.
+
 ### Completed calls alongside new definitions
 
 To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.

@@ -59,12 +59,19 @@ func (g *GroupedHistory) acceptGroup(i *TextItems, item object, s *historyState)
 		return false
 	}
 	return validObjects(item[g.Calls], maxCalls, func(call object) bool {
-		id := stringValue(call[g.ID])
-		if len(call) != 3 || !g.Tag.matches(call) || !contract.ID(id) {
-			return false
-		}
-		method, err := scanObject(call[g.Method], false)
-		return err == nil && len(method) == 2 &&
-			s.open(id, stringValue(method[g.Name]), stringValue(method[g.Arguments]), g.Functions)
+		id, name, args, ok := g.call(call)
+		return ok && s.open(id, name, args, g.Functions)
 	})
+}
+
+func (g *GroupedHistory) call(item object) (id, name, args string, ok bool) {
+	id = stringValue(item[g.ID])
+	if len(item) != 3 || !g.Tag.matches(item) || !contract.ID(id) {
+		return "", "", "", false
+	}
+	method, err := scanObject(item[g.Method], false)
+	if err != nil || len(method) != 2 || method[g.Arguments].Kind() != '"' {
+		return "", "", "", false
+	}
+	return id, stringValue(method[g.Name]), stringValue(method[g.Arguments]), true
 }

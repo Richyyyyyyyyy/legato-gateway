@@ -57,7 +57,7 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	case s.Tools:
 		if s.Catalog != nil {
 			in.functions = make(map[string]bool)
-			in.Tools = s.Catalog.accepts(v, in.functions)
+			in.Tools = s.Catalog.accepts(v, in.functions, s.groupedTools())
 			return in.Tools
 		}
 		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })

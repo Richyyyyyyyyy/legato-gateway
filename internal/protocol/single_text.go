@@ -26,7 +26,7 @@ type SingleText struct {
 
 func (t SingleText) valid(p Protocol) bool {
 	s, r, u := p.Stream, p.Response, p.Usage
-	if s.Marker == "" || p.Request.Tools != "" || u.Mode != "cumulative" || u.Alternate != "" ||
+	if s.Marker == "" || p.Request.Tools != "" && p.Request.groupedTools() == nil || u.Mode != "cumulative" || u.Alternate != "" ||
 		len(t.Metadata) > 4 || !contract.ID(t.Value) || !contract.ID(t.Speaker) {
 		return false
 	}
@@ -50,6 +50,7 @@ func (t SingleText) valid(p Protocol) bool {
 }
 
 type singleTextState struct {
+	hasText  bool
 	roleOnly bool
 	id       string
 	created  int64
@@ -64,7 +65,7 @@ func (s *streamState) validChunk(o object, observed bool) bool {
 	group, delta, _ := strings.Cut(s.spec.Chunk, ".0.")
 	_, finish, _ := strings.Cut(s.Protocol.Response.Finish, ".0.")
 	first := s.single.id == ""
-	if !s.sameAnswer(o, group) {
+	if !s.sameAnswer(o, group, t.Value) {
 		return false
 	}
 	if emptyList(o[group]) {
@@ -79,7 +80,7 @@ func (s *streamState) validChunk(o object, observed bool) bool {
 		}
 		last := hasValue(choice[finish])
 		d, err := choice.unwrap(delta)
-		if err != nil || !last && observed || !s.textDelta(d, first, last) {
+		if err != nil || !last && observed || !s.validDelta(d, first, last) {
 			return false
 		}
 		s.single.roleOnly = first && !last && s.firstTextOn != "" && t.roleOnly(o, d)
@@ -87,7 +88,7 @@ func (s *streamState) validChunk(o object, observed bool) bool {
 	})
 }
 
-func (s *streamState) sameAnswer(o object, group string) bool {
+func (s *streamState) sameAnswer(o object, group, kind string) bool {
 	t := s.spec.SingleText
 	for key, raw := range o {
 		switch key {
@@ -98,7 +99,7 @@ func (s *streamState) sameAnswer(o object, group string) bool {
 			}
 		}
 	}
-	if stringValue(o[t.Kind]) != t.Value || stringValue(o[s.Protocol.Response.Model]) != s.Native {
+	if stringValue(o[t.Kind]) != kind || stringValue(o[s.Protocol.Response.Model]) != s.Native {
 		return false
 	}
 	id, raw := stringValue(o[t.ID]), o[t.Created]
@@ -124,7 +125,9 @@ func (s *streamState) textDelta(d object, first, last bool) bool {
 			if hasValue(raw) && raw.Kind() != '"' {
 				return false
 			}
-			if strings.TrimSpace(stringValue(raw)) != "" {
+			text := stringValue(raw)
+			s.single.hasText = s.single.hasText || text != ""
+			if strings.TrimSpace(text) != "" {
 				s.single.visible = true
 			}
 		default:

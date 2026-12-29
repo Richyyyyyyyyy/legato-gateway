@@ -46,11 +46,8 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
-		if s.Items.Grouped != nil && s.Tools != "" {
-			return errors.New("grouped_history cannot authorize new tool definitions")
-		}
 		if !s.compatibleHistory() {
-			return errors.New("history with tools requires returned item fields and a matching function catalog")
+			return errors.New("history with tools requires matching call fields and a closed function catalog")
 		}
 		return s.Items.validate()
 	default:
@@ -138,6 +135,10 @@ func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 	in.CallHistory = len(history.seen) != 0
 	in.summaryHistory = history.hasSummary
 	in.previous = history.reserved
+	if i.Grouped != nil {
+		// Completed calls have false pending flags. Preserve their IDs.
+		in.previous = history.seen
+	}
 	if !ok || !history.complete() {
 		return false
 	}

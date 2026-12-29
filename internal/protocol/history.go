@@ -66,6 +66,11 @@ func (h CallHistory) validate(i TextItems) error {
 }
 
 func (s RequestSpec) compatibleHistory() bool {
+	if g := s.groupedTools(); g != nil {
+		c := s.Catalog
+		return c != nil && c.Tag == g.Tag && c.Name == g.Name &&
+			maps.EqualFunc(c.Functions, g.Functions, slices.Equal[[]string])
+	}
 	if s.Items == nil || s.Items.History == nil {
 		return true
 	}
