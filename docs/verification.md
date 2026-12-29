@@ -4,6 +4,18 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Request parsing and settlement
+
+The [request benchmarks](../internal/protocol/request_bench_test.go) include short messages, large text and many messages. Also run the [wide object](../internal/protocol/json_bench_test.go) and [guarded response](../internal/protocol/guard_bench_test.go) benchmarks. Report memory and elapsed time separately. An improvement on long text need not carry over to short requests, wide objects or stream fragments.
+
+```sh
+go test -run '^$' -bench 'Benchmark(MessageRoundTrip|WideObject|GuardedResponse|GuardedStream)$' -benchmem -count=5 ./internal/protocol
+```
+
+With a dedicated test database, the [delivery tests](../internal/journal/delivery_batch_test.go) suppress one terminal write at a time. Confirmation and both rows must roll back together. A [binding failure](../internal/journal/delivery_binding_test.go) leaves delivery pending and returns the connection. The [queue tests](../internal/journal/settlement_batch_test.go) and [account retry](../internal/gateway/settlement_retry_test.go) exercise a failed final update, a preserved hold and a single successful close. The account fixture advances the retry time explicitly.
+
+The [blocked wallet test](../internal/journal/worker_test.go) holds a wallet lock without sending wake-ups. Another wallet must settle before unlock. Each receipt closes once. The test checks progress and ledger effects. It does not measure the exact scheduling delay. Recovery does not resend a model request.
+
 ## Function calls and returned history
 
 The [local function package](packages.md#local-function-example) binds an explicit definition catalog and a closed response shape. [Protocol checks](../internal/protocol/function_events_test.go) cover reversed call completion order, changed names and arguments, missing frames, prior IDs, stopped streams and the retained tail limit. The gateway buffers the function branch until it can verify the complete result. An initial response event can already have been delivered. A client must handle an interrupted body even after terminal validation at the gateway.

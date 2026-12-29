@@ -56,7 +56,7 @@ One logical request can have multiple attempts. Only one attempt may be active a
 
 A scoped, versioned session hint is a preference when context can move. Private continuations and asynchronous ownership are future contracts. The shipped profiles reject unsupported top-level operations.
 
-The database represents pending work on the request row. A committed `due_at` is a durable wake-up. A worker uses `FOR UPDATE SKIP LOCKED`, updates the original hold, appends balanced entries and clears the wake-up in one transaction. A lost notification changes latency only. No transaction spans the upstream network wait. A separate completion pool protects finalization when new admissions are saturated.
+The database represents pending work on the request row. A committed `due_at` is a durable wake-up. A worker uses `FOR UPDATE SKIP LOCKED`, updates the original hold, appends balanced entries and clears the wake-up in one transaction. The regular worker polls after a lost notification. If a single reconciliation takes longer than 75 ms, one more worker can claim due receipts so an unrelated account can progress while a close is blocked. After an empty poll this helper waits at least 250 ms before another check. Together they use at most two of the four completion connections for recovery. A blocked pair can still delay settlement. There is no guarantee that notification order matches receipt order. No transaction spans the upstream network wait. A separate completion pool protects finalization when new admissions are saturated.
 
 | Crash point | Recovery in this release |
 | --- | --- |

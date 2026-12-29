@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
@@ -51,23 +52,22 @@ func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *mete
 // returning permission to write the withheld final bytes. The result is not
 // billable until a distinct delivery transaction succeeds.
 func (s Store) Complete(ctx context.Context, t Ticket, status int, e meter.Evidence) (meter.Evidence, error) {
-	err := database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
-		a, err := lock(ctx, tx, t, "sent")
-		if err != nil {
-			return err
-		}
+	var a active
+	err := database.TxBatch(ctx, s.DB.Finish, func(b *pgx.Batch) {
+		b.Queue(lockActive, t.lockArgs("sent")...).QueryRow(a.scan)
+	}, func(tx pgx.Tx) error {
 		charge, err := s.price(ctx, tx, t, a, &e)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE attempts SET state='succeeded',status=$2,evidence=$3,finished_at=clock_timestamp() WHERE id=$1`, t.Attempt, status, e)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE requests SET state='succeeded',output_started=true,delivery='pending',
+		// Both updates are provisional. A missing row or a failed second
+		// write must also roll back procurement confirmation.
+		var b pgx.Batch
+		b.Queue(`UPDATE attempts SET state='succeeded',status=$2,evidence=$3,finished_at=clock_timestamp() WHERE id=$1`, t.Attempt, status, e).Exec(expectOne(ErrLost))
+		b.Queue(`UPDATE requests SET state='succeeded',output_started=true,delivery='pending',
    charge=$2,updated_at=clock_timestamp(),due_at=greatest(deadline,clock_timestamp())+interval '5 seconds'
-   WHERE id=$1`, t.Request, charge)
-		return err
+   WHERE id=$1`, t.Request, charge).Exec(expectOne(ErrLost))
+		return tx.SendBatch(ctx, &b).Close()
 	})
 	return e, err
 }
@@ -78,17 +78,21 @@ func (s Store) Delivered(ctx context.Context, t Ticket, written bool) error {
 	if written {
 		delivery = "written"
 	}
-	return database.Tx(ctx, s.DB.Finish, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE requests SET delivery=$3,updated_at=clock_timestamp(),
+	// Read affinity from the locked request, never a caller's ticket copy.
+	var affinity bool
+	return database.TxBatch(ctx, s.DB.Finish, func(b *pgx.Batch) {
+		b.Queue(`UPDATE requests SET delivery=$3,updated_at=clock_timestamp(),
    due_at=CASE WHEN mode='delegated' OR ($3='written' AND (charge IS NOT NULL OR account_quote IS NOT NULL)) THEN now() ELSE expires_at END
-   WHERE id=$1 AND current_id=$2 AND state='succeeded' AND delivery='pending' AND settlement='open'`, t.Request, t.Attempt, delivery)
-		if err != nil {
+   WHERE id=$1 AND current_id=$2 AND state='succeeded' AND delivery='pending' AND settlement='open'
+   RETURNING session_hash<>''`, t.Request, t.Attempt, delivery).QueryRow(func(row pgx.Row) error {
+			err := row.Scan(&affinity)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrLost
+			}
 			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrLost
-		}
-		if written {
+		})
+	}, func(tx pgx.Tx) error {
+		if written && affinity {
 			return bindSession(ctx, tx, t.Request)
 		}
 		return nil

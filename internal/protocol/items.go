@@ -160,6 +160,8 @@ func validObjects(v jsontext.Value, maximum int, accept func(object) bool) bool 
 	return objectArray(v, maximum, false, accept)
 }
 
+// Objects passed to accept borrow their value bytes until it returns.
+// Callers retaining a raw field must clone it first.
 func objectArray(v jsontext.Value, maximum int, allowEmpty bool, accept func(object) bool) bool {
 	if v.Kind() != '[' {
 		return false
@@ -180,7 +182,8 @@ func objectArray(v jsontext.Value, maximum int, allowEmpty bool, accept func(obj
 		if err != nil {
 			return false
 		}
-		item, err := parseObject(raw)
+		// The callback must finish before the array decoder advances.
+		item, err := scanObject(raw, false)
 		if err != nil || !accept(item) {
 			return false
 		}

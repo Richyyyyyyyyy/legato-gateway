@@ -12,29 +12,72 @@ type object map[string]jsontext.Value
 
 var ErrInvalid = errors.New("invalid protocol data")
 
-// Bound nesting and fan-out before allocating maps. jsontext rejects duplicate
-// names (including escaped aliases), invalid UTF-8 and incomplete documents.
+// parseObject keeps raw values after the caller reuses the input buffer.
 func parseObject(raw []byte) (object, error) {
+	return scanObject(raw, true)
+}
+
+// Bound the provisional index independently of the document token
+// limit. Unusually wide objects fall back to the original bounded decode.
+const indexedMembers = 64
+
+// jsontext owns all syntax checks, including UTF-8 and escaped duplicate
+// names. Record the outer member boundaries during the existing limit
+// walk instead of decoding the complete document again.
+func scanObject(raw []byte, retain bool) (object, error) {
 	if jsontext.Value(raw).Kind() != '{' {
 		return nil, ErrInvalid
 	}
 	d := jsontext.NewDecoder(bytes.NewBuffer(raw))
-	for n := 0; ; n++ {
-		if n >= 131072 || d.StackDepth() > 64 {
+	out := make(object)
+	var name string
+	var start int64
+	for range 131072 {
+		token, err := d.ReadToken()
+		if err != nil || d.StackDepth() > 64 {
 			return nil, ErrInvalid
 		}
-		if _, err := d.ReadToken(); err != nil {
+		switch d.StackDepth() {
+		case 0:
+			if len(bytes.TrimLeft(raw[d.InputOffset():], " \t\r\n")) != 0 {
+				return nil, ErrInvalid
+			}
+			return finishObject(raw, out, retain)
+		case 1:
+			// The decoder counts both keys and values. Nested values return
+			// here exactly once, on their closing delimiter.
+			_, count := d.StackIndex(1)
+			if count > 2*indexedMembers {
+				out = nil
+				continue
+			}
+			if count == 0 {
+				continue
+			}
+			if count%2 == 1 {
+				name, start = token.String(), d.InputOffset()
+				continue
+			}
+			// Between an already validated key and its value only the separator
+			// and JSON whitespace are possible. InputOffset excludes trailing space.
+			end := d.InputOffset()
+			out[name] = bytes.TrimLeft(raw[start:end:end], " :\t\r\n")
+		}
+	}
+	return nil, ErrInvalid
+}
+
+func finishObject(raw []byte, out object, retain bool) (object, error) {
+	if out == nil {
+		if err := json.Unmarshal(raw, &out); err != nil {
 			return nil, ErrInvalid
 		}
-		if d.StackDepth() == 0 {
-			break
+	} else if retain {
+		for key, v := range out {
+			out[key] = v.Clone()
 		}
 	}
-	var o object
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return nil, ErrInvalid
-	}
-	return o, nil
+	return out, nil
 }
 
 // A client may match a declared wire name case-insensitively. Reject

@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**v0.8.0 adds [closed function calls](docs/packages.md#local-function-example) for JSON and named streams.** An optional package can specify the allowed names and required text fields. A request can return completed calls as history while separately authorizing new ones. The gateway checks interleaved arguments against the final reply. It never executes a function. [See what the loopback tests cover](docs/verification.md#function-calls-and-returned-history).
+**[v0.8.1](docs/releases/v0.8.1.md)** reduces repeated JSON parsing and database exchanges. If one settlement stalls, a second worker can claim unrelated receipts. See the [recovery checks](docs/verification.md#request-parsing-and-settlement) and [connection budget](docs/operations.md#start-and-inspect).
+
+**v0.8.0 added [closed function calls](docs/packages.md#local-function-example) for JSON and named streams.** An optional package can specify the allowed names and required text fields. A request can return completed calls as history while separately authorizing new ones. The gateway checks interleaved arguments against the final reply. It never executes a function. [See what the loopback tests cover](docs/verification.md#function-calls-and-returned-history).
 
 **v0.7.0 added optional [ordered text events](docs/packages.md#ordered-single-text-streams), [single-answer streams](docs/packages.md#single-answer-marker-streams) and a [read-only account catalog](docs/account-v1.md#read-only-template-catalog).** A matching protocol and connector can also release the [first text after a role frame](docs/packages.md#early-text-after-a-role-frame) while the gateway waits for final usage. Existing packages retain their original framing. Review [migration 017](docs/operations.md#upgrade-an-existing-site) before upgrading.
 
