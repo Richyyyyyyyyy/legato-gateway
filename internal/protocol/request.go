@@ -16,13 +16,14 @@ type Input struct {
 	Streaming           bool
 	Tools               bool
 	CallHistory         bool
+	summaryHistory      bool
 	body                object
 }
 
-// AcceptsToolInput checks the two independent transport permissions. Only
+// AcceptsToolInput checks transport permissions independently. Only
 // a live definition can authorize tool output in Exchange.
 func (c Connector) AcceptsToolInput(in Input) bool {
-	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory)
+	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary)
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
@@ -135,7 +136,7 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 
 func (c Connector) check(s RequestSpec, out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
-	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory {
+	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory || check.summaryHistory != in.summaryHistory {
 		return ErrInvalid
 	}
 	if check.projected != nil || !c.sameOptions(in.body, check.body) {

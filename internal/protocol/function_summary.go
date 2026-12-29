@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"strings"
 
@@ -65,15 +66,19 @@ func (s *functionResults) summary(x Exchange, item object, id string) bool {
 		return false
 	}
 	shape := f.Prefix.Shape
-	tag := x.Protocol.Request.Catalog.Tag.Field
-	total := 0
-	ok := validObjects(item[shape.Parts], maxSummaryParts, func(part object) bool {
-		text := stringValue(part[f.Text])
-		total += len(text)
-		return len(part) == 2 && stringValue(part[tag]) == shape.Part && strings.TrimSpace(text) != "" && total <= maxSummaryBytes
-	})
+	_, ok := summaryText(item[shape.Parts], x.Protocol.Request.Catalog.Tag.Field, f.Text, shape.Part)
 	if ok {
 		s.prefix = id
 	}
 	return ok
+}
+
+func summaryText(raw jsontext.Value, tag, textField, kind string) (int, bool) {
+	total := 0
+	ok := validObjects(raw, maxSummaryParts, func(part object) bool {
+		text := stringValue(part[textField])
+		total += len(text)
+		return len(part) == 2 && stringValue(part[tag]) == kind && strings.TrimSpace(text) != "" && total <= maxSummaryBytes
+	})
+	return total, ok
 }

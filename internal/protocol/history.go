@@ -25,9 +25,10 @@ type CallHistory struct {
 // ReturnedCall permits a previously completed item to retain its item
 // identity and status. The peer still receives client-supplied history.
 type ReturnedCall struct {
-	Decoded string  `json:"decoded_arguments,omitempty"`
-	ID      string  `json:"id"`
-	Status  ItemTag `json:"status"`
+	Summary *ReturnedSummary `json:"summary,omitempty"`
+	Decoded string           `json:"decoded_arguments,omitempty"`
+	ID      string           `json:"id"`
+	Status  ItemTag          `json:"status"`
 }
 
 // HasCallHistory is independent of whether a live catalog was supplied.
@@ -41,6 +42,12 @@ func (h CallHistory) validate(i TextItems) error {
 	}
 	fields := []string{i.Actor, i.Text, i.Tag.Field, h.ID, h.Name, h.Arguments, h.Output}
 	if h.Returned != nil {
+		if s := h.Returned.Summary; s != nil {
+			if !s.valid(i, h) {
+				return errors.New("invalid returned summary fields")
+			}
+			fields = append(fields, s.Shape.Parts)
+		}
 		fields = append(fields, h.Returned.ID, h.Returned.Status.Field)
 		if h.Returned.Decoded != "" {
 			fields = append(fields, h.Returned.Decoded)
@@ -77,7 +84,7 @@ func (p Protocol) compatibleRoundTrip() bool {
 	}
 	f, r := p.Response.Functions, p.Response
 	h := p.Request.Items.History
-	return f != nil && h.Returned != nil && h.Returned.ID == f.ID && h.Returned.Status.Field == r.Finish &&
+	return f != nil && h.Returned != nil && h.Returned.matchesSummary(f) && h.Returned.ID == f.ID && h.Returned.Status.Field == r.Finish &&
 		len(r.Success) == 1 && h.Returned.Status.Value == r.Success[0] && h.Call == f.Call && h.ID == f.CallID && h.Arguments == f.Arguments &&
 		p.Request.Items.Tag.Value == f.Answer.Item
 }
@@ -85,12 +92,13 @@ func (p Protocol) compatibleRoundTrip() bool {
 // A group may contain parallel calls and results in any matching order.
 // Once results start, all must arrive before the next call or message.
 type historyState struct {
-	project   bool
-	reserved  map[string]bool
-	seen      map[string]bool // true while the result is still missing
-	pending   int
-	resolving bool
-	size      int
+	prefixed, hasSummary bool
+	project              bool
+	reserved             map[string]bool
+	seen                 map[string]bool // true while the result is still missing
+	pending              int
+	resolving            bool
+	size                 int
 }
 
 func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
@@ -113,6 +121,9 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 		s.seen[id] = false
 		s.pending--
 		s.resolving = s.pending != 0
+		if !s.resolving {
+			s.prefixed = false
+		}
 	default:
 		return false
 	}
@@ -121,6 +132,9 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 
 func (s *historyState) acceptCall(h *CallHistory, item object, id string) bool {
 	if _, used := s.seen[id]; used || s.resolving || len(s.seen) >= maxCalls {
+		return false
+	}
+	if s.prefixed && len(item) == 4 {
 		return false
 	}
 	if h.Returned == nil {

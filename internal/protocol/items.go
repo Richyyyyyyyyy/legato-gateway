@@ -113,14 +113,15 @@ func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 	ok := validObjects(v, 1024, func(item object) bool {
 		if i.History != nil && i.Tag != nil && item[i.Tag.Field] != nil {
 			if kind := stringValue(item[i.Tag.Field]); kind != i.Tag.Value {
-				return history.accept(i.History, kind, item)
+				return history.acceptRecord(i, kind, item)
 			}
 		}
-		return history.pending == 0 && i.validMessage(item, &remaining)
+		return history.complete() && i.validMessage(item, &remaining)
 	})
 	in.CallHistory = len(history.seen) != 0
+	in.summaryHistory = history.hasSummary
 	in.previous = history.reserved
-	if !ok || history.pending != 0 {
+	if !ok || !history.complete() {
 		return false
 	}
 	if history.project {
