@@ -420,6 +420,8 @@ Use [migration 018](operations.md#response-reference-checks) before trying the c
 
 ### Native text continuation on loopback
 
+For an end-to-end example, start with the [built-in simulator](quickstart.md#try-a-stored-text-turn), [dedicated site](../examples/continuation.json) and [two-turn client](../examples/continuation.py). The separate discovery configuration below is for operators supplying their own compatible test peer.
+
 The optional [Responses 1.11.0 protocol](../examples/packages/continuation/responses.json) and [connector](../examples/packages/continuation/local-responses.json) use [response evidence](#response-reference-evidence) from a credential-free local peer. This separate profile accepts only text. Unlike the evidence-only example it requires an explicit storage request on **every** turn. It does not enable tools, delegated traffic, session hints, private state transfer or arbitrary options.
 
 Use a new isolated database with migration 018 and the [discovery example](../examples/discovery.json). In a copy next to that file, replace its Responses pin with `{"file":"packages/continuation/local-responses.legato","sha256":"358a232d4b40fe554c482dab0b42f9a6f3463d1e05748ab72efcc752249af5b4"}`. Configure a dedicated synthetic peer on the loopback endpoint using the approved native model name. Require a fresh high-entropy response ID and exclusive ownership of its state namespace. Check the configuration and approve it explicitly. Earlier approved replies cannot seed this example.
