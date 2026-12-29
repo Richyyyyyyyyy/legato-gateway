@@ -133,6 +133,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 type Connector struct {
 	OptionConstraints
 	Continuation      bool              `json:"continuation,omitzero"`
+	HTTPSContinuation bool              `json:"https_continuation,omitzero"`
 	ResponseReference bool              `json:"response_reference,omitzero"`
 	FirstTextOn       string            `json:"first_text_on,omitempty"`
 	PublicSummary     bool              `json:"public_summary,omitzero"`

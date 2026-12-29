@@ -59,6 +59,7 @@ type Model struct {
 }
 
 type Target struct {
+	StateScope   *StateScope     `json:"state_scope,omitzero"`
 	CapacityPool OptionalID      `json:"capacity_pool,omitzero"`
 	ProxyEnv     string          `json:"proxy_env,omitempty"`
 	Signals      *policy.Signals `json:"signals,omitempty"`
@@ -135,7 +136,7 @@ type Runtime struct {
 	CapacityPools map[string]CapacityPool
 	Wallets       map[string]Wallet
 	auth          map[[32]byte]string
-	outbound      map[[32]byte]bool
+	outbound      map[[32]byte]bool // present for all bindings, true for exclusive state credentials
 }
 
 func (r *Runtime) Authenticate(secret string) (Key, bool) {
@@ -147,7 +148,8 @@ func (r *Runtime) Authenticate(secret string) (Key, bool) {
 // environment was changed after startup.
 func (r *Runtime) UsesSecret(digest [32]byte) bool {
 	_, key := r.auth[digest]
-	return key || r.outbound[digest]
+	_, bound := r.outbound[digest]
+	return key || bound
 }
 
 func (r *Runtime) Close() {
@@ -291,7 +293,10 @@ func (c *Config) defaults() error {
 	if err := c.checkAuthority(); err != nil {
 		return err
 	}
-	return c.checkLimits()
+	if err := c.checkLimits(); err != nil {
+		return err
+	}
+	return c.checkStateBindings()
 }
 
 func (c Config) checkLimits() error {
@@ -421,17 +426,37 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 		return errors.New("missing approved proxy endpoint")
 	}
 	binding := egress.Binding{Credential: secret(t.Credential), Proxy: proxy}
-	s, err := egress.New(t.Endpoint, a.Connector.Spec, binding)
+	if t.StateScope != nil {
+		// Retention is a live permit bound. Snapshot the approved value.
+		scope := *t.StateScope
+		t.StateScope = &scope
+	}
+	s, err := r.newSender(t, a, m, binding)
 	if err != nil {
 		return err
-	}
-	for _, digest := range binding.SecretDigests() {
-		r.outbound[digest] = true
 	}
 	r.Targets[t.ID] = Deployment{t, a.Connector.Spec, s}
 	r.connectorTargets[t.Connector] = append(r.connectorTargets[t.Connector], t.ID)
 	r.modelTargets[t.Model] = append(r.modelTargets[t.Model], t.ID)
 	return nil
+}
+
+func (r *Runtime) newSender(t Target, a bundle.Archive, m Model, binding egress.Binding) (*egress.Sender, error) {
+	if err := r.checkStateScope(t, a, m, binding.Credential); err != nil {
+		return nil, err
+	}
+	s, err := egress.New(t.Endpoint, a.Connector.Spec, binding)
+	if err != nil {
+		return nil, err
+	}
+	for _, digest := range binding.SecretDigests() {
+		if exclusive, used := r.outbound[digest]; used && (exclusive || t.StateScope != nil) {
+			s.Close()
+			return nil, errScope
+		}
+		r.outbound[digest] = t.StateScope != nil
+	}
+	return s, nil
 }
 
 func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageSpec) error {
@@ -451,7 +476,7 @@ func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageS
 }
 
 func (t Target) validateReferences(spec protocol.Connector) error {
-	if spec.Continuation && (t.Endpoint.LocalIP != "127.0.0.1" || t.ProxyEnv != "" || t.Credential != "") {
+	if spec.Continuation && !spec.HTTPSContinuation && (t.Endpoint.LocalIP != "127.0.0.1" || t.ProxyEnv != "" || t.Credential != "") {
 		return errors.New("continuation is limited to a direct credential-free loopback peer")
 	}
 	if t.ProxyEnv != "" && !proxyRef.MatchString(t.ProxyEnv) {

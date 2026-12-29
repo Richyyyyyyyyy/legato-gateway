@@ -42,7 +42,7 @@ func (r *Runtime) registerSecret(id, raw string) error {
 		return errors.New("secret must have 32..256 URL-safe characters")
 	}
 	h := sha256.Sum256([]byte(raw))
-	if r.auth[h] != "" {
+	if r.auth[h] != "" || r.outbound[h] {
 		return errors.New("credentials cannot be shared between keys")
 	}
 	r.auth[h] = id

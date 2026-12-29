@@ -15,11 +15,11 @@ import (
 const referenceLock = `SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea,'hex'), 17018))`
 
 type continuation struct {
-	key      site.Key
-	digest   [32]byte
-	attempt  string
-	finished time.Time
-	until    time.Time
+	key            site.Key
+	digest         [32]byte
+	attempt        string
+	sent, finished time.Time
+	until          time.Time
 }
 
 // Constrain the ordinary decision. No preference, alternate policy or
@@ -43,7 +43,7 @@ func (s Store) pinContinuation(ctx context.Context, tx pgx.Tx, head site.Release
 	if origin.model.ID != m.ID || !s.Runtime.Targets[origin.target].Spec.Continuation {
 		return nil, site.ErrDenied
 	}
-	until := origin.finished.Add(time.Duration(spec.Seconds) * time.Second)
+	until := origin.expires(spec.Seconds, s.Runtime.Targets[origin.target].StateScope)
 	now := time.Now()
 	if origin.finished.After(now) || !now.Before(until) {
 		return nil, site.ErrDenied
@@ -55,7 +55,24 @@ func (s Store) pinContinuation(ctx context.Context, tx pgx.Tx, head site.Release
 			c.Excluded = "reference_owner"
 		}
 	}
-	return &continuation{key: i.Key, digest: digest, attempt: origin.attempt, finished: origin.finished, until: until}, nil
+	return &continuation{key: i.Key, digest: digest, attempt: origin.attempt, sent: origin.sent, finished: origin.finished, until: until}, nil
+}
+
+// A remote retention promise may start before the reply completes.
+// Use our earlier send permit as the conservative start of that window.
+func (o referenceOrigin) expires(seconds int, scope *site.StateScope) time.Time {
+	end := o.finished.Add(time.Duration(seconds) * time.Second)
+	if scope == nil {
+		return end
+	}
+	if o.sent.IsZero() || o.sent.After(o.finished) {
+		return time.Time{}
+	}
+	retained := o.sent.Add(time.Duration(scope.RetentionSeconds) * time.Second)
+	if retained.Before(end) {
+		return retained
+	}
+	return end
 }
 
 func (s Store) recheckParent(ctx context.Context, tx pgx.Tx, head site.Release, t *Ticket) error {
@@ -72,7 +89,7 @@ func (s Store) recheckParent(ctx context.Context, tx pgx.Tx, head site.Release, 
 	if err != nil {
 		return err
 	}
-	if origin.attempt != parent.attempt || !origin.finished.Equal(parent.finished) || origin.target != t.Target || origin.model.ID != t.Model.ID || t.Version != 1 {
+	if origin.attempt != parent.attempt || !origin.sent.Equal(parent.sent) || !origin.finished.Equal(parent.finished) || origin.target != t.Target || origin.model.ID != t.Model.ID || t.Version != 1 {
 		return site.ErrDenied
 	}
 	if t.grantUntil.IsZero() || parent.until.Before(t.grantUntil) {

@@ -26,9 +26,9 @@ func (c Continuation) valid(p Protocol) bool {
 
 func (c Connector) acceptsContinuation(r RequestSpec) bool {
 	if r.Continuation == nil {
-		return !c.Continuation
+		return !c.Continuation && !c.HTTPSContinuation
 	}
-	return c.Continuation && c.ResponseReference && c.SessionHeader == "" && c.Auth == nil &&
+	return c.Continuation && c.ResponseReference && c.SessionHeader == "" && (c.Auth != nil) == c.HTTPSContinuation &&
 		c.Decline == nil && len(c.Rename) == 0 && c.AttemptHeader == "" && len(c.Headers) == 0
 }
 

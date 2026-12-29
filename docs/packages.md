@@ -442,6 +442,12 @@ Wait for the complete reply and the [reference check](operations.md#response-ref
 
 The [loopback tests](../internal/gateway/continuation_test.go) cover ownership and a competing observation. The [contract tests](../internal/gateway/continuation_contract_test.go) cover storage consent and transport limits. They establish no external provider support or retention guarantee. Drain the installation and restore earlier pins with a new approval to disable continuation. Clear the synthetic peer's state separately.
 
+### Reviewed HTTPS continuation
+
+An independent site approval can authorize a new connector for the [same text contract](#native-text-continuation-on-loopback) on a direct HTTPS target. Existing loopback connectors cannot contact HTTPS suppliers with credentials. Declare `continuation: true`, `response_reference: true`, `https_continuation: true` and the exact outbound `auth` header on a new connector version. No request renames, fixed labels, proxy, session header, attempt header or refusal-based switching is available. Responses must still match the closed JSON or ordered stream format. The peer must explicitly support storage, accept the previous ID under the approved account, and report the full billed context within the model limit.
+
+Review the [site scope and timing](operations.md#retained-context-on-https) separately from the protocol. See the [synthetic approval tests](../internal/site/state_scope_test.go). They build and check a private sample locally and simulate the journal transitions without making an HTTPS request. They do not establish live compatibility or confirm external retention.
+
 ### Summaries and function calls
 
 The optional [Responses 1.9.0 protocol](../examples/packages/annotated/responses.json) and [matching connector](../examples/packages/annotated/local-responses.json) extend the [function example](#local-function-example). Replace only the Responses archive in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/annotated/local-responses.legato","sha256":"3a85426dd950143da833e6c34defd2c3357c7b8db597d5ea225acf3360682f52"}`. Keep the copy next to the original file so the relative package paths still resolve. Check the configuration and explicitly approve the new revision in an isolated database.

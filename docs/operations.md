@@ -291,6 +291,22 @@ The [journal](../internal/journal/reference.go) stores a domain-separated SHA-25
 
 This result describes local evidence at lookup time. It cannot prove client consumption or confirm that a peer retained context. It grants no permission to continue or retry. Existing packages, delegated callers and receipts predating migration 018 have no positive lookup. The [tests](../internal/gateway/reference_test.go) use synthetic principals and a local peer.
 
+## Retained context on HTTPS
+
+For a [reviewed HTTPS connector](packages.md#reviewed-https-continuation), use a direct HTTPS origin with explicit [approved public addresses](#egress-and-cost) and no local or proxy setting. Bind a dedicated 32–256 character URL-safe high-entropy upstream credential, a capacity pool, a finite site deadline and bounded non-test procurement terms. The total budget must cover at least one maximum model quote. Existing capacity, price, remaining budget and user authorization checks still run per request. Include all previously stored context in the maximum chargeable input. If that ceiling cannot be established, leave the capability disabled.
+
+Obtain the state owner's independent approval of the exact account, endpoint, limits, retention and scope. Keep that evidence private and attach `state_scope` only to the approved target. Supply `namespace` for the reviewed owner of the retained state, `review` for the independent decision, `retention_seconds` as a positive integer and `approval_sha256` as the digest below. Use distinct IDs per target for both namespace and review. Never share the resolved credential with a second target, proxy or caller. The gateway can compare these assignments only in the current site's bindings. It cannot prove isolation outside this site or verify the provider's account ownership.
+
+The review digest is the lowercase SHA-256 of a compact UTF-8 JSON array of **strings**, without a final newline. Use the following fields in order.
+
+1. `state-scope/v1`, site ID, target ID, namespace, review ID, exact HTTPS origin.
+2. The compact JSON encoding of the ordered `approved_ips` array as one string, the archive's `connector_sha256`, credential environment name and lowercase SHA-256 of the credential bytes.
+3. Internal model ID, effective public model name, native name, decimal model input and output ceilings, decimal retention seconds and the site's `valid_until` in UTC RFC3339Nano.
+
+Use the [encoding example](../internal/site/state_scope_test.go) to check the representation against the [site verifier](../internal/site/state_scope.go). Never log the preimage or generate an approval from an unreviewed installation. The digest binds a decision to inputs. A trusted operator still owns review and publication. Changing a credential under the same name requires a fresh scope approval and full resource publication. The new generation cannot continue earlier responses.
+
+For a previous attempt the retention clock starts conservatively at its recorded send permit. The protocol clock starts at completion. The earlier deadline caps the next write together with site and account deadlines. A slow response can exhaust the retention period before a follow-up arrives. A failed check never moves the private ID to a replacement target. To withdraw access, drain requests and approve a configuration without the reviewed target and connector. Follow the supplier's separate erasure procedure for any retained context.
+
 ## Failure handling
 
 Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and canonical protocol path, including its [approved aliases](#standalone-route-aliases). The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.

@@ -13,7 +13,7 @@ import (
 // Observations remain separate from delivery, settlement and purchasing.
 // Count competing observations before applying ownership filters. A reused
 // ID must not select a winner, even if the other delivery failed.
-const confirmedReference = `SELECT r.model,coalesce(r.public_model,r.model),a.target,a.evidence,o.cost,ref.output_limit,a.id,a.finished_at
+const confirmedReference = `SELECT r.model,coalesce(r.public_model,r.model),a.target,a.evidence,o.cost,ref.output_limit,a.id,a.sent_at,a.finished_at
  FROM requests r
  JOIN releases h ON h.revision=r.revision AND h.generation=r.generation
  JOIN attempts a ON (a.request_id,a.id)=(r.id,r.current_id)
@@ -41,7 +41,7 @@ const confirmedReference = `SELECT r.model,coalesce(r.public_model,r.model),a.ta
 type referenceOrigin struct {
 	model           site.Model
 	target, attempt string
-	finished        time.Time
+	sent, finished  time.Time
 }
 
 // The lookup key is either a local receipt ID or an already validated
@@ -64,7 +64,7 @@ func (s Store) readReference(ctx context.Context, tx pgx.Tx, head site.Release, 
 	var evidence meter.Evidence
 	var cost, limit int64
 	err := tx.QueryRow(ctx, query, selector, key.ID, key.Models, head.Site, head.Generation, head.Fingerprint, s.Runtime.Managed).
-		Scan(&model, &public, &origin.target, &evidence, &cost, &limit, &origin.attempt, &origin.finished)
+		Scan(&model, &public, &origin.target, &evidence, &cost, &limit, &origin.attempt, &origin.sent, &origin.finished)
 	if err != nil {
 		return referenceOrigin{}, err
 	}
