@@ -12,6 +12,9 @@ const (
 )
 
 func (p Protocol) validateRecords() error {
+	if p.Request.Lookup != nil || p.Response.Lookup != nil {
+		return p.validateLookup()
+	}
 	r := p.Response
 	if p.Usage.Unit != "call" {
 		if len(r.RecordFields) != 0 {
@@ -35,6 +38,9 @@ func (s RequestSpec) recordInput() bool {
 }
 
 func (x Exchange) validRecords(o object) bool {
+	if x.Protocol.Response.Lookup != nil {
+		return x.validLookup(o)
+	}
 	r := x.Protocol.Response
 	for name := range o {
 		switch name {

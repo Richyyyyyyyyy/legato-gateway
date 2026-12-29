@@ -1,0 +1,20 @@
+{
+  "name": "local.lookup",
+  "version": "1.1.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/library",
+    "lookup": true,
+    "lookup_context": {
+      "settings": "settings", "choice": {"field": "allowed_callers", "value": "direct"},
+      "flag": "external_web_access", "enabled": false,
+      "items": "input", "tag": {"field": "type", "value": "message"},
+      "actor": {"field": "role", "value": "user"}, "parts": "content",
+      "kind": {"field": "type", "value": "input_text"}, "text": "text"
+    },
+    "streaming": false,
+    "tools": false,
+    "meter_test": {"observation": {"usage": {"requests": 1}}, "expected": {"calls": 1}}
+  }
+}

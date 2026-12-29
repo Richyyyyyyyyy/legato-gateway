@@ -1,0 +1,13 @@
+{
+  "name": "local.lookup",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/library",
+    "lookup": true,
+    "streaming": false,
+    "tools": false,
+    "meter_test": {"observation": {"usage": {"requests": 1}}, "expected": {"calls": 1}}
+  }
+}

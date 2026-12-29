@@ -1,0 +1,33 @@
+{
+  "format": "legato/v1",
+  "site": "query-lab",
+  "procurement_limit": 200,
+  "archives": [
+    {"file": "packages/answer/local-query.legato", "sha256": "200a676a90f37715b6e4a6d02c747809a49a9faef5fc3aaf04faad52232aa5f8"}
+  ],
+  "route_aliases": [{"path": "/catalog-query", "protocol": "text.lookup"}],
+  "models": [
+    {
+      "id": "sample", "protocol": "text.lookup", "max_input": 1024, "max_output": 10,
+      "retail": {"call": 7}
+    }
+  ],
+  "targets": [
+    {
+      "id": "local", "connector": "local.lookup", "model": "sample", "native": "local-demo",
+      "endpoint": {"origin": "http://127.0.0.1:59191", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"call": 3}
+    }
+  ],
+  "policies": [
+    {"id": "default", "rules": [{"id": "only", "when": "always", "order": ["priority"], "attempts": 1}]}
+  ],
+  "keys": [
+    {
+      "id": "developer", "secret_env": "LEGATO_KEY_LOCAL", "mode": "standalone",
+      "models": ["sample"], "regions": ["local"], "policy": "default", "concurrency": 1,
+      "opening_credits": 100, "max_charge": 7
+    }
+  ]
+}

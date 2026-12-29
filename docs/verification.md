@@ -4,6 +4,21 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Single-query answers
+
+Run the [three query examples](packages.md#single-command-text-lookups) from the source root with Go 1.27.5 and the [isolated PostgreSQL test setup](../CONTRIBUTING.md#local-checks). Without the database URL the gateway cases skip. The peers run on loopback and use synthetic data.
+
+```sh
+go test -race -count=1 -v -run '^TestLookup' ./internal/protocol ./internal/gateway
+```
+
+- [Request checks](../internal/protocol/lookup_context_test.go) exercise the original command and a message with one text part. The query and context share a decoded UTF-8 byte limit. The [gateway checks](../internal/gateway/lookup_test.go) reject a different actor, a changed setting and an oversized input before dispatch. Changing the message on a retry returns a conflict without a second send.
+- [Answer checks](../internal/gateway/lookup_answer_test.go) verify one call before the first body write. The example confirms a purchase of 3 test units and charges 7 after successful delivery. An interrupted write preserves the confirmed purchase without posting a customer charge. A missing count, a count of two, an incomplete reply or unexpected fields block the answer. The sent attempt remains unconfirmed and a retry does not contact the peer again.
+- On one database, four successive approvals alternated the full and [projected replies](packages.md#project-a-verified-lookup-answer) from package versions 1.1.0 and 1.2.0. Four new operations produced four purchases. Each retry through the alias returned HTTP 409 and the original request ID. The stored receipts were unchanged.
+
+These checks do not establish live search behavior, the accuracy of references or compatibility with a peer that omits usage. The gateway does not fetch the referenced content.
+
+
 ## Stored text turns
 
 The [local example](quickstart.md#try-a-stored-text-turn) uses two ordinary processes and a disposable PostgreSQL database. A local candidate build and the Python standard-library client returned `saved` in JSON and `oak` in a nine-event stream. Two logical requests produced two reference observations, two captures of three test credits and twelve procurement units. A different Key was refused and replay returned the same local receipt. The developer wallet ended at 94 with no holds. The [simulator](../engineering/fixture/continuation.go) uses a two-word vocabulary and keeps state only in its own memory.
