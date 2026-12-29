@@ -120,13 +120,13 @@ type UsageSpec struct {
 	Total              string `json:"total,omitempty"`
 }
 
-// Omission preserves the existing wrapper contract. A present flag must
+// Omission preserves the existing contract. A present flag must
 // explicitly select the stricter contract.
-type closedEnvelope bool
+type optIn bool
 
-func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
+func (f *optIn) UnmarshalJSON(raw []byte) error {
 	if string(raw) != "true" {
-		return errors.New("closed_envelope must be true when present")
+		return errors.New("optional capability must be true when present")
 	}
 	*f = true
 	return nil
@@ -151,7 +151,7 @@ type Connector struct {
 	Path              string            `json:"path"`
 	Auth              *Header           `json:"auth,omitempty"`
 	Envelope          string            `json:"envelope,omitempty"`
-	ClosedEnvelope    closedEnvelope    `json:"closed_envelope,omitzero"`
+	ClosedEnvelope    optIn             `json:"closed_envelope,omitzero"`
 	Decline           *Refusal          `json:"decline,omitempty"`
 	Tools             bool              `json:"tools"`
 	Streaming         bool              `json:"streaming"`

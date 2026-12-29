@@ -24,11 +24,12 @@ type LookupCommand struct {
 // LookupReferences describes optional, bounded metadata attached to a
 // complete answer. Locator values are opaque text and are never fetched.
 type LookupReferences struct {
-	Items   string  `json:"items"`
-	Tag     ItemTag `json:"tag"`
-	ID      string  `json:"id"`
-	Locator string  `json:"locator"`
-	Title   string  `json:"title"`
+	ProjectAnswer optIn   `json:"project_answer,omitzero"`
+	Items         string  `json:"items"`
+	Tag           ItemTag `json:"tag"`
+	ID            string  `json:"id"`
+	Locator       string  `json:"locator"`
+	Title         string  `json:"title"`
 }
 
 func (q LookupCommand) validate(r RequestSpec) error {
@@ -174,4 +175,16 @@ func (x Exchange) validLookup(o object) bool {
 func lookupText(raw jsontext.Value, max int) bool {
 	text := stringValue(raw)
 	return len(text) <= max && strings.TrimSpace(text) != ""
+}
+
+// Only after validating the whole reply and its invoice, project the
+// approved text and any nonempty list. Never copy other top-level fields.
+func (r ResponseSpec) lookupAnswer(o object) object {
+	out := object{r.Result: o[r.Result]}
+	name := r.Lookup.Items
+	// validLookup already checked both array delimiters and every record.
+	if raw := o[name]; len(raw) > 2 && len(bytes.TrimSpace(raw[1:len(raw)-1])) > 0 {
+		out[name] = raw
+	}
+	return out
 }

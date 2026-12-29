@@ -602,6 +602,20 @@ The peer receives the same command and optional ID with its native model name. I
 
 The original records profile keeps its own wire shape and missing-usage behavior. Upgrade readers and approve the new archive explicitly. To withdraw it, drain requests and reapprove the previous pins in a new revision. Retain original receipts and audit any unresolved purchases separately.
 
+### Project a verified lookup answer
+
+For clients that accept only answer text and optional references, the [1.2.0 protocol](../examples/packages/answer/query.json) sets `response.lookup.project_answer` to `true`. Omit the flag to retain the full reply. Explicit false, null and non-boolean values fail package decoding. The [example site](../examples/answer.json) pins the new archive separately. The [connector](../examples/packages/answer/local-query.json) also moves to 1.2.0 because its digest binds the protocol. Its upstream contract and [input limits](#optional-text-context-for-one-query) stay the same.
+
+Given the complete metered reply in the [single-command example](#single-command-text-lookups), the client receives
+
+```json
+{"output":"oak","results":[{"type":"text_result","ref_id":"ref1","url":"https://example.invalid/oak"}]}
+```
+
+The gateway uses the declared result and reference field names. It preserves the validated entries in order, including optional titles. A missing or empty list leaves only the result. The public body omits the model, terminal indicator and invoice. Text and locators remain untrusted data. The gateway does not rewrite their contents.
+
+The peer must still return the complete success indicator, native model and explicit one-call usage. An unknown field, an incomplete answer or an invalid invoice blocks delivery and leaves a sent attempt's procurement unresolved. The [loopback test](../internal/gateway/lookup_answer_test.go) checks the receipt before the first byte, purchase confirmation on a failed write and duplicate submission through an alias. To restore full replies, drain requests and reapprove the [previous site and pins](../examples/context-query.json) in a new revision. The same-database test switches from 1.1.0 to 1.2.0, back to 1.1.0 and again to 1.2.0. Every earlier receipt remains readable and each retry returns the original request ID without another purchase.
+
 ### Optional text context for one query
 
 The [1.1.0 query package](../examples/packages/context-query/query.json) and its [connector](../examples/packages/context-query/local-query.json) must declare the same complete object under `request.lookup.context` and `lookup_context`. The [site example](../examples/context-query.json) pins the new archive separately. An older package continues to reject both extra fields.

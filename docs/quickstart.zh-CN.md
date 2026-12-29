@@ -155,3 +155,15 @@ $env:LEGATO_KEY_LOCAL = .\legato.exe keygen
 预期结果为一个模型、一把 Key 和一个目标。已安装 Go 1.27.5 时，在源码根目录运行 `go test -count=1 -run '^TestChatTurnsExample$' ./internal/gateway`，即可用同一份配置离线核对 JSON 和 SSE 回复。
 
 要启动独立试验，请另用空库，并在 `127.0.0.1:59188` 准备支持此协议的上游，模型名设为 `native`。启动网关时将上节的 `local.json` 换成 `chat-turns.json`。按示例回填[两次调用及其结果](packages.md#grouped-function-history)，再[单独声明本轮允许的函数](packages.md#grouped-history-with-new-calls)。输出上限用 `max_tokens` 或 `max_completion_tokens`，重提时保持原写法。随包模拟器使用另一套协议。详见[验证范围](verification.md#chat-tool-turns)。
+
+## 本机核对查询回包
+
+在含[查询示例](../examples/answer.json)的源码目录中，使用 Go 1.27.5 和[隔离的 PostgreSQL 测试库](../CONTRIBUTING.md#local-checks)。在仓库根目录执行以下命令，确认各项通过且没有跳过。
+
+```powershell
+go test -count=1 -v -run '^TestLookupAnswer' ./internal/gateway
+```
+
+测试会启动临时回环上游。[查询协议](packages.md#project-a-verified-lookup-answer)只向客户端返回正文和非空引用列表。成功回执仍记录一次调用、3 个测试单位的采购金额和 7 个测试单位的客户扣款。上游缺少明确计量时，网关会拒绝交付。随附的 Chat 模拟器不提供这条查询路径。
+
+`TestLookupAnswerRepublish` 在同一数据库内连续批准四次。协议和连接器从 1.1.0 一起升至 1.2.0，回到 1.1.0 后再升至 1.2.0。预期合计四笔采购，重提历史请求仍返回原请求号。

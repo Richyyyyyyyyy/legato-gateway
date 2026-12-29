@@ -157,6 +157,18 @@ Expect one model, one key and one target. To exercise both reply formats offline
 
 For an isolated server trial use a fresh database and a compatible peer at `127.0.0.1:59188` with model `native`. Use this site file instead of `local.json`. Return the [two calls and results](packages.md#grouped-function-history) and [offer only one function](packages.md#grouped-history-with-new-calls). Send either `max_tokens` or `max_completion_tokens` and keep that spelling on retries. The supplied simulator uses a different protocol. See [verification limits](verification.md#chat-tool-turns).
 
+## Check a projected query answer
+
+From a source tree containing [the answer site](../examples/answer.json), use Go 1.27.5 and the [isolated PostgreSQL test setup](../CONTRIBUTING.md#local-checks). Run the following at the repository root and confirm the cases pass without skips.
+
+```sh
+go test -count=1 -v -run '^TestLookupAnswer' ./internal/gateway
+```
+
+The tests run a temporary loopback peer. The [query example](packages.md#project-a-verified-lookup-answer) returns only the answer and any nonempty list of references. Its successful receipt still records one call, a purchase of 3 test units and a customer charge of 7. A missing invoice blocks delivery. The bundled Chat simulator does not serve this route.
+
+`TestLookupAnswerRepublish` uses one database for four revisions. The protocol and connector move together from 1.1.0 to 1.2.0, back to 1.1.0 and again to 1.2.0. Expect four purchases total. Retrying an earlier operation returns its original ID.
+
 ## Use the container
 
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.

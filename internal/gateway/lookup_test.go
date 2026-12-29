@@ -29,7 +29,7 @@ func lookupRig(t *testing.T, reply string) (*rig, *atomic.Int32) {
 	return queryRig(t, "lookup.json", commandBody, reply)
 }
 
-func queryRig(t *testing.T, profile, expected, reply string) (*rig, *atomic.Int32) {
+func queryConfig(t *testing.T, profile string) site.Config {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(testdb.Examples, profile))
 	if err != nil {
@@ -39,6 +39,12 @@ func queryRig(t *testing.T, profile, expected, reply string) (*rig, *atomic.Int3
 	if err = contract.Decode(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func queryRig(t *testing.T, profile, expected, reply string) (*rig, *atomic.Int32) {
+	t.Helper()
+	cfg := queryConfig(t, profile)
 	var sends atomic.Int32
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		sends.Add(1)

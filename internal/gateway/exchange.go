@@ -212,8 +212,10 @@ func (c *call) complete(result protocol.Result) {
 		c.interrupt("unverified_usage")
 	} else if c.ctx.Err() != nil {
 		c.interrupt("delivery_timeout")
+	} else if final := result.Final(e); final == nil {
+		c.interrupt("unverified_usage")
 	} else {
-		written = c.write(result.Final(e)) == nil
+		written = c.write(final) == nil
 		if !written && !c.started {
 			failure(c.w, http.StatusServiceUnavailable, "delivery_failed")
 		}

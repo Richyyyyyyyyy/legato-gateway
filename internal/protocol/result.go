@@ -5,11 +5,12 @@ import "github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 // Result holds only withheld bytes. Complete may still reject the observed
 // counts against the limits that were frozen at admission.
 type Result struct {
-	reference [32]byte
-	Evidence  meter.Evidence
-	final     []byte
-	paths     usagePaths
-	observed  []location
+	requireVerified bool
+	reference       [32]byte
+	Evidence        meter.Evidence
+	final           []byte
+	paths           usagePaths
+	observed        []location
 }
 
 type location struct{ start, end int }
@@ -27,6 +28,11 @@ func (r *Result) track(u UsageSpec, start, size int) {
 func (r Result) Final(committed meter.Evidence) []byte {
 	if committed.State == meter.Verified && committed == r.Evidence {
 		return r.final
+	}
+	// A projected answer has no public invoice to redact. Withhold the
+	// whole answer if its committed evidence no longer matches.
+	if r.requireVerified {
+		return nil
 	}
 	var fields []location
 	for _, doc := range r.observed {

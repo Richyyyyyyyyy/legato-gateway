@@ -58,10 +58,17 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 	observed := x.observe(o, counter)
 	// A lookup answer is withheld unless this exact reply proves one call.
 	// The original records profile keeps its missing/conflict behavior.
-	if x.Protocol.Response.Lookup != nil {
+	if refs := x.Protocol.Response.Lookup; refs != nil {
 		e := counter.Evidence()
 		if e.State != meter.Verified || !e.Units.SingleCall() {
 			return Result{}, ErrInvalid
+		}
+		if refs.ProjectAnswer {
+			body, err := encode(x.Protocol.Response.lookupAnswer(o))
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{final: body, Evidence: e, requireVerified: true}, nil
 		}
 	}
 	body, err := encode(o)
