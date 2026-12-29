@@ -1,4 +1,4 @@
-// Command simulator serves two fictional connectors on a loopback address.
+// Command simulator serves an isolated synthetic peer on a loopback address.
 package main
 
 import (
@@ -15,12 +15,26 @@ import (
 func main() {
 	port := flag.String("port", "59187", "loopback port")
 	delay := flag.Duration("delay", 0, "synthetic time to first output")
+	continuation := flag.Bool("continuation", false, "serve only the stored text example")
 	flag.Parse()
-	peer := &fixture.Peer{Alpha: os.Getenv("LEGATO_UPSTREAM_ALPHA"), Beta: os.Getenv("LEGATO_UPSTREAM_BETA"), Delay: *delay}
-	if peer.Alpha == "" || peer.Beta == "" {
-		log.Fatal("set LEGATO_UPSTREAM_ALPHA and LEGATO_UPSTREAM_BETA to synthetic values")
+	var handler http.Handler
+	if *continuation {
+		if *delay != 0 {
+			log.Fatal("delay is unavailable in continuation mode")
+		}
+		handler = new(fixture.ContinuationPeer)
+	} else {
+		peer := &fixture.Peer{Alpha: os.Getenv("LEGATO_UPSTREAM_ALPHA"), Beta: os.Getenv("LEGATO_UPSTREAM_BETA"), Delay: *delay}
+		if peer.Alpha == "" || peer.Beta == "" {
+			log.Fatal("set LEGATO_UPSTREAM_ALPHA and LEGATO_UPSTREAM_BETA to synthetic values")
+		}
+		handler = peer
 	}
-	srv := &http.Server{Addr: net.JoinHostPort("127.0.0.1", *port), Handler: peer, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 2 * time.Minute}
-	log.Printf("synthetic peer listening on %s", srv.Addr)
-	log.Fatal(srv.ListenAndServe())
+	srv := &http.Server{Addr: net.JoinHostPort("127.0.0.1", *port), Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 2 * time.Minute}
+	listener, err := net.Listen("tcp4", srv.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("synthetic peer listening on %s", listener.Addr())
+	log.Fatal(srv.Serve(listener))
 }
