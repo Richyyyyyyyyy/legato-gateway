@@ -47,6 +47,36 @@ The first JSON answer is `saved`. The client waits for a [confirmed reference](o
 
 The peer accepts only `remember oak`, `remember elm` or `recall` with a valid previous ID. Use `store: true`, `max_output_tokens: 4` and a new idempotency key for each new turn. In the gateway terminal use `fg` and press Ctrl+C. Press Ctrl+C in the simulator terminal too. The simulator keeps up to 256 answers for ten minutes each and discards them on exit. Use another empty database for the next trial. No external model runs. [HTTPS targets](operations.md#retained-context-on-https) need separate approval.
 
+## Carry your own conversation history
+
+Use a toolkit containing [transcript.json](../examples/transcript.json) and a simulator with `-transcript`. The v0.12.0 release predates this example. Use Python 3.10 or newer, a separate empty PostgreSQL 17 test database and free loopback ports 59187 and 8080. Stop the previous example first.
+
+Run this in one terminal from the toolkit root.
+
+```sh
+./tools/legato-simulator -transcript
+```
+
+In another Bash terminal in the same directory, set `LEGATO_DATABASE_URL` to the new test database. The [client](../examples/continuation.py) uses only the standard library.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato check -config examples/transcript.json
+./legato serve -config examples/transcript.json &
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+python3 -I -B examples/continuation.py --transcript
+curl -fsS http://127.0.0.1:59187/receipts
+./legato balance -key developer
+```
+
+Expect `oak` in JSON, `elm` in nine stream events and `oak` in JSON. Each turn uses a fresh idempotency key. The client repeats the second request twice with its original key. Both retries return HTTP 409 and the same receipt. Expect three requests received and accepted by the simulator.
+
+Each new request sends `store: false`, `max_output_tokens: 4` and the conversation so far. Append the complete `output` items from the JSON reply or `response.output` from the terminal event, then add the next question. Keep the original message IDs. The [stored example](#try-a-stored-text-turn) uses `previous_response_id` instead. Here the simulator retains only counters. No model or function runs.
+
+The [1.13.0 package](packages.md#return-completed-text-messages) permits 16 completed messages, up to 64 KiB of text each and 512 KiB combined. The simulator accepts just these three scripted turns. Its synthetic input counts are 3, 5 and 7, including one cached token each. Each reply reports one output token. The site's input limit is 7. Each request reserves 11 test credits. Charges of 3, 5 and 7 leave 85 available and zero held. The corresponding purchases are 6, 10 and 14 test units.
+
+In the gateway terminal use `fg` and press Ctrl+C. Stop the simulator with Ctrl+C too. Start another trial with a fresh database.
+
 ## Try the web clients
 
 With a local test PostgreSQL database, run the [Studio tutorial](studio.md). It uses two independent origins, temporary access and a synthetic peer. This exercise is separate from the manual gateway setup below.

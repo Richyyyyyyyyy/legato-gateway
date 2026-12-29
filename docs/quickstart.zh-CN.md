@@ -57,6 +57,45 @@ try {
 
 模拟器只接受 `remember oak`、`remember elm` 和带有效上轮 ID 的 `recall`。每个新请求需要 `store: true`、`max_output_tokens: 4` 和新的幂等键。模拟器在内存中最多保留 256 条记录，每条十分钟。回到第一个窗口按 Ctrl+C，退出后这些记录即丢弃。重新试验请另用空库。本例不运行外部模型。[HTTPS 目标](operations.md#retained-context-on-https)需要独立审批。
 
+## 由客户端带回历史消息
+
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的工具包。v0.12.0 发行包尚无此示例。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+
+在工具包根目录打开 PowerShell，启动模拟器。
+
+```powershell
+.\tools\legato-simulator.exe -transcript
+```
+
+在同一目录另开 PowerShell，使用新测试库运行[标准库客户端](../examples/continuation.py)。
+
+```powershell
+$dsn = Read-Host '临时空库的 PostgreSQL 连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+.\legato.exe check -config .\examples\transcript.json
+if ($LASTEXITCODE -ne 0) { throw '配置检查未通过' }
+$gateway = Start-Process .\legato.exe -ArgumentList 'serve','-config','examples/transcript.json' -PassThru -WindowStyle Hidden
+try {
+  curl.exe -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+  if ($LASTEXITCODE -ne 0 -or $gateway.HasExited) { throw '网关未就绪' }
+  python -I -B .\examples\continuation.py --transcript
+  if ($LASTEXITCODE -ne 0) { throw '续问核验未通过' }
+  Invoke-RestMethod http://127.0.0.1:59187/receipts
+  .\legato.exe balance -key developer
+} finally {
+  if (-not $gateway.HasExited) { Stop-Process -InputObject $gateway }
+}
+```
+
+第一轮 JSON 返回 `oak`，第二轮九个流事件给出 `elm`，第三轮 JSON 再次返回 `oak`。每轮新请求使用新的幂等键。客户端用第二轮的原键和原请求重提两次，两次都返回 409 和原请求号。模拟器应只收到并受理三次。
+
+每轮显式传入 `store: false`、`max_output_tokens: 4` 和已有对话。普通回包取 `output`，流式回包取终帧的 `response.output`。保留原消息编号，把完整列表追加到输入，再加入新问题。[存储式示例](#本机体验两轮续问)则使用 `previous_response_id`。这里的模拟器只保留计数，不调用模型或执行工具。
+
+[1.13.0 协议包](packages.md#return-completed-text-messages)允许回填 16 条完整消息，每条文本最多 64 KiB，合计最多 512 KiB。模拟器只接受示例中的三轮固定对话。三轮合成输入计数分别为 3、5、7，各含 1 个缓存读取 token，每轮报告 1 个输出 token。站点输入上限为 7。每轮预留 11 个测试额度，分别扣 3、5、7，最终可用 85、冻结 0。对应的测试采购金额为 6、10、14。
+
+回到模拟器窗口按 Ctrl+C 停止。再次试验请另用空库。
+
 ## 体验管理端和用户端
 
 如已准备本地 PostgreSQL 测试库，请先试[本地策略工作台](studio.zh-CN.md)。工具包附带两套页面、临时授权和模拟请求。以下手动启动网关的步骤可以单独完成。

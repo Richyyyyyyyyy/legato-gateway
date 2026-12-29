@@ -1,0 +1,32 @@
+{
+  "format": "legato/v1",
+  "site": "client-text",
+  "procurement_limit": 500,
+  "archives": [
+    {"file": "packages/returned/local-responses.legato", "sha256": "6a21ab36b78b88c5e9d63c0a349424d2bc7aa8b1b79989559bc0758f200d95de"}
+  ],
+  "models": [
+    {
+      "id": "text", "public_name": "grove", "protocol": "text.responses", "max_input": 7, "max_output": 4,
+      "retail": {"input": 1, "cached": 0, "output": 1}
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-text", "connector": "local.responses", "model": "text", "native": "native",
+      "endpoint": {"origin": "http://127.0.0.1:59187", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 2, "cached": 1, "output": 1}
+    }
+  ],
+  "policies": [
+    {"id": "default", "rules": [{"id": "only", "when": "always", "order": ["priority"], "attempts": 1}]}
+  ],
+  "keys": [
+    {
+      "id": "developer", "secret_env": "LEGATO_KEY_LOCAL", "mode": "standalone",
+      "models": ["text"], "regions": ["local"], "policy": "default", "concurrency": 2,
+      "opening_credits": 100, "max_charge": 11
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import (
 // ContinuationPeer retains only two possible words in memory. Each
 // instance owns its references and never forwards requests elsewhere.
 type ContinuationPeer struct {
+	transcript         bool
 	mu                 sync.Mutex
 	words              map[string]remembered
 	received, accepted int
@@ -59,6 +60,10 @@ func (p *ContinuationPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if p.transcript {
+		p.serveTranscript(w, r)
+		return
+	}
 	var in turn
 	raw, err := contract.Read(r.Body, 1024)
 	if err != nil || contract.Decode(raw, &in) != nil || !in.Store || in.Model != "native" || in.Limit != 4 {
@@ -70,7 +75,7 @@ func (p *ContinuationPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	writeTurn(w, id, text, in.Stream)
+	writeTurn(w, id, text, in.Stream, 3)
 }
 
 func (p *ContinuationPeer) reply(in turn) (string, string) {
@@ -111,13 +116,13 @@ func (p *ContinuationPeer) reply(in turn) (string, string) {
 	return id, text
 }
 
-func writeTurn(w http.ResponseWriter, id, text string, stream bool) {
+func writeTurn(w http.ResponseWriter, id, text string, stream bool, input int) {
 	owner := "msg_" + rand.Text()
 	envelope := fmt.Sprintf(`"id":%q,"object":"response","model":"native"`, id)
 	item := fmt.Sprintf(`"id":%q,"type":"message","role":"assistant"`, owner)
 	part := fmt.Sprintf(`{"type":"output_text","text":%q,"annotations":[],"logprobs":[]}`, text)
 	closed := fmt.Sprintf(`{%s,"status":"completed","content":[%s]}`, item, part)
-	const usage = `{"input_tokens":3,"input_tokens_details":{"cached_tokens":1},"output_tokens":1,"total_tokens":4}`
+	usage := fmt.Sprintf(`{"input_tokens":%d,"input_tokens_details":{"cached_tokens":1},"output_tokens":1,"total_tokens":%d}`, input, input+1)
 	final := fmt.Sprintf(`{%s,"status":"completed","output":[%s],"usage":%s}`, envelope, closed, usage)
 	if !stream {
 		_, _ = io.WriteString(w, final)
