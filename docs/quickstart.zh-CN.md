@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-v0.11.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.12.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.11.0-windows-amd64.zip'
+$file = 'legato-v0.12.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.11.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.12.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -23,7 +23,7 @@ Set-Location .\legato-trial\legato-v0.11.0-windows-amd64
 
 ## 本机体验两轮续问
 
-准备 v0.11.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.12.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -157,6 +157,16 @@ $env:LEGATO_KEY_LOCAL = .\legato.exe keygen
 要启动独立试验，请另用空库，并在 `127.0.0.1:59188` 准备支持此协议的上游，模型名设为 `native`。启动网关时将上节的 `local.json` 换成 `chat-turns.json`。按示例回填[两次调用及其结果](packages.md#grouped-function-history)，再[单独声明本轮允许的函数](packages.md#grouped-history-with-new-calls)。输出上限用 `max_tokens` 或 `max_completion_tokens`，重提时保持原写法。随包模拟器使用另一套协议。详见[验证范围](verification.md#chat-tool-turns)。
 
 ## 本机核对查询回包
+
+每个测试站点选择一份示例。三份示例都只接受一条同步 JSON 查询。可对照[请求和应答示例](packages.md#single-command-text-lookups)核对字段。
+
+| 协议和连接器版本 | 可选消息 | 客户端收到的内容 |
+| --- | --- | --- |
+| [1.0.0](../examples/lookup.json) | 不支持 | 完整回包 |
+| [1.1.0](../examples/context-query.json) | 一段文本，须同时提供固定设置 | 完整回包 |
+| [1.2.0](../examples/answer.json) | 与 1.1.0 相同 | 正文和非空引用列表 |
+
+1.2.0 示例只改变客户端看到的内容。三份示例都要求上游返回原生模型名、完成状态和明确的一次调用计数。缺少用量的上游无法使用这套协议。引用条数不能证明调用次数。
 
 在含[查询示例](../examples/answer.json)的源码目录中，使用 Go 1.27.5 和[隔离的 PostgreSQL 测试库](../CONTRIBUTING.md#local-checks)。在仓库根目录执行以下命令，确认各项通过且没有跳过。
 

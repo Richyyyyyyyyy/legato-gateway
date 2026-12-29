@@ -6,12 +6,12 @@ The smallest trial takes one executable and a JSON file. To serve requests, add 
 
 ## Get the executable
 
-Once v0.11.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
+Once v0.12.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf legato-v0.11.0-linux-amd64.tar.gz
-cd legato-v0.11.0-linux-amd64
+tar -xzf legato-v0.12.0-linux-amd64.tar.gz
+cd legato-v0.12.0-linux-amd64
 ./legato version
 ./legato preview -file examples/preview.json
 ```
@@ -22,7 +22,7 @@ A source checkout with Go 1.27.5 can produce the gateway and simulator with `go 
 
 ## Try a stored text turn
 
-Use the v0.11.0 toolkit, Python 3.10 or later and an **empty, disposable PostgreSQL 17 database**. Leave ports 59187 and 8080 free. This trial initializes schema 018. The standard v0.10.0 toolkit uses schema 017 and cannot run this example. [Do not downgrade 018 in place](operations.md#upgrade-an-existing-site).
+Use the v0.12.0 toolkit, Python 3.10 or later and an **empty, disposable PostgreSQL 17 database**. Leave ports 59187 and 8080 free. This trial initializes schema 018. The standard v0.10.0 toolkit uses schema 017 and cannot run this example. [Do not downgrade 018 in place](operations.md#upgrade-an-existing-site).
 
 In one terminal, start the [synthetic peer](../engineering/fixture/continuation.go). Leave it running for both turns.
 
@@ -159,6 +159,16 @@ For an isolated server trial use a fresh database and a compatible peer at `127.
 
 ## Check a projected query answer
 
+Choose one example per test site. All three accept a single synchronous JSON command. Use the [request and reply examples](packages.md#single-command-text-lookups) to compare the wire formats.
+
+| Protocol and connector | Optional message | Client receives |
+| --- | --- | --- |
+| [1.0.0](../examples/lookup.json) | Unavailable | Full reply |
+| [1.1.0](../examples/context-query.json) | One text part with fixed settings | Full reply |
+| [1.2.0](../examples/answer.json) | Same as 1.1.0 | Answer and any nonempty list of references |
+
+The 1.2.0 example changes only what the client sees. For all three examples, the peer must report the native model, completion status and exactly one call. A peer that omits usage is incompatible. Reference counts never establish usage.
+
 From a source tree containing [the answer site](../examples/answer.json), use Go 1.27.5 and the [isolated PostgreSQL test setup](../CONTRIBUTING.md#local-checks). Run the following at the repository root and confirm the cases pass without skips.
 
 ```sh
@@ -174,8 +184,8 @@ The tests run a temporary loopback peer. The [query example](packages.md#project
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
 
 ```sh
-docker load -i legato-v0.11.0-image-linux-amd64.tar.gz
-docker run --rm legato-gateway:v0.11.0-amd64 version
+docker load -i legato-v0.12.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.12.0-amd64 version
 ```
 
 On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
@@ -184,7 +194,7 @@ On Linux the following runs the local inference example with the same host loopb
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
   --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
-  legato-gateway:v0.11.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+  legato-gateway:v0.12.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
 ```
 
 The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.
