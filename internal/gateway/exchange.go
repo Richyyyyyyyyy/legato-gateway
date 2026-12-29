@@ -200,7 +200,7 @@ func (c *call) emit(frame []byte) error {
 // complete is the only success exit, including for a one-frame stream.
 func (c *call) complete(result protocol.Result) {
 	ctx, cancel := c.finish()
-	e, err := c.store.Complete(ctx, c.ticket, http.StatusOK, result.Evidence)
+	e, err := c.store.CompleteResult(ctx, c.ticket, http.StatusOK, result)
 	cancel()
 	if err != nil {
 		c.note("terminal", err)

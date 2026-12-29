@@ -71,7 +71,8 @@ func (f FunctionItems) validateFields(r ResponseSpec, usage string, c *FunctionC
 func (x Exchange) validFunctionItems(body object) bool {
 	r, u := x.Protocol.Response, x.Protocol.Usage
 	f := r.Functions
-	if !f.Object.matches(body) || !contract.ID(stringValue(body[f.ID])) {
+	responseID := stringValue(body[f.ID])
+	if !f.Object.matches(body) || !r.validResponseID(responseID) {
 		return false
 	}
 	for k, v := range body {
@@ -94,7 +95,9 @@ func (x Exchange) validFunctionItems(body object) bool {
 	if f.Prefix != nil {
 		limit++
 	}
-	ok := validObjects(body[r.Result], limit, func(item object) bool { return results.accept(x, item) })
+	ok := validObjects(body[r.Result], limit, func(item object) bool {
+		return r.distinctReference(item, responseID) && results.accept(x, item)
+	})
 	return ok && (results.text || len(results.seen) > 0)
 }
 

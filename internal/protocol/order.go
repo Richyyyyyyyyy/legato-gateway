@@ -129,7 +129,7 @@ func (s *streamState) orderedStep(o object, event string, step int) bool {
 func (s *streamState) sameResponse(b object, opening bool) bool {
 	i := s.spec.Interruptions
 	id := stringValue(b[i.ID])
-	if !contract.ID(id) || stringValue(b[i.Object]) != i.ObjectValue {
+	if !s.Protocol.Response.validResponseID(id) || stringValue(b[i.Object]) != i.ObjectValue {
 		return false
 	}
 	if opening {

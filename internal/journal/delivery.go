@@ -7,6 +7,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/database"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/ledger"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/jackc/pgx/v5"
 )
@@ -52,6 +53,17 @@ func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *mete
 // returning permission to write the withheld final bytes. The result is not
 // billable until a distinct delivery transaction succeeds.
 func (s Store) Complete(ctx context.Context, t Ticket, status int, e meter.Evidence) (meter.Evidence, error) {
+	return s.CompleteResult(ctx, t, status, protocol.Result{Evidence: e})
+}
+
+// CompleteResult records a declared response identity before terminal
+// delivery. A duplicate reference never changes the accounting outcome.
+func (s Store) CompleteResult(ctx context.Context, t Ticket, status int, result protocol.Result) (meter.Evidence, error) {
+	e, digest := result.Evidence, result.ReferenceDigest()
+	observed := digest != [32]byte{}
+	if s.Runtime.Targets[t.Target].Spec.ResponseReference != observed {
+		return meter.Evidence{}, ErrLost
+	}
 	var a active
 	err := database.TxBatch(ctx, s.DB.Finish, func(b *pgx.Batch) {
 		b.Queue(lockActive, t.lockArgs("sent")...).QueryRow(a.scan)
@@ -67,6 +79,9 @@ func (s Store) Complete(ctx context.Context, t Ticket, status int, e meter.Evide
 		b.Queue(`UPDATE requests SET state='succeeded',output_started=true,delivery='pending',
    charge=$2,updated_at=clock_timestamp(),due_at=greatest(deadline,clock_timestamp())+interval '5 seconds'
    WHERE id=$1`, t.Request, charge).Exec(expectOne(ErrLost))
+		if observed {
+			b.Queue(`INSERT INTO response_references(attempt_id,digest,output_limit) VALUES($1,$2,$3)`, t.Attempt, digest[:], t.Limit).Exec(expectOne(ErrLost))
+		}
 		return tx.SendBatch(ctx, &b).Close()
 	})
 	return e, err

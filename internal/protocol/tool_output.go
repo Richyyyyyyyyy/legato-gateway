@@ -18,6 +18,9 @@ type ToolOutput struct {
 }
 
 func (p Protocol) validateToolOutput() error {
+	if !p.validReferenceContract() {
+		return errors.New("reference_prefix requires a closed function response and ordered stream IDs")
+	}
 	if g := p.Request.groupedTools(); g != nil {
 		if err := g.validateOutput(p); err != nil {
 			return err

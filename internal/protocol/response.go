@@ -59,6 +59,9 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{final: body, Evidence: counter.Evidence()}
+	if x.Protocol.Response.ReferencePrefix != "" {
+		result.reference = referenceDigest(stringValue(o[x.Protocol.Response.Functions.ID]))
+	}
 	if observed {
 		result.track(x.Protocol.Usage, 0, len(body))
 	}

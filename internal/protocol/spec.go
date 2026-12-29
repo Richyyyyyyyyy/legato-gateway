@@ -59,15 +59,16 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	Functions     *FunctionItems `json:"function_items,omitempty"`
-	RecordFields  []string       `json:"record_fields,omitempty"`
-	PublicSummary *PublicSummary `json:"public_summary,omitempty"`
-	Tools         *ToolOutput    `json:"tools,omitempty"`
-	Guards        []Guard        `json:"guards,omitempty"`
-	Model         string         `json:"model"`
-	Result        string         `json:"result"`
-	Finish        string         `json:"finish"`
-	Success       []string       `json:"success"`
+	ReferencePrefix string         `json:"reference_prefix,omitempty"`
+	Functions       *FunctionItems `json:"function_items,omitempty"`
+	RecordFields    []string       `json:"record_fields,omitempty"`
+	PublicSummary   *PublicSummary `json:"public_summary,omitempty"`
+	Tools           *ToolOutput    `json:"tools,omitempty"`
+	Guards          []Guard        `json:"guards,omitempty"`
+	Model           string         `json:"model"`
+	Result          string         `json:"result"`
+	Finish          string         `json:"finish"`
+	Success         []string       `json:"success"`
 }
 
 type StreamSpec struct {
@@ -130,22 +131,23 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
-	FirstTextOn    string            `json:"first_text_on,omitempty"`
-	PublicSummary  bool              `json:"public_summary,omitzero"`
-	CallHistory    bool              `json:"call_history,omitzero"`
-	AttemptHeader  string            `json:"attempt_header,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	SessionHeader  string            `json:"session_header,omitempty"`
-	Rename         map[string]string `json:"rename,omitempty"`
-	Usage          *UsageSpec        `json:"usage,omitempty"`
-	MeterTest      *MeterTest        `json:"meter_test,omitempty"`
-	Path           string            `json:"path"`
-	Auth           *Header           `json:"auth,omitempty"`
-	Envelope       string            `json:"envelope,omitempty"`
-	ClosedEnvelope closedEnvelope    `json:"closed_envelope,omitzero"`
-	Decline        *Refusal          `json:"decline,omitempty"`
-	Tools          bool              `json:"tools"`
-	Streaming      bool              `json:"streaming"`
+	ResponseReference bool              `json:"response_reference,omitzero"`
+	FirstTextOn       string            `json:"first_text_on,omitempty"`
+	PublicSummary     bool              `json:"public_summary,omitzero"`
+	CallHistory       bool              `json:"call_history,omitzero"`
+	AttemptHeader     string            `json:"attempt_header,omitempty"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	SessionHeader     string            `json:"session_header,omitempty"`
+	Rename            map[string]string `json:"rename,omitempty"`
+	Usage             *UsageSpec        `json:"usage,omitempty"`
+	MeterTest         *MeterTest        `json:"meter_test,omitempty"`
+	Path              string            `json:"path"`
+	Auth              *Header           `json:"auth,omitempty"`
+	Envelope          string            `json:"envelope,omitempty"`
+	ClosedEnvelope    closedEnvelope    `json:"closed_envelope,omitzero"`
+	Decline           *Refusal          `json:"decline,omitempty"`
+	Tools             bool              `json:"tools"`
+	Streaming         bool              `json:"streaming"`
 }
 
 type Refusal struct {
@@ -449,6 +451,9 @@ func (c Connector) validateMetering(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if c.ResponseReference != (p.Response.ReferencePrefix != "") {
+		return errors.New("response references require explicit matching approval")
+	}
 	if c.PublicSummary != (p.Response.summaryGate() != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
 		return errors.New("public summary requires exact connector approval without envelope or meter overrides")
 	}
