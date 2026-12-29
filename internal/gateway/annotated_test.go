@@ -49,11 +49,15 @@ func TestAnnotatedProfileKeepsCallsAndSingleMeter(t *testing.T) {
 	var hits atomic.Int32
 	r := annotatedPeer(t, &hits)
 	defs := lookupDefinition + "," + listDefinition
+	var delivered []byte
 	for _, name := range []string{"object", "events"} {
 		makeRequest := func() *http.Request { return functionsRequest(name, `"ask"`+publicOption, defs, name == "events") }
 		w := r.run(t, makeRequest(), 200)
 		if !strings.Contains(w.Body.String(), "Catalog lookup requested.") || !strings.Contains(w.Body.String(), `"call_id":"call_two"`) || strings.Contains(w.Body.String(), `"native"`) {
 			t.Fatal("lost output")
+		}
+		if name == "object" {
+			delivered = w.Body.Bytes()
 		}
 		if name == "events" && strings.Count(w.Body.String(), "event: ") != 19 {
 			t.Fatal("lost ordered event")
@@ -67,23 +71,35 @@ func TestAnnotatedProfileKeepsCallsAndSingleMeter(t *testing.T) {
 			t.Fatal("repeated execution")
 		}
 	}
-	checkReturnedGroup(t, r, &hits)
+	checkReturnedGroup(t, r, &hits, delivered)
 }
 
-func checkReturnedGroup(t *testing.T, r *rig, hits *atomic.Int32) {
+func checkReturnedGroup(t *testing.T, r *rig, hits *atomic.Int32, delivered []byte) {
 	t.Helper()
 	var reply struct {
 		Output []map[string]any `json:"output"`
 	}
-	if err := json.Unmarshal([]byte(annotatedReply), &reply); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(delivered, &reply); err != nil || len(reply.Output) != 3 {
+		t.Fatal("missing delivered group", err)
 	}
+	// Some clients include decoded copies alongside the original arguments.
+	reply.Output[1]["parsed_arguments"] = map[string]string{"term": "oak"}
+	reply.Output[2]["parsed_arguments"] = map[string]string{}
 	for _, id := range []string{"call_two", "call_one"} {
 		reply.Output = append(reply.Output, map[string]any{"type": "function_call_output", "call_id": id, "output": "synthetic"})
 	}
 	history, err := json.Marshal(reply.Output)
 	if err != nil {
 		t.Fatal(err)
+	}
+	reply.Output[1]["parsed_arguments"] = map[string]string{"term": "changed"}
+	conflict, err := json.Marshal(reply.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.run(t, functionsRequest("changed", string(conflict), listDefinition, false), 400)
+	if hits.Load() != 2 {
+		t.Fatal("sent contradictory history")
 	}
 	w := r.run(t, functionsRequest("next", string(history), listDefinition, false), 200)
 	if !strings.Contains(w.Body.String(), `"text":"done"`) || hits.Load() != 3 {
@@ -107,9 +123,12 @@ func TestAnnotatedProfileWithholdsAllSummaryAndCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int32
 			r := historyProfile(t, "annotated", func(w http.ResponseWriter, _ *http.Request) {
-				hits.Add(1)
 				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(w, tc.wire)
+				if hits.Add(1) == 1 {
+					_, _ = io.WriteString(w, tc.wire)
+					return
+				}
+				_, _ = io.WriteString(w, annotatedEvents+"\n")
 			})
 			q := func() *http.Request {
 				return functionsRequest("original", `"ask"`+tc.option, lookupDefinition+","+listDefinition, true)
@@ -122,6 +141,17 @@ func TestAnnotatedProfileWithholdsAllSummaryAndCalls(t *testing.T) {
 				}
 			}
 			checkNoCapture(t, r, w, hits.Load(), "interrupted")
+			if tc.name == "cancel" {
+				rec := r.receipt(t, w)
+				if rec.Attempts[0].Reason != "peer_cancelled" {
+					t.Fatal("wrong interruption", rec.Attempts[0].Reason)
+				}
+				fresh := functionsRequest("fresh", `"ask"`+publicOption, lookupDefinition+","+listDefinition, true)
+				next := r.run(t, fresh, 200)
+				if hits.Load() != 2 || !strings.Contains(next.Body.String(), "response.completed") {
+					t.Fatal("cancelled call prevented a new request")
+				}
+			}
 		})
 	}
 }
