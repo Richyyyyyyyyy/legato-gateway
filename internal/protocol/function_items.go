@@ -11,18 +11,19 @@ import (
 // text answer or a nonempty list of calls with independently checked IDs.
 // Item kind and method fields use the request catalog's vocabulary.
 type FunctionItems struct {
-	Object    ItemTag   `json:"object"`
-	ID        string    `json:"id"`
-	Call      string    `json:"call"`
-	CallID    string    `json:"call_id"`
-	Arguments string    `json:"arguments"`
-	Speaker   ItemTag   `json:"speaker"`
-	Answer    TextShape `json:"answer"`
-	Text      string    `json:"text"`
-	PartList  string    `json:"part_list"`
-	TextList  string    `json:"text_list"`
-	Problem   string    `json:"problem"`
-	Details   string    `json:"details"`
+	Prefix    *SummaryPrefix `json:"summary_prefix,omitempty"`
+	Object    ItemTag        `json:"object"`
+	ID        string         `json:"id"`
+	Call      string         `json:"call"`
+	CallID    string         `json:"call_id"`
+	Arguments string         `json:"arguments"`
+	Speaker   ItemTag        `json:"speaker"`
+	Answer    TextShape      `json:"answer"`
+	Text      string         `json:"text"`
+	PartList  string         `json:"part_list"`
+	TextList  string         `json:"text_list"`
+	Problem   string         `json:"problem"`
+	Details   string         `json:"details"`
 }
 
 func (f FunctionItems) validate(p Protocol) error {
@@ -34,6 +35,11 @@ func (f FunctionItems) validate(p Protocol) error {
 	for _, path := range u.countPaths() {
 		if strings.Contains("."+path+".", ".0.") {
 			return errors.New("function_items requires object counters")
+		}
+	}
+	if f.Prefix != nil {
+		if err := f.Prefix.validate(p); err != nil {
+			return err
 		}
 	}
 	return f.validateFields(r, u.Path, c)
@@ -84,23 +90,36 @@ func (x Exchange) validFunctionItems(body object) bool {
 		}
 	}
 	var results functionResults
-	return validObjects(body[r.Result], maxCalls, func(item object) bool { return results.accept(x, item) })
+	limit := maxCalls
+	if f.Prefix != nil {
+		limit++
+	}
+	ok := validObjects(body[r.Result], limit, func(item object) bool { return results.accept(x, item) })
+	return ok && (results.text || len(results.seen) > 0)
 }
 
 type functionResults struct {
-	text  bool
-	seen  map[string]bool
-	bytes int
+	prefix string
+	text   bool
+	seen   map[string]bool
+	bytes  int
 }
 
 func (s *functionResults) accept(x Exchange, item object) bool {
 	r, c := x.Protocol.Response, x.Protocol.Request.Catalog
 	f := r.Functions
 	id := stringValue(item[f.ID])
-	if s.text || !contract.ID(id) || s.seen[id] || x.previous[id] || stringValue(item[r.Finish]) != r.Success[0] {
+	if s.text || !contract.ID(id) || s.seen[id] || x.previous[id] || id == s.prefix {
 		return false
 	}
-	switch stringValue(item[c.Tag.Field]) {
+	kind := stringValue(item[c.Tag.Field])
+	if f.Prefix != nil && kind == f.Prefix.Shape.Item {
+		return s.summary(x, item, id)
+	}
+	if stringValue(item[r.Finish]) != r.Success[0] {
+		return false
+	}
+	switch kind {
 	case f.Answer.Item:
 		s.text = true
 		return len(s.seen) == 0 && f.answer(item, c.Tag.Field)
@@ -114,7 +133,7 @@ func (s *functionResults) accept(x Exchange, item object) bool {
 func (s *functionResults) call(x Exchange, item object, id string) bool {
 	f, c := x.Protocol.Response.Functions, x.Protocol.Request.Catalog
 	key, name := stringValue(item[f.CallID]), stringValue(item[c.Name])
-	if !x.AllowTools || !x.liveFunctions[name] || len(item) != 6 || !contract.ID(key) || key == id || s.seen[key] || x.previous[key] {
+	if !x.AllowTools || !x.liveFunctions[name] || len(item) != 6 || !contract.ID(key) || key == id || key == s.prefix || s.seen[key] || x.previous[key] || len(s.seen) >= 2*maxCalls {
 		return false
 	}
 	args := stringValue(item[f.Arguments])

@@ -156,6 +156,8 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+For v0.9.0, retain the previous archives and site configuration. The [annotated profile](packages.md#summaries-and-function-calls) requires every serving and inspection binary to understand the new fields. Upgrading from v0.8.1 adds no gateway schema migration. The profile takes effect only after explicit approval. If you revert, first drain requests and reapprove compatible pins under a new revision using the newer reader. Check historical inspection needs before removing that reader.
+
 **Migration 017 adds a read-only [account catalog](account-v1.md#read-only-template-catalog).** Back up the database and stop previous writers before upgrading. Existing approved routes keep their original identity. The catalog remains empty for earlier approvals until an operator reviews and explicitly applies a managed site. Policy-only changes do not populate it.
 
 **Migration 016 protects call settlement.** Drain requests, stop all previous writers including recovery workers and prevent automatic restarts before applying it. Verify a restorable backup first. Older versions can misinterpret a call as zero tokens if given a quote with only an added counter. The migration and dedicated quote version protect new receipts. Startup checks cannot stop an existing process. Retain the new schema and binary when rolling back to a token-only site file. Reapprove the previous catalog as a new revision. Verify that pending calls settle against their original rate before removing the optional [account routines](account-v1.md#single-call-extension). Token-only deployments with no outstanding managed calls retain their original prices and four-function contract.

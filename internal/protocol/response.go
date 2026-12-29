@@ -25,10 +25,10 @@ type Exchange struct {
 // Exchange creates an output contract for one physical attempt. A shared
 // protocol cannot grant a connector or a caller extra capabilities.
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
-	s := p.Response.PublicSummary
+	gate := p.Response.summaryGate()
 	return Exchange{
 		liveFunctions: in.functions, previous: in.previous,
-		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
+		recordLimit: in.Limit, allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
 		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools && c.paired(p.Request),
 	}
@@ -142,9 +142,16 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 	if !quantity(o.get(s.Input), &u.Input) || !quantity(o.get(s.Output), &u.Output) {
 		return u, false
 	}
-	if !s.readCache(o, &u) {
+	if !s.validIncludedOutput(o, u.Output) || !s.readCache(o, &u) {
 		return u, false
 	}
+	if !s.validTotal(o, u) {
+		return meter.Units{}, false
+	}
+	return u, true
+}
+
+func (s UsageSpec) validTotal(o object, u meter.Units) bool {
 	if s.Total != "" && (!s.TotalOptional || o.measurement(s.Total) != nil) {
 		var total int64
 		expected := u.Input + u.Output + u.CacheWrite
@@ -152,10 +159,24 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 			expected += u.Cached
 		}
 		if !quantity(o.measurement(s.Total), &total) || total != expected {
-			return u, false
+			return false
 		}
 	}
-	return u, true
+	return true
+}
+
+// A reported subset is already in output. Check it for plausibility
+// without adding a second billable dimension.
+func (s UsageSpec) validIncludedOutput(o object, output int64) bool {
+	if s.IncludedOutput == "" {
+		return true
+	}
+	raw := o.measurement(s.IncludedOutput)
+	if raw == nil {
+		return true
+	}
+	var n int64
+	return quantity(raw, &n) && n <= output
 }
 
 func quantity(v jsontext.Value, out *int64) bool {

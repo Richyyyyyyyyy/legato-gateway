@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -92,12 +93,22 @@ func (s *streamState) inOrder(o object, event string, stopping bool) bool {
 	if event == s.spec.Terminal {
 		return state.next == endResponse && s.orderedResponse(o, endResponse)
 	}
-	step := slices.Index(s.spec.Events, event)
+	return s.orderedStep(o, event, slices.Index(s.spec.Events, event))
+}
+
+func (s *streamState) orderedStep(o object, event string, step int) bool {
+	state := &s.order
+	if s.prefix != nil && !s.prefix.closed {
+		return s.summaryStep(o, event, step)
+	}
 	if s.invocations != nil {
 		return s.functionStep(o, event, step)
 	}
 	if !state.acceptsStep(step) {
 		return false
+	}
+	if step == beginItem && s.startsSummary(o) {
+		return s.openSummary(o)
 	}
 	if step == beginItem && s.beginsFunction(o) {
 		state.next = endResponse
@@ -150,13 +161,13 @@ func emptyList(raw jsontext.Value) bool {
 }
 
 func (s *streamState) orderedOutput(raw jsontext.Value, status string) bool {
-	return validObjects(raw, 1, func(item object) bool { return s.orderedItem(item, status, false) })
+	return s.orderedItems(raw, 1, func(item object) bool { return s.orderedItem(item, status, false) })
 }
 
 func (s *streamState) orderedItemEvent(o object, step int) bool {
 	a := s.spec.Order
 	item, err := o.unwrap(a.Item)
-	if len(o) != 4 || err != nil || string(o[a.Index]) != "0" {
+	if len(o) != 4 || err != nil || string(o[a.Index]) != strconv.Itoa(s.itemOffset()) {
 		return false
 	}
 	if step == beginItem {
@@ -168,7 +179,7 @@ func (s *streamState) orderedItemEvent(o object, step int) bool {
 func (s *streamState) orderedItem(item object, status string, opening bool) bool {
 	a, i := s.spec.Order, s.spec.Interruptions
 	id := stringValue(item[i.ID])
-	if len(item) != 5 || !contract.ID(id) || s.previous[id] || stringValue(item[i.Kind]) != i.Answer.Item ||
+	if len(item) != 5 || !contract.ID(id) || s.seenOutputID(id) || stringValue(item[i.Kind]) != i.Answer.Item ||
 		stringValue(item[a.Role]) != a.Speaker || stringValue(item[s.Protocol.Response.Finish]) != status {
 		return false
 	}
@@ -182,7 +193,7 @@ func (s *streamState) orderedItem(item object, status string, opening bool) bool
 
 func (s *streamState) orderedPartEvent(o object, stage int) bool {
 	a, i := s.spec.Order, s.spec.Interruptions
-	if string(o[a.Index]) != "0" || string(o[a.Position]) != "0" || stringValue(o[a.Owner]) != s.order.item {
+	if string(o[a.Index]) != strconv.Itoa(s.itemOffset()) || string(o[a.Position]) != "0" || stringValue(o[a.Owner]) != s.order.item {
 		return false
 	}
 	if stage == beginPart || stage == endPart {

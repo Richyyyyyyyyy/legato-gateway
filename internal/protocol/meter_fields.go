@@ -27,7 +27,7 @@ func (x Exchange) validMeterFields(o object) bool {
 }
 
 func (u UsageSpec) countPaths() []string {
-	return []string{u.Input, u.Output, u.Cached, u.CachedAlias, u.Total, u.CacheWrite, u.CacheWriteAlt}
+	return []string{u.Input, u.Output, u.Cached, u.CachedAlias, u.Total, u.CacheWrite, u.CacheWriteAlt, u.IncludedOutput}
 }
 
 func (u UsageSpec) exactCounts(o object) bool {

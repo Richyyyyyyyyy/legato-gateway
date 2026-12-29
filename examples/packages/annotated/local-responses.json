@@ -1,0 +1,30 @@
+{
+  "name": "local.responses",
+  "version": "1.9.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/responses",
+    "streaming": true,
+    "call_history": true,
+    "enum_objects": {
+      "reasoning": {
+        "effort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "summary": [
+          "auto",
+          "concise",
+          "detailed"
+        ]
+      }
+    },
+    "fixed_flags": {
+      "store": false
+    },
+    "tools": true,
+    "public_summary": true
+  }
+}
