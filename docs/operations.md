@@ -229,6 +229,8 @@ Stop and drain older writers before migrating. Existing installations stay on `d
 
 ### Identities and secrets
 
+All uses of one credential reference must resolve to the same value during site compilation. If a rotation changes a shared value between lookups, compilation fails without publishing a new configuration. Finish the rotation, check the complete configuration again and approve the new values as a new resource generation. A stable environment variable name does not preserve an approval or prove that a replacement credential owns earlier responses.
+
 - A standalone Key has a dedicated test wallet by default. `opening_credits` initializes it once. Omit the field when referencing a shared wallet. `max_charge` limits each logical request. Both amounts default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
 - A delegated key authenticates a registered test service. For new integrations, set `strict_delegation`, enumerate `targets` and use the [complete delegation contract](delegation.md). It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
 - Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.

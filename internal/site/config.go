@@ -218,18 +218,9 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	if err = r.configureGroups(c.Groups); err != nil {
 		return nil, err
 	}
-	// A replica with missing or different credentials cannot use the same grant.
-	digests := map[string]string{}
-	secret := func(name string) string {
-		if name == "" {
-			return ""
-		}
-		value := lookup(name)
-		digests[name] = contract.Digest([]byte(value))
-		return value
-	}
+	bindings := secretBindings{lookup: lookup, digests: map[string]string{}}
 	for _, target := range c.Targets {
-		if err = r.connect(target, archives[target.Connector], secret); err != nil {
+		if err = r.connect(target, archives[target.Connector], bindings.resolve); err != nil {
 			r.Close()
 			return nil, fmt.Errorf("target %q: %w", target.ID, err)
 		}
@@ -239,21 +230,46 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		slices.Sort(ids)
 	}
 	for _, key := range c.Keys {
-		if err = r.authorize(key, secret); err != nil {
+		if err = r.authorize(key, bindings.resolve); err != nil {
 			r.Close()
 			return nil, fmt.Errorf("key %q: %w", key.ID, err)
 		}
 	}
+	if bindings.changed {
+		r.Close()
+		return nil, errors.New("inconsistent credential binding during site compilation")
+	}
 	snapshot, err := json.Marshal(struct {
 		Config  Config
 		Secrets map[string]string
-	}{c, digests}, json.Deterministic(true))
+	}{c, bindings.digests}, json.Deterministic(true))
 	if err != nil {
 		r.Close()
 		return nil, err
 	}
 	r.Fingerprint = contract.Digest(snapshot)
 	return r, nil
+}
+
+// One approval records one digest per reference. A rotation observed
+// between two bindings must never let the last lookup hide the first.
+type secretBindings struct {
+	lookup  func(string) string
+	digests map[string]string
+	changed bool
+}
+
+func (b *secretBindings) resolve(name string) string {
+	if name == "" {
+		return ""
+	}
+	value := b.lookup(name)
+	digest := contract.Digest([]byte(value))
+	if prior, ok := b.digests[name]; ok && prior != digest {
+		b.changed = true
+	}
+	b.digests[name] = digest
+	return value
 }
 
 func (c *Config) defaults() error {
