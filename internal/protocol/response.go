@@ -25,10 +25,10 @@ type Exchange struct {
 // Exchange creates an output contract for one physical attempt. A shared
 // protocol cannot grant a connector or a caller extra capabilities.
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
-	s := p.Response.PublicSummary
+	gate := p.Response.summaryGate()
 	return Exchange{
 		liveFunctions: in.functions, previous: in.previous,
-		recordLimit: in.Limit, allowSummary: c.PublicSummary && s != nil && s.When.allows(in.body.get(s.When.Path)),
+		recordLimit: in.Limit, allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
 		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools && c.paired(p.Request),
 	}

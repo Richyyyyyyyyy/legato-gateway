@@ -32,7 +32,7 @@ func (p Protocol) validateSummary() error {
 	if s == nil {
 		return nil
 	}
-	if !s.validShapes() || !s.validGate(p.Request) || p.Request.Tools != "" {
+	if !s.validShapes() || !s.When.optionGate(p.Request) || p.Request.Tools != "" {
 		return errors.New("public summary requires distinct text shapes and an approved enum option")
 	}
 	fields := []string{r.Model, r.Result, r.Finish, u.Path}
@@ -56,8 +56,7 @@ func (s PublicSummary) validShapes() bool {
 	return unique(fields, fieldPattern.MatchString) && disjoint(fields) && unique(values, contract.ID)
 }
 
-func (s PublicSummary) validGate(r RequestSpec) bool {
-	g := s.When
+func (g Guard) optionGate(r RequestSpec) bool {
 	if g.Absent || !pair(g.Path) || validateGuards([]Guard{g}) != nil {
 		return false
 	}

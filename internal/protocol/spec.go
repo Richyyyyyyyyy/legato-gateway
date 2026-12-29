@@ -438,7 +438,7 @@ func (c Connector) validateMetering(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
-	if c.PublicSummary != (p.Response.PublicSummary != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
+	if c.PublicSummary != (p.Response.summaryGate() != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
 		return errors.New("public summary requires exact connector approval without envelope or meter overrides")
 	}
 	if !c.approves(p.Request.OptionConstraints) {
