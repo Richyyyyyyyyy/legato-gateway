@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
+	"reflect"
 	"strings"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
@@ -12,11 +13,12 @@ import (
 // LookupCommand binds a single text query inside a named one-element
 // list. The optional client ID is data, never a receipt or affinity key.
 type LookupCommand struct {
-	ID      string `json:"id"`
-	Items   string `json:"items"`
-	Text    string `json:"text"`
-	Number  string `json:"number"`
-	Maximum int64  `json:"maximum"`
+	ID      string         `json:"id"`
+	Items   string         `json:"items"`
+	Text    string         `json:"text"`
+	Number  string         `json:"number"`
+	Maximum int64          `json:"maximum"`
+	Context *LookupContext `json:"context,omitempty"`
 }
 
 // LookupReferences describes optional, bounded metadata attached to a
@@ -38,6 +40,9 @@ func (q LookupCommand) validate(r RequestSpec) error {
 }
 
 func (q LookupCommand) validateFields(r RequestSpec) error {
+	if q.Context != nil && !q.Context.valid(r) {
+		return errors.New("invalid lookup context fields or fixed values")
+	}
 	if !lookupFields(r.Model, r.Content, q.ID) || !fieldPattern.MatchString(q.Items) ||
 		!lookupFields(q.Text, q.Number) || q.Maximum < 1 || q.Maximum > 100000000 {
 		return errors.New("invalid lookup command fields or number bound")
@@ -64,7 +69,10 @@ func (p Protocol) validateLookup() error {
 }
 
 func (c Connector) acceptsLookup(s RequestSpec) bool {
-	return c.Lookup == (s.Lookup != nil) && (!c.Lookup || len(c.Rename) == 0)
+	if s.Lookup == nil {
+		return !c.Lookup && c.LookupContext == nil
+	}
+	return c.Lookup && len(c.Rename) == 0 && reflect.DeepEqual(c.LookupContext, s.Lookup.Context)
 }
 
 func (q LookupCommand) parse(s RequestSpec, o object) (Input, error) {
@@ -72,17 +80,13 @@ func (q LookupCommand) parse(s RequestSpec, o object) (Input, error) {
 	if in.Model == "" || len(in.Model) > 128 {
 		return Input{}, ErrInvalid
 	}
-	if id, ok := o[q.ID]; ok {
-		if len(o) != 3 || !contract.ID(stringValue(id)) {
-			return Input{}, ErrInvalid
-		}
-	} else if len(o) != 2 {
+	if !q.extras(o, &in) {
 		return Input{}, ErrInvalid
 	}
 	cmd, err := scanObject(o[s.Content], false)
 	if err != nil || len(cmd) != 1 || !validObjects(cmd[q.Items], 1, func(item object) bool {
 		text := stringValue(item[q.Text])
-		in.ContentBytes = len(text)
+		in.ContentBytes += len(text)
 		if in.ContentBytes > MaxQueryBytes || strings.TrimSpace(text) == "" {
 			return false
 		}
@@ -93,6 +97,20 @@ func (q LookupCommand) parse(s RequestSpec, o object) (Input, error) {
 	return in, nil
 }
 
+func (q LookupCommand) extras(o object, in *Input) bool {
+	fields := 2 // Model and command are both required.
+	if id, ok := o[q.ID]; ok {
+		if !contract.ID(stringValue(id)) {
+			return false
+		}
+		fields++
+	}
+	if len(o) == fields {
+		return true
+	}
+	return len(o) == fields+2 && q.Context != nil && q.Context.parse(o, in)
+}
+
 func (q LookupCommand) validNumber(item object) bool {
 	if n, ok := item[q.Number]; ok {
 		var count int64
@@ -101,18 +119,25 @@ func (q LookupCommand) validNumber(item object) bool {
 	return len(item) == 1
 }
 
-// The bound on references is local. Preserve the entire command and
-// client ID, including absence, instead of injecting a foreign limit.
+// The reference bound is local. Only the model may change. Retain the
+// command, identifier and context exactly, including optional omissions.
 func (s RequestSpec) sameBounds(in, wire object) bool {
 	if s.Lookup == nil {
 		return wire[s.Limit] != nil
 	}
-	id := s.Lookup.ID
-	if stringValue(in[id]) != stringValue(wire[id]) {
+	if len(in) != len(wire) {
 		return false
 	}
-	a, b := in[s.Content].Clone(), wire[s.Content].Clone()
-	return a.Canonicalize() == nil && b.Canonicalize() == nil && bytes.Equal(a, b)
+	for name, value := range in {
+		if name == s.Model || bytes.Equal(value, wire[name]) {
+			continue
+		}
+		a, b := value.Clone(), wire[name].Clone()
+		if a.Canonicalize() != nil || b.Canonicalize() != nil || !bytes.Equal(a, b) {
+			return false
+		}
+	}
+	return true
 }
 
 func (x Exchange) validLookup(o object) bool {

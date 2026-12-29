@@ -135,6 +135,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 type Connector struct {
 	OptionConstraints
 	Lookup            bool              `json:"lookup,omitzero"`
+	LookupContext     *LookupContext    `json:"lookup_context,omitempty"`
 	Continuation      bool              `json:"continuation,omitzero"`
 	HTTPSContinuation bool              `json:"https_continuation,omitzero"`
 	ResponseReference bool              `json:"response_reference,omitzero"`
@@ -465,7 +466,7 @@ func (c Connector) validateMetering(p Protocol) error {
 
 func (c Connector) checkCapabilities(p Protocol) error {
 	if !c.acceptsLookup(p.Request) {
-		return errors.New("lookup requires explicit approval without renames")
+		return errors.New("lookup requires matching command and context approval without renames")
 	}
 	if !c.acceptsContinuation(p.Request) {
 		return errors.New("continuation requires matching direct, isolated text transport")

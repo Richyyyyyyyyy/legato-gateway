@@ -602,6 +602,18 @@ The peer receives the same command and optional ID with its native model name. I
 
 The original records profile keeps its own wire shape and missing-usage behavior. Upgrade readers and approve the new archive explicitly. To withdraw it, drain requests and reapprove the previous pins in a new revision. Retain original receipts and audit any unresolved purchases separately.
 
+### Optional text context for one query
+
+The [1.1.0 query package](../examples/packages/context-query/query.json) and its [connector](../examples/packages/context-query/local-query.json) must declare the same complete object under `request.lookup.context` and `lookup_context`. The [site example](../examples/context-query.json) pins the new archive separately. An older package continues to reject both extra fields.
+
+```json
+{"model":"sample","id":"demo","commands":{"search_query":[{"q":"oak","recency":7}]},"settings":{"allowed_callers":["direct"],"external_web_access":false},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"forest"}]}]}
+```
+
+Send the original command alone or add both fields together. The settings object requires a single-element array containing the declared choice and an explicit boolean equal to `enabled`. The other field must be an array containing one message with the exact tag and actor, and one part with its exact kind and nonblank text. The query and part together must fit `max_input` in decoded UTF-8 bytes. Unknown fields, extra messages, nulls, additional parts and different choices or flags fail before dispatch.
+
+Approval lets the connector forward both fields, including the entire text, to the selected target. Review that data transfer and the peer's behavior before installing the archive. A pinned boolean cannot enforce a remote service's network policy. The [loopback check](../internal/gateway/lookup_test.go) covers forwarding, the shared byte limit, charging once and rejecting a changed message on retry. The original completion and explicit single-call evidence requirements still apply.
+
 ### Usage
 
 For token protocols, `usage.unit` is `tokens`. `path` selects the usage object. Optional `alternate` selects another representation of the same measurement. If both occur they must agree. Within that object `input` and `output` are required selectors. A declared `cached` or `total` must be present as an integer. A missing count is never interpreted as zero. `cache_included` means input already includes cached reads. For example 100 total input with 80 cached and 2 output becomes 20 ordinary input, 80 cached and 2 output. The downstream protocol payload keeps its original counting convention.

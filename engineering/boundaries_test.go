@@ -158,6 +158,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"interruptions/responses", "interruptions/local-responses"},
 		{"summary/responses", "summary/local-responses"}, {"options/responses", "options/local-responses"},
 		{"lookup/query", "lookup/local-query"},
+		{"context-query/query", "context-query/local-query"},
 		{"records", "local-records"}, {"messages", "local-messages"}, {"history/responses", "history/local-responses"},
 		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},
 	} {

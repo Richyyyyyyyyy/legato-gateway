@@ -29,8 +29,9 @@ func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	gate := p.Response.summaryGate()
 	return Exchange{
 		liveFunctions: in.functions, previous: in.previous,
-		recordLimit: in.Limit, lookupAllowed: c.Lookup, allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
-		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
+		recordLimit: in.Limit, lookupAllowed: c.Lookup && c.acceptsLookup(p.Request),
+		allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
+		Protocol:     p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools && c.paired(p.Request),
 	}
 }

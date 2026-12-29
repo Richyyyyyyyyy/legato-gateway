@@ -26,7 +26,12 @@ const commandReply = `{"model":"local-demo","status":"complete","output":"oak","
 
 func lookupRig(t *testing.T, reply string) (*rig, *atomic.Int32) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "lookup.json"))
+	return queryRig(t, "lookup.json", commandBody, reply)
+}
+
+func queryRig(t *testing.T, profile, expected, reply string) (*rig, *atomic.Int32) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(testdb.Examples, profile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +44,7 @@ func lookupRig(t *testing.T, reply string) (*rig, *atomic.Int32) {
 		sends.Add(1)
 		data, err := io.ReadAll(q.Body)
 		var got, want map[string]any
-		if err != nil || q.URL.Path != "/library" || json.Unmarshal(data, &got) != nil || json.Unmarshal([]byte(strings.Replace(commandBody, "sample", "local-demo", 1)), &want) != nil || !reflect.DeepEqual(got, want) {
+		if err != nil || q.URL.Path != "/library" || json.Unmarshal(data, &got) != nil || json.Unmarshal([]byte(strings.Replace(expected, "sample", "local-demo", 1)), &want) != nil || !reflect.DeepEqual(got, want) {
 			t.Error("unexpected outbound request")
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -51,6 +56,35 @@ func lookupRig(t *testing.T, reply string) (*rig, *atomic.Int32) {
 	r := &rig{store: journal.Store{DB: db}, dsn: dsn}
 	r.replaceCatalog(t, cfg, 0)
 	return r, &sends
+}
+
+func TestLookupContextAndReceipt(t *testing.T) {
+	const body = `{"model":"sample","id":"demo","commands":{"search_query":[{"q":"oak","recency":7}]},` +
+		`"settings":{"allowed_callers":["direct"],"external_web_access":false},` +
+		`"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"forest"}]}]}`
+	old, prior := lookupRig(t, commandReply)
+	old.run(t, namedRequest(commandPath, body), 400)
+	r, hits := queryRig(t, "context-query.json", body, commandReply)
+	for _, edit := range [][2]string{{"false", "true"}, {"direct", "other"}, {"user", "system"}, {"input_text", "file"}} {
+		r.run(t, namedRequest(commandPath, strings.Replace(body, edit[0], edit[1], 1)), 400)
+	}
+	r.run(t, namedRequest(commandPath, strings.Replace(body, "forest", strings.Repeat("x", 1022), 1)), 403)
+	if prior.Load() != 0 || hits.Load() != 0 {
+		t.Fatal("invalid context dispatched")
+	}
+	w := r.run(t, namedRequest(commandPath, body), 200)
+	if ok, err := r.store.Reconcile(t.Context()); err != nil || !ok {
+		t.Fatal("reconcile", err)
+	}
+	rec := r.receipt(t, w)
+	if rec.Posted == nil || *rec.Posted != 7 || len(rec.Attempts) != 1 {
+		t.Fatal("wrong call invoice")
+	}
+	checkProcurement(t, rec)
+	changed := strings.Replace(body, "forest", "meadow", 1)
+	if r.run(t, namedRequest("/catalog-query", changed), 409).Header().Get(gateway.HeaderID) != "" || hits.Load() != 1 {
+		t.Fatal("changed context reused receipt")
+	}
 }
 
 func rejectLookupExtras(t *testing.T, r *rig, hits *atomic.Int32) {
