@@ -18,7 +18,7 @@ type Input struct {
 	Tools               bool
 	CallHistory         bool
 	summaryHistory      bool
-	returnedMessage     bool
+	returnedMessages    int
 	body                object
 }
 
@@ -26,7 +26,7 @@ type Input struct {
 // a live definition can authorize tool output in Exchange.
 func (c Connector) AcceptsToolInput(in Input) bool {
 	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary) &&
-		(!in.returnedMessage || bool(c.ReturnedMessage))
+		(in.returnedMessages == 0 || bool(c.ReturnedMessage) && in.returnedMessages <= c.ReturnedLimit.bound())
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
@@ -193,7 +193,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 
 func (in Input) sameCapabilities(other Input) bool {
 	return in.Limit == other.Limit && in.Streaming == other.Streaming && in.Tools == other.Tools &&
-		in.CallHistory == other.CallHistory && in.summaryHistory == other.summaryHistory && in.returnedMessage == other.returnedMessage
+		in.CallHistory == other.CallHistory && in.summaryHistory == other.summaryHistory && in.returnedMessages == other.returnedMessages
 }
 
 func (c Connector) Declined(status int, body []byte) bool {

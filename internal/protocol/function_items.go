@@ -156,7 +156,7 @@ func (f FunctionItems) answer(item object, kind string) bool {
 		return false
 	}
 	shape := answerPart{ItemTag{kind, f.Answer.Part}, f.Text, f.PartList, f.TextList}
-	return validObjects(item[f.Answer.Parts], 1, shape.valid)
+	return validObjects(item[f.Answer.Parts], 1, func(part object) bool { return shape.textBytes(part) > 0 })
 }
 
 // Completed output and returned history share one closed text grammar.
@@ -165,10 +165,14 @@ type answerPart struct {
 	Text, PartList, TextList string
 }
 
-func (f answerPart) valid(part object) bool {
+// A valid part is never blank, so zero denotes an invalid part.
+func (f answerPart) textBytes(part object) int {
 	if len(part) != 3 && (len(part) != 4 || !emptyList(part[f.TextList])) {
-		return false
+		return 0
 	}
 	text := stringValue(part[f.Text])
-	return f.Kind.matches(part) && emptyList(part[f.PartList]) && len(text) <= 64<<10 && strings.TrimSpace(text) != ""
+	if !f.Kind.matches(part) || !emptyList(part[f.PartList]) || len(text) > 64<<10 || strings.TrimSpace(text) == "" {
+		return 0
+	}
+	return len(text)
 }

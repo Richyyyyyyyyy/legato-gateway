@@ -4,18 +4,37 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 )
 
+// An omitted limit keeps the original one-message contract and digest.
+// An explicit zero or null cannot grant a larger history.
+type messageLimit uint8
+
+const maxReturnedMessages = 32
+
+func (n *messageLimit) UnmarshalJSON(b []byte) error {
+	var count uint8
+	if json.Unmarshal(b, &count) != nil || count < 1 || count > maxReturnedMessages {
+		return errors.New("returned message limit must be an integer from 1 to 32")
+	}
+	*n = messageLimit(count)
+	return nil
+}
+
+func (n messageLimit) bound() int { return max(1, int(n)) }
+
 // ReturnedMessage permits a completed answer as caller-supplied history.
 // Its ID cannot select a target, retrieve stored state or authorize a call.
 type ReturnedMessage struct {
-	Speaker  string `json:"speaker"`
-	PartList string `json:"part_list"`
-	TextList string `json:"text_list"`
-	NullCopy string `json:"null_copy,omitempty"`
-	Storage  string `json:"storage"`
+	MaxMessages messageLimit `json:"max_messages,omitzero"`
+	Speaker     string       `json:"speaker"`
+	PartList    string       `json:"part_list"`
+	TextList    string       `json:"text_list"`
+	NullCopy    string       `json:"null_copy,omitempty"`
+	Storage     string       `json:"storage"`
 }
 
 func (i *TextItems) returnedMessage() *ReturnedMessage {
@@ -26,10 +45,12 @@ func (i *TextItems) returnedMessage() *ReturnedMessage {
 }
 
 func (c Connector) acceptsReturnedMessage(r RequestSpec) bool {
-	if r.Items.returnedMessage() == nil {
-		return !bool(c.ReturnedMessage)
+	m := r.Items.returnedMessage()
+	if m == nil {
+		return !bool(c.ReturnedMessage) && c.ReturnedLimit == 0
 	}
-	return bool(c.ReturnedMessage) && c.SessionHeader == "" && len(c.Rename) == 0
+	return bool(c.ReturnedMessage) && c.ReturnedLimit == m.MaxMessages &&
+		m.MaxMessages <= maxReturnedMessages && c.SessionHeader == "" && len(c.Rename) == 0
 }
 
 func (m ReturnedMessage) valid(p Protocol) bool {
@@ -38,7 +59,7 @@ func (m ReturnedMessage) valid(p Protocol) bool {
 	if flag == nil || *flag || p.Request.Continuation != nil || p.Response.ReferencePrefix != "" || f == nil || i.Parts == nil {
 		return false
 	}
-	if !m.validCopy(i.Parts) {
+	if m.MaxMessages > maxReturnedMessages || !m.validCopy(i.Parts) {
 		return false
 	}
 	return i.Parts.Kind == i.Tag.Field && f.Speaker == (ItemTag{Field: i.Actor, Value: m.Speaker}) &&
@@ -58,13 +79,13 @@ func (i *TextItems) acceptMessage(item object, history *historyState, in *Input,
 	r := i.History.Returned
 	m := r.Message
 	id := stringValue(item[r.ID])
-	if in.returnedMessage || *remaining == 0 || in.body[m.Storage].Kind() != 'f' ||
+	if in.returnedMessages >= m.MaxMessages.bound() || *remaining == 0 || in.body[m.Storage].Kind() != 'f' ||
 		!contract.ID(id) || history.reserved[id] || !r.Status.matches(item) || !i.Tag.matches(item) || stringValue(item[i.Actor]) != m.Speaker {
 		return false
 	}
 	shape := answerPart{ItemTag{i.Parts.Kind, i.Parts.ByRole[m.Speaker]}, i.Parts.Text, m.PartList, m.TextList}
 	if !validObjects(item[i.Text], 1, func(part object) bool {
-		return m.acceptCopy(part, history) && shape.valid(part)
+		return m.acceptPart(part, history, shape)
 	}) {
 		return false
 	}
@@ -72,8 +93,20 @@ func (i *TextItems) acceptMessage(item object, history *historyState, in *Input,
 		history.reserved = map[string]bool{}
 	}
 	history.reserved[id] = true
-	in.returnedMessage = true
+	in.returnedMessages++
 	(*remaining)--
+	return true
+}
+
+func (m ReturnedMessage) acceptPart(part object, history *historyState, shape answerPart) bool {
+	if !m.acceptCopy(part, history) {
+		return false
+	}
+	size := shape.textBytes(part)
+	if size == 0 || history.messageBytes+size > MaxFrame {
+		return false
+	}
+	history.messageBytes += size
 	return true
 }
 
@@ -111,7 +144,7 @@ func (m ReturnedMessage) removeCopy(item object, field string) error {
 }
 
 func (s RequestSpec) sameReturnedMessage(in, wire Input) bool {
-	if !in.returnedMessage && !wire.returnedMessage {
+	if in.returnedMessages == 0 && wire.returnedMessages == 0 {
 		return true
 	}
 	want := in.projected

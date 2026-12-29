@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"bytes"
+	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -29,7 +31,7 @@ func messageRequest(items, defs string) []byte {
 func TestReturnedMessageGrant(t *testing.T) {
 	p, c := messageProtocol(t)
 	in, err := p.Request.Parse(messageRequest(printResult, ""))
-	if err != nil || !in.returnedMessage || in.Tools || in.CallHistory || in.HasParent() {
+	if err != nil || in.returnedMessages != 1 || in.Tools || in.CallHistory || in.HasParent() {
 		t.Fatal("history changed permissions", err)
 	}
 	if _, err = c.Build(p.Request, in, "native"); err != nil {
@@ -146,7 +148,7 @@ func TestReturnedMessageSharesTranscript(t *testing.T) {
 	raw := messageRequest(message+","+call+","+findAnswer, clockTool)
 	original := bytes.Clone(raw)
 	in, err := p.Request.Parse(raw)
-	if err != nil || !in.CallHistory || !in.returnedMessage || !in.Tools {
+	if err != nil || !in.CallHistory || in.returnedMessages != 1 || !in.Tools {
 		t.Fatal("lost capability", err)
 	}
 	for _, model := range []string{"first", "second"} {
@@ -165,6 +167,88 @@ func TestReturnedMessageSharesTranscript(t *testing.T) {
 			if _, err := p.Request.Parse(messageRequest(items, "")); (err == nil) != (n == 1023) {
 				t.Fatal("wrong shared part limit", n)
 			}
+		}
+	}
+}
+
+func answers(n int, text string) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = strings.NewReplacer(`"one"`, fmt.Sprintf(`"msg-%d"`, i), `"done"`, `"`+text+`"`).Replace(printResult)
+	}
+	return strings.Join(parts, ",")
+}
+
+func TestReturnedMessageLimitEncoding(t *testing.T) {
+	for _, bad := range []string{"null", "0", "-1", "1.0", "33", `"2"`, "true"} {
+		var m ReturnedMessage
+		var c Connector
+		if json.Unmarshal([]byte(`{"max_messages":`+bad+"}"), &m) == nil ||
+			json.Unmarshal([]byte(`{"max_returned_messages":`+bad+"}"), &c) == nil {
+			t.Errorf("accepted limit %s", bad)
+		}
+	}
+}
+
+func TestReturnedMessageLimitApproval(t *testing.T) {
+	p, c := messageProtocol(t)
+	if _, err := p.Request.Parse(messageRequest(answers(2, "ok"), "")); err == nil {
+		t.Fatal("default expanded")
+	}
+	c.ReturnedLimit = 2
+	if c.Validate(p) == nil || c.Validate(roundTripProtocol(t)) == nil {
+		t.Fatal("unmatched connector limit")
+	}
+	p.Request.Items.History.Returned.Message.MaxMessages = 2
+	if p.Validate() != nil || c.Validate(p) != nil {
+		t.Fatal("matched limits refused")
+	}
+	in, err := p.Request.Parse(messageRequest(answers(2, "ok"), ""))
+	if err != nil || in.returnedMessages != 2 || !c.AcceptsToolInput(in) {
+		t.Fatal("missing bounded history", err)
+	}
+	for _, n := range []messageLimit{0, 1, 3} {
+		c.ReturnedLimit = n
+		if n < 2 && c.AcceptsToolInput(in) {
+			t.Fatal("narrower connector granted multiple messages")
+		}
+		if c.Validate(p) == nil {
+			t.Fatal("mismatched limit")
+		}
+		if _, err = c.Build(p.Request, in, "native"); err == nil {
+			t.Fatal("unapproved transport")
+		}
+	}
+	p.Request.Items.History.Returned.Message.MaxMessages = 33
+	if p.Validate() == nil {
+		t.Fatal("invalid host limit")
+	}
+}
+
+func TestReturnedMessageCountAndBytes(t *testing.T) {
+	p, c := messageProtocol(t)
+	p.Request.Items.History.Returned.Message.MaxMessages = 32
+	c.ReturnedLimit = 32
+	exact := answers(8, strings.Repeat("山", 21845)+"x")
+	short := answers(32, "text")
+	for _, items := range []string{short, exact, short + "," + findResult + "," + findAnswer} {
+		in, err := p.Request.Parse(messageRequest(items, ""))
+		if err != nil {
+			t.Fatal("boundary rejected", err)
+		}
+		if _, err = c.Build(p.Request, in, "native"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, items := range []string{
+		short + "," + printResult, exact + "," + strings.Replace(printResult, "done", "x", 1),
+		strings.Replace(short, "msg-31", "msg-0", 1),
+		strings.Replace(short, "msg-31", "first", 1) + "," + findResult + "," + findAnswer,
+		findResult + "," + findAnswer + "," + strings.Replace(short, "msg-31", "one", 1),
+		strings.Replace(short, `"value":"text"`, `"value":"text","copy":false`, 1),
+	} {
+		if _, err := p.Request.Parse(messageRequest(items, "")); err == nil {
+			t.Fatal("accepted excess, collision or malformed copy")
 		}
 	}
 }

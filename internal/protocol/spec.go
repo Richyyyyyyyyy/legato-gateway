@@ -135,6 +135,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 type Connector struct {
 	OptionConstraints
 	ReturnedMessage   optIn             `json:"returned_message,omitzero"`
+	ReturnedLimit     messageLimit      `json:"max_returned_messages,omitzero"`
 	Lookup            bool              `json:"lookup,omitzero"`
 	LookupContext     *LookupContext    `json:"lookup_context,omitempty"`
 	Continuation      bool              `json:"continuation,omitzero"`

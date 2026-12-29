@@ -1,6 +1,6 @@
 {
   "name": "local.responses",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -25,6 +25,7 @@
       "store": false
     },
     "tools": true,
-    "returned_message": true
+    "returned_message": true,
+    "max_returned_messages": 16
   }
 }

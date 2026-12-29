@@ -2,6 +2,7 @@ package gateway_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -103,5 +104,52 @@ func checkMessageReceipt(t *testing.T, row journal.Receipt) {
 	}
 	if row.Evidence == nil || row.Evidence.Units != (meter.Units{Input: 2, Cached: 1, Output: 1}) || row.Attempts[0].Cost == nil || *row.Attempts[0].Cost != 6 {
 		t.Fatal("wrong usage or purchase")
+	}
+}
+
+func TestReturnedMessageRounds(t *testing.T) {
+	var hits atomic.Int32
+	items := []string{priorMessage, nextMessage}
+	for i := 1; i < 16; i++ {
+		item := strings.Replace(priorMessage, "msg_prior", fmt.Sprintf("msg_%d", i), 1)
+		if i%2 == 0 {
+			item = strings.Replace(item, `"annotations":[]`, `"annotations":[],"parsed":null`, 1)
+		}
+		items = append(items, item)
+	}
+	transcript := strings.Join(items, ",")
+	r := historyProfile(t, "returned", func(w http.ResponseWriter, q *http.Request) {
+		hits.Add(1)
+		data, err := io.ReadAll(q.Body)
+		if err != nil || strings.Contains(string(data), `"parsed"`) || strings.Count(string(data), `"annotations":[]`) != 16 {
+			t.Error("incomplete message projection")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, orderedWire)
+	})
+	extra := strings.Replace(priorMessage, "msg_prior", "msg_extra", 1)
+	for _, bad := range []string{transcript + "," + extra, strings.Replace(transcript, "msg_15", "msg_1", 1),
+		strings.Replace(transcript, `"parsed":null`, `"parsed":1`, 1)} {
+		r.run(t, messageTurn(bad, true), 400)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("invalid history dispatched")
+	}
+	w := r.run(t, messageTurn(transcript, true), 200)
+	if !strings.Contains(w.Body.String(), "response.completed") {
+		t.Fatal("lost terminal event")
+	}
+	if ok, err := r.store.Reconcile(t.Context()); err != nil || !ok {
+		t.Fatal(err)
+	}
+	rec := r.receipt(t, w)
+	checkMessageReceipt(t, rec)
+	if r.run(t, messageTurn(transcript, true), 409).Header().Get(gateway.HeaderID) != rec.Request {
+		t.Fatal("missing receipt")
+	}
+	items[2], items[3] = items[3], items[2]
+	changed := r.run(t, messageTurn(strings.Join(items, ","), true), 409)
+	if changed.Header().Get(gateway.HeaderID) != "" || hits.Load() != 1 {
+		t.Fatal("reordered history was replayed")
 	}
 }

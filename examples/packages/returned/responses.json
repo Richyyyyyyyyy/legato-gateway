@@ -1,6 +1,6 @@
 {
   "name": "text.responses",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "author": "example",
   "license": "AGPL-3.0-only",
   "spec": {
@@ -61,7 +61,8 @@
               "part_list": "annotations",
               "text_list": "logprobs",
               "null_copy": "parsed",
-              "storage": "store"
+              "storage": "store",
+              "max_messages": 16
             }
           }
         },

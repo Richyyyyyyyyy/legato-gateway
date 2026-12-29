@@ -105,6 +105,7 @@ type historyState struct {
 	pending              int
 	resolving            bool
 	size                 int
+	messageBytes         int // Keep returned text separate from the call and summary budget.
 }
 
 func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
