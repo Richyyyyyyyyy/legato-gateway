@@ -10,6 +10,7 @@ import (
 // ToolOutput binds a complete call list to a dedicated completion value.
 // The request and the selected connector independently have to permit it.
 type ToolOutput struct {
+	Object    string `json:"object,omitempty"`
 	Items     string `json:"items"`
 	ID        string `json:"id"`
 	Arguments string `json:"arguments"`
@@ -17,6 +18,13 @@ type ToolOutput struct {
 }
 
 func (p Protocol) validateToolOutput() error {
+	if g := p.Request.groupedTools(); g != nil {
+		if err := g.validateOutput(p); err != nil {
+			return err
+		}
+	} else if t := p.Response.Tools; t != nil && t.Object != "" {
+		return errors.New("response.tools.object requires a grouped function catalog")
+	}
 	if !p.compatibleRoundTrip() {
 		return errors.New("returned call history must match the completed function item fields")
 	}
@@ -78,6 +86,9 @@ func (x Exchange) validToolResult(o object) bool {
 	if x.Protocol.Response.Functions != nil {
 		return x.validFunctionItems(o)
 	}
+	if x.Protocol.Request.groupedTools() != nil {
+		return x.validGroupedResult(o)
+	}
 	return x.validCallList(o)
 }
 
@@ -125,6 +136,9 @@ func (s *streamState) checkToolFrame(o object, cursor *pathCursor, finish jsonte
 	t := s.Protocol.Response.Tools
 	if t == nil {
 		return nil
+	}
+	if t.Object != "" {
+		return s.checkGroupedFinish(finish, t.Finish)
 	}
 	if !o.oneResult(t.Items) || hasValue(o.getWith(t.Items, cursor)) {
 		return ErrInvalid

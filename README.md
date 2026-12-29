@@ -6,6 +6,8 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
+**[v0.10.0](docs/releases/v0.10.0.md)** includes an optional [Chat example](examples/chat-turns.json). Return completed calls and their results together, then choose which functions to offer again. The client can use either output limit spelling. [Check the example offline](docs/quickstart.md#check-a-chat-tool-turn) before approving the package.
+
 **[v0.9.0](docs/releases/v0.9.0.md)** adds an optional [public summary before text or function calls](docs/packages.md#summaries-and-function-calls). A client can send that summary back with completed calls and their results. An included output count does not add another charge. Read the [streaming checks](docs/verification.md#public-summaries-with-calls) before enabling this profile.
 
 **[v0.8.1](docs/releases/v0.8.1.md)** reduces repeated JSON parsing and database exchanges. If one settlement stalls, a second worker can claim unrelated receipts. See the [recovery checks](docs/verification.md#request-parsing-and-settlement) and [connection budget](docs/operations.md#start-and-inspect).

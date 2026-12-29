@@ -1,0 +1,13 @@
+{
+  "name": "local.chat",
+  "version": "1.7.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/chat/completions",
+    "streaming": true,
+    "first_text_on": "stop",
+    "call_history": true,
+    "tools": true
+  }
+}

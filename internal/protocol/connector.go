@@ -82,6 +82,9 @@ func (c Connector) checkMapping(s RequestSpec) error {
 	}
 	for from, to := range c.Rename {
 		folded := strings.ToLower(to)
+		if strings.EqualFold(to, s.LimitAlias) && (from != s.Limit || to != s.LimitAlias) {
+			return errors.New("only the limit may map to its exact input alias")
+		}
 		if from == "" || !allowed[from] || !fieldPattern.MatchString(to) || seen[folded] {
 			return fmt.Errorf("rename.%s: require a declared source and a distinct new field", from)
 		}
@@ -98,6 +101,8 @@ func (c Connector) wireName(name string) string {
 }
 
 func (c Connector) wireSpec(s RequestSpec, o object) RequestSpec {
+	// Only the selected outbound spelling may pass the second parse.
+	s.LimitAlias = ""
 	if len(c.Rename) == 0 {
 		return s
 	}

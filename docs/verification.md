@@ -4,6 +4,28 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Chat tool turns
+
+The [Chat 1.8.0 example](../examples/chat-turns.json) accepts grouped call history, a separate list of new functions and either output limit spelling. Run this check from the source root with Go 1.27.5. It loads the exact site file, compiles the pinned archive, resolves the model and quote, builds an outbound request and reads the supplied JSON and SSE replies without a listener or database.
+
+```sh
+go test -count=1 -run '^TestChatTurnsExample$' ./internal/gateway
+```
+
+With a [disposable test database](../CONTRIBUTING.md#local-checks), run the integration checks below. Without the database URL, those cases skip. The gateway tests use local HTTP peers and separate test prices.
+
+```sh
+go test -race -count=1 -v -run '^Test(GroupedHistory|Turn|LimitAlias)' ./internal/protocol ./internal/gateway
+```
+
+- [History](../internal/gateway/grouped_history_test.go) can include parallel calls with results in reverse order. The history-only package rejects a new definition or tool output. A plain text request needs no history grant.
+- [New calls](../internal/gateway/turns_test.go) require a fresh declaration for this turn. A response can return two calls to the one allowed function. Streamed arguments can interleave. The first call waits for committed terminal evidence. A missing marker, reused history ID or unauthorized function releases no call payload. See the [field checks](../internal/gateway/turns_contract_test.go).
+- [Output limits](../internal/gateway/limit_alias_test.go) use one effective value for both retail and procurement bounds. In the overrun case, the request permits one output token and the peer reports two. The original receipt keeps conflicting evidence, the invoice is withheld and no supplier amount is confirmed. The test advances the hold to expiry and verifies a zero retail release.
+
+A separate local exercise with `openai` Python 2.53.0 used typed Chat messages, two prior results and one new definition. The client read two new calls in JSON and assembled both from six SSE data frames plus the end marker. It reused the JSON message with reversed results and no new definition, then received text. Three accepted requests, two retries, an incomplete history and a request with both limit fields produced three peer receipts and three reconciliations. No external model or function ran.
+
+These checks cover the example signatures and client version. Arbitrary schemas, simultaneous text and call output, private continuations and live provider compatibility remain outside the evidence.
+
 ## Request parsing and settlement
 
 The [request benchmarks](../internal/protocol/request_bench_test.go) include short messages, large text and many messages. Also run the [wide object](../internal/protocol/json_bench_test.go) and [guarded response](../internal/protocol/guard_bench_test.go) benchmarks. Report memory and elapsed time separately. An improvement on long text need not carry over to short requests, wide objects or stream fragments.

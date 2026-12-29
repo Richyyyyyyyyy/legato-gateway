@@ -6,12 +6,12 @@ The smallest trial takes one executable and a JSON file. To serve requests, add 
 
 ## Get the executable
 
-Download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
+Once v0.10.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf legato-v0.9.0-linux-amd64.tar.gz
-cd legato-v0.9.0-linux-amd64
+tar -xzf legato-v0.10.0-linux-amd64.tar.gz
+cd legato-v0.10.0-linux-amd64
 ./legato version
 ./legato preview -file examples/preview.json
 ```
@@ -117,13 +117,26 @@ kill "$gateway"
 
 The included profiles support a restricted text subset. They require the declared terminal signals, native model alias, usage totals and cached-token details. A different server may need its own [package](packages.md). If those fields disappear, inspect the receipt before approving the target again. A missing measurement is never silently priced at zero.
 
+## Check a Chat tool turn
+
+The optional [Chat 1.8.0 site](../examples/chat-turns.json) uses model `grove` with zero test prices and one attempt. In a fresh shell, compile the configuration without opening a database or contacting the peer.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato check -config examples/chat-turns.json
+```
+
+Expect one model, one key and one target. To exercise both reply formats offline with Go 1.27.5, run `go test -count=1 -run '^TestChatTurnsExample$' ./internal/gateway` from the source root. The test reads that same site and the included JSON and SSE fixtures.
+
+For an isolated server trial use a fresh database and a compatible peer at `127.0.0.1:59188` with model `native`. Use this site file instead of `local.json`. Return the [two calls and results](packages.md#grouped-function-history) and [offer only one function](packages.md#grouped-history-with-new-calls). Send either `max_tokens` or `max_completion_tokens` and keep that spelling on retries. The supplied simulator uses a different protocol. See [verification limits](verification.md#chat-tool-turns).
+
 ## Use the container
 
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
 
 ```sh
-docker load -i legato-v0.9.0-image-linux-amd64.tar.gz
-docker run --rm legato-gateway:v0.9.0-amd64 version
+docker load -i legato-v0.10.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.10.0-amd64 version
 ```
 
 On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
@@ -132,7 +145,7 @@ On Linux the following runs the local inference example with the same host loopb
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
   --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
-  legato-gateway:v0.9.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+  legato-gateway:v0.10.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
 ```
 
 The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.

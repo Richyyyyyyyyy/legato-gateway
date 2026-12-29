@@ -4,6 +4,9 @@ package protocol
 // counters independently before a connector can replace either representation.
 func (x Exchange) validMeterFields(o object) bool {
 	u := x.Protocol.Usage
+	if x.Protocol.Request.groupedTools() != nil && hasValue(o[u.Path]) && !closedCounts(o[u.Path], u.countPaths(), "") {
+		return false
+	}
 	if _, ok := o.checkedMeasurement(u.EventID); !ok {
 		return false
 	}

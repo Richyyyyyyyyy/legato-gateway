@@ -6,6 +6,8 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
+**[v0.10.0](docs/releases/v0.10.0.md)** 提供可选的 [Chat 示例](examples/chat-turns.json)。客户端可以回填已完成的函数调用及结果，再单独指定本轮可用的函数。输出上限有两种写法，每次只用一种。启用前可按[快速开始](docs/quickstart.zh-CN.md#离线核对一轮工具调用)离线核对。
+
 **[v0.9.0](docs/releases/v0.9.0.md)** 新增[公开摘要与函数调用的组合示例](docs/packages.md#summaries-and-function-calls)。客户端可以在下一轮回传摘要、已完成的调用及其结果。已计入输出总量的明细不会重复收费。启用前请核对[流式验收范围](docs/verification.md#public-summaries-with-calls)。
 
 **[v0.8.1](docs/releases/v0.8.1.md)** 减少了重复解析请求和访问数据库的次数。单笔结算阻塞时，另一个处理器可以继续领取其他待办。参见[恢复验证](docs/verification.md#request-parsing-and-settlement)和[连接数预算](docs/operations.md#start-and-inspect)。

@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.10.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.9.0-windows-amd64.zip'
+$file = 'legato-v0.10.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.9.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.10.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -106,3 +106,16 @@ Stop-Process -Id $localGateway.Id
 ```
 
 预置包只覆盖两类文本请求的受限子集。`/v1/chat/completions` 使用公开模型名 `chat`，`/v1/responses` 使用 `text`，两者均可设置 `stream: true`。上游返回的模型名、完成信号和计量字段需要与包声明一致。若缺失或冲突，请先查回执，复核连接后再批准新版本。详见[支持范围和验证方法](verification.md)。
+
+## 离线核对一轮工具调用
+
+可选的 [Chat 1.8.0 站点](../examples/chat-turns.json) 使用公开模型名 `grove`，测试单价为零，每笔只允许一次尝试。在新的 PowerShell 窗口执行以下命令，只核对配置，不连接数据库或上游。
+
+```powershell
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+.\legato.exe check -config .\examples\chat-turns.json
+```
+
+预期结果为一个模型、一把 Key 和一个目标。已安装 Go 1.27.5 时，在源码根目录运行 `go test -count=1 -run '^TestChatTurnsExample$' ./internal/gateway`，即可用同一份配置离线核对 JSON 和 SSE 回复。
+
+要启动独立试验，请另用空库，并在 `127.0.0.1:59188` 准备支持此协议的上游，模型名设为 `native`。启动网关时将上节的 `local.json` 换成 `chat-turns.json`。按示例回填[两次调用及其结果](packages.md#grouped-function-history)，再[单独声明本轮允许的函数](packages.md#grouped-history-with-new-calls)。输出上限用 `max_tokens` 或 `max_completion_tokens`，重提时保持原写法。随包模拟器使用另一套协议。详见[验证范围](verification.md#chat-tool-turns)。

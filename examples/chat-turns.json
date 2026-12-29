@@ -1,0 +1,31 @@
+{
+  "format": "legato/v1",
+  "site": "chat-turns",
+  "procurement_limit": 0,
+  "archives": [
+    {"file": "packages/limits/local-chat.legato", "sha256": "cae13157ddc0f3f39b05e01de21b3d32307a58172121ee192ed1fb0730bba3c0"}
+  ],
+  "models": [
+    {
+      "id": "chat", "public_name": "grove", "protocol": "text.chat", "max_input": 4096, "max_output": 512,
+      "retail": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-chat", "connector": "local.chat", "model": "chat", "native": "native",
+      "endpoint": {"origin": "http://127.0.0.1:59188", "local_ip": "127.0.0.1"},
+      "region": "local", "failure_domain": "host", "priority": 1, "concurrency": 1,
+      "cost": {"input": 0, "cached": 0, "output": 0}
+    }
+  ],
+  "policies": [
+    {"id": "default", "rules": [{"id": "only", "when": "always", "order": ["priority"], "attempts": 1}]}
+  ],
+  "keys": [
+    {
+      "id": "developer", "secret_env": "LEGATO_KEY_LOCAL", "mode": "standalone",
+      "models": ["chat"], "regions": ["local"], "policy": "default", "concurrency": 2
+    }
+  ]
+}

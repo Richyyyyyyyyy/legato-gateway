@@ -8,7 +8,7 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 )
 
-// FunctionCatalog recognizes a flat, closed list of text-only signatures.
+// FunctionCatalog recognizes a closed list of text-only signatures.
 // All native keys and tag values belong to the protocol package.
 type FunctionCatalog struct {
 	Tag         ItemTag             `json:"tag"`
@@ -53,14 +53,25 @@ func validSignatures(signatures map[string][]string) bool {
 	return true
 }
 
-func (c FunctionCatalog) accepts(raw jsontext.Value, seen map[string]bool) bool {
+func (c FunctionCatalog) accepts(raw jsontext.Value, seen map[string]bool, group *GroupedHistory) bool {
 	if len(raw) > MaxFrame {
 		return false
 	}
 	return validObjects(raw, len(c.Functions), func(item object) bool {
+		if !c.Tag.matches(item) {
+			return false
+		}
+		required := 4
+		if group != nil {
+			nested, err := scanObject(item[group.Method], false)
+			if len(item) != 2 || err != nil {
+				return false
+			}
+			item, required = nested, 3
+		}
 		name := stringValue(item[c.Name])
 		fields, known := c.Functions[name]
-		if !known || seen[name] || !c.described(item, 4) || !c.Tag.matches(item) || item[c.Strict].Kind() != 't' {
+		if !known || seen[name] || !c.described(item, required) || item[c.Strict].Kind() != 't' {
 			return false
 		}
 		seen[name] = true

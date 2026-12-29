@@ -1,0 +1,13 @@
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"next_a","type":"function","function":{"name":"lookup","arguments":"{\"term\":"}},{"index":1,"id":"next_b","type":"function","function":{"name":"lookup","arguments":"{"}}]},"finish_reason":null}]}
+
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\"term\":\"ash\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"elm\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"reply","object":"chat.completion.chunk","created":1700000000,"model":"native","choices":[],"usage":{"prompt_tokens":3,"prompt_tokens_details":{"cached_tokens":1},"completion_tokens":1,"total_tokens":4}}
+
+data: [DONE]

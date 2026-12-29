@@ -31,6 +31,15 @@ func (s RequestSpec) Parse(raw []byte) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
+	// Normalize only the parsed view. The original body still owns the
+	// operation digest, and every attempt starts from one approved limit.
+	if alias := s.LimitAlias; alias != "" && obj[alias] != nil {
+		if obj[s.Limit] != nil {
+			return Input{}, ErrInvalid
+		}
+		obj[s.Limit] = obj[alias]
+		delete(obj, alias)
+	}
 	in := Input{Model: stringValue(obj[s.Model]), Limit: s.DefaultLimit, body: obj}
 	if in.Model == "" || len(in.Model) > 128 || !s.validContent(obj[s.Content], &in) {
 		return Input{}, ErrInvalid
@@ -57,7 +66,7 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	case s.Tools:
 		if s.Catalog != nil {
 			in.functions = make(map[string]bool)
-			in.Tools = s.Catalog.accepts(v, in.functions)
+			in.Tools = s.Catalog.accepts(v, in.functions, s.groupedTools())
 			return in.Tools
 		}
 		in.Tools = validObjects(v, maxCalls, func(item object) bool { return len(item) > 0 })
@@ -139,7 +148,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory || check.summaryHistory != in.summaryHistory {
 		return ErrInvalid
 	}
-	if check.projected != nil || !c.sameOptions(in.body, check.body) {
+	if check.body[s.Limit] == nil || check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {

@@ -31,7 +31,7 @@ func (p Protocol) validateRecords() error {
 }
 
 func (s RequestSpec) recordInput() bool {
-	return s.ContentType == "text" && s.Tools == "" && s.Stream == "" && len(s.optionNames()) == 0 && s.DefaultLimit <= MaxRecords
+	return s.ContentType == "text" && s.LimitAlias == "" && s.Tools == "" && s.Stream == "" && len(s.optionNames()) == 0 && s.DefaultLimit <= MaxRecords
 }
 
 func (x Exchange) validRecords(o object) bool {

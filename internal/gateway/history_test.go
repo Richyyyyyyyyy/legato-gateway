@@ -30,15 +30,19 @@ func historyRig(t *testing.T, peer http.HandlerFunc) *rig {
 
 func historyProfile(t *testing.T, profile string, peer http.HandlerFunc, aliases ...site.RouteAlias) *rig {
 	t.Helper()
+	return historyArchive(t, profile, "local-responses.legato", peer, aliases...)
+}
+
+func historyArchive(t *testing.T, profile, archive string, peer http.HandlerFunc, aliases ...site.RouteAlias) *rig {
+	t.Helper()
 	db, _ := testdb.New(t)
 	srv := httptest.NewServer(peer)
 	t.Cleanup(srv.Close)
 	c := testdb.Config(t)
-	c.Models[0].Protocol = "text.responses"
 	c.Keys = c.Keys[:1]
 	c.RouteAliases = aliases
 	dir := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages", profile, "local-responses.legato"))
+	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages", profile, archive))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +50,12 @@ func historyProfile(t *testing.T, profile string, peer http.HandlerFunc, aliases
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Models[0].Protocol = a.Protocol.Name
 	// The preferred target can accept text but has no history grant.
 	for i, target := range c.Targets {
 		connector := a.Connector
 		connector.Name = target.Connector
-		connector.Spec.CallHistory = i == 1
+		connector.Spec.CallHistory = connector.Spec.CallHistory && i == 1
 		connector.Spec.Tools = connector.Spec.Tools && i == 1
 		packed, err := bundle.Pack(a.Protocol, connector)
 		if err != nil {

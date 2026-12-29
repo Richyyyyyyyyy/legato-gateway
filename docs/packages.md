@@ -205,6 +205,75 @@ The optional [history protocol](../examples/packages/history/responses.json) and
 
 The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. The original history profile cannot be combined with `request.tools`. Configure that peer to return text only and constrain its output item types with guards. History never grants permission for [new tool output](#tool-output-authorization).
 
+### Grouped function history
+
+The [Chat 1.6.0 protocol](../examples/packages/grouped/chat.json) and [connector](../examples/packages/grouped/local-chat.json) accept completed calls in a single assistant message followed by a separate message for each result. The following request supplies both results in reverse order.
+
+```json
+{
+  "model": "grove",
+  "messages": [
+    {"role": "user", "content": "question"},
+    {"role": "assistant", "content": null, "tool_calls": [
+      {"id": "one", "type": "function", "function": {"name": "lookup", "arguments": "{\"term\":\"oak\"}"}},
+      {"id": "two", "type": "function", "function": {"name": "list", "arguments": "{}"}}
+    ]},
+    {"role": "tool", "tool_call_id": "two", "content": "oak"},
+    {"role": "tool", "tool_call_id": "one", "content": "tree"}
+  ]
+}
+```
+
+Declare `request.items.grouped_history` on untagged messages without `items.call_history` or `request.tools`. Set `speaker` to a declared role and reserve a separate `result` role outside that list. The speaker message contains a nonempty `calls` list. Its text may be absent, null or a string. Each call contains only its unique ID, the declared tag and a method object with a name and encoded arguments. Use the [same closed signatures](#completed-function-history) as flat history. A result message contains only its role, a pending ID in `result_id` and nonblank text. Finish the group before adding a message or starting another group. The 32 calls and 512 KiB of decoded arguments and results are shared across the request.
+
+Enable `call_history` on the connector. Policy and preview use `tools: true` for this history. Ordinary text still works without the grant. These messages supply client context only. The example keeps the [early text stream](#early-text-after-a-role-frame) and rejects new call definitions and tool output. The gateway never executes a function. See the [JSON and streaming tests](../internal/gateway/grouped_history_test.go).
+
+Upgrade all archive readers first. In a copy of the [discovery site](../examples/discovery.json), replace the Chat archive entry with `{"file":"packages/grouped/local-chat.legato","sha256":"6c34c1cd6395fb4162db0578be328dbbfe18f8474cfbc4e21b8db56c7a16e25a"}`. This example replaces live Chat tool support with history and text replies. Check the peer and explicitly approve the revision in isolation. To roll back, approve the previous pins in a new revision. Earlier receipts retain their original evidence.
+
+### Grouped history with new calls
+
+The [Chat 1.7.0 protocol](../examples/packages/turns/chat.json) and [connector](../examples/packages/turns/local-chat.json) let the caller offer new functions on the same turn as [grouped history](#grouped-function-history). Add the following top-level field to that example request. Both prior results are still required. Only `lookup` is available for this turn.
+
+```json
+{
+  "tools": [
+    {"type": "function", "function": {
+      "name": "lookup", "strict": true,
+      "parameters": {
+        "type": "object", "properties": {"term": {"type": "string"}},
+        "required": ["term"], "additionalProperties": false
+      }
+    }}
+  ]
+}
+```
+
+Use `request.tools` together with a [closed catalog](#closed-function-definitions) matching the history tag, function name field and exact ordered signatures. Each definition contains the tag and a nested object under the history `method` field. This object holds the name, strict flag, schema and optional description. The connector approves both `tools` and `call_history` or neither. A plain request can use either connector. History alone cannot authorize a new call. Policy preview uses `tools: true` for either form of tool input.
+
+- For [JSON](../internal/gateway/testdata/turns.json), `response.tools.object` supplies the completion tag in the kind field from [single-answer streams](#single-answer-marker-streams). Use the same identity fields, one choice at index zero, the approved speaker and a dedicated call finish. Return either nonblank text or 1–32 calls with absent, null or empty text. Call IDs must be unique and fresh across the history and result. Each name must occur in this request's definitions. All decoded argument strings together can use up to 512 KiB.
+- For [SSE](../internal/gateway/testdata/turns.sse), append a blank line to the fixture. Open calls in ascending index order from zero with the entire ID, tag, name and a string argument fragment, possibly empty. Later fragments may interleave. Supply just the index and a method object with a nonempty argument fragment. Each index can occur once per frame. The call finish checks the assembled arguments. A role frame may already be visible. The gateway holds every call frame through the final marker and terminal commit within the 1 MiB tail limit. Wait for the complete reply before using any call. Legato executes no function.
+- Both formats require matching call selectors, a direct connector and cumulative token billing. Only declared counters are accepted. Check the [transport tests](../internal/gateway/turns_test.go) and [rejection cases](../internal/gateway/turns_contract_test.go). This profile excludes mixed text and call output, arbitrary schemas, client-added fields and private continuations.
+
+Upgrade all package readers. To try it locally, replace the Chat pin in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/turns/local-chat.legato","sha256":"8b2a641623a834c7b2a739784c040db9f111a29bef8970f2ec5990cc6d9679a4"}`. Change the fixture model from `native` to `local-demo` at that peer. Review and approve the new configuration explicitly. To disable the capability, restore the earlier pins under a new revision. Existing receipts keep their original evidence.
+
+### Alternate output limit spelling
+
+The [Chat 1.8.0 protocol](../examples/packages/limits/chat.json) adds `request.limit_alias` to [grouped history with new calls](#grouped-history-with-new-calls). Either of these requests selects the same output budget.
+
+```json
+{"model":"grove","messages":[{"role":"user","content":"hello"}],"max_completion_tokens":4}
+```
+
+```json
+{"model":"grove","messages":[{"role":"user","content":"hello"}],"max_tokens":4}
+```
+
+Choose a distinct top-level name on a token protocol. Both spellings require a positive integer. Omit both for the ordinary default. Supplying both fails before admission even if the values agree. A single effective limit controls the model check, price bounds and final usage check. Keep the original spelling when retrying with the same idempotency key. Changing the spelling changes the request digest and returns a conflict without another send.
+
+The [connector](../examples/packages/limits/local-chat.json) maps the primary limit to the exact alias, so the peer receives only `max_completion_tokens`. Without a rename the peer gets the primary spelling. Only the primary limit can map to the alias. The alias cannot be a rename source. Approve only peers whose output units match the declared limit. See the [mapping checks](../internal/protocol/limit_alias_test.go) and [settlement tests](../internal/gateway/limit_alias_test.go).
+
+The [ready-to-check site](../examples/chat-turns.json) pins this archive and maps `grove` to `native`, matching the [JSON](../internal/gateway/testdata/turns.json) and [SSE](../internal/gateway/testdata/turns.sse) replies. Follow the [offline check](quickstart.md#check-a-chat-tool-turn). To customize the functions, edit the matching signatures in `request.items.grouped_history.functions` and `request.function_catalog.functions` together, increment both package versions, repack and pin the new digest. Upgrade all readers and review the peer before approval. Restore earlier pins in a new revision to withdraw this capability. Existing receipts keep their original limits and evidence.
+
 ### Completed calls alongside new definitions
 
 To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.
