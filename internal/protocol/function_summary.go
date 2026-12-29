@@ -10,8 +10,9 @@ import (
 // SummaryPrefix enables one public text summary before a closed answer
 // or group of calls. A prefix alone never completes a response.
 type SummaryPrefix struct {
-	When  Guard     `json:"when"`
-	Shape TextShape `json:"shape"`
+	Events *SummaryEvents `json:"events,omitempty"`
+	When   Guard          `json:"when"`
+	Shape  TextShape      `json:"shape"`
 }
 
 const maxSummaryParts = 8
@@ -28,8 +29,8 @@ func (r ResponseSpec) summaryGate() *Guard {
 }
 
 func (s SummaryPrefix) validate(p Protocol) error {
-	if p.Stream != nil || !s.When.optionGate(p.Request) {
-		return errors.New("summary_prefix requires an approved enum option and a non-streaming operation")
+	if !s.When.optionGate(p.Request) || !s.Events.valid(p) {
+		return errors.New("summary_prefix requires an approved enum option and matching event declarations")
 	}
 	r, c := p.Response, p.Request.Catalog
 	f := r.Functions
@@ -44,20 +45,23 @@ func (s SummaryPrefix) validate(p Protocol) error {
 	return nil
 }
 
+// The compact shape can omit status. When present it must name the
+// expected stage, with no other item fields beyond tag, ID and parts.
+func summaryFields(item object, field, status string) bool {
+	value, present := item[field]
+	if !present {
+		return len(item) == 3
+	}
+	return len(item) == 4 && stringValue(value) == status
+}
+
 func (s *functionResults) summary(x Exchange, item object, id string) bool {
 	if !x.allowSummary || s.prefix != "" || len(s.seen) != 0 {
 		return false
 	}
 	r := x.Protocol.Response
 	f := r.Functions
-	size := 3
-	if status, ok := item[r.Finish]; ok {
-		if stringValue(status) != r.Success[0] {
-			return false
-		}
-		size++
-	}
-	if len(item) != size {
+	if !summaryFields(item, r.Finish, r.Success[0]) {
 		return false
 	}
 	shape := f.Prefix.Shape

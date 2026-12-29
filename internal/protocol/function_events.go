@@ -71,7 +71,11 @@ func (s *streamState) functionStep(o object, event string, step int) bool {
 	a := s.spec.Order
 	list := s.invocations
 	var n int64
-	if !quantity(o[a.Index], &n) || o[a.Index][0] == '-' || n >= maxCalls {
+	if !quantity(o[a.Index], &n) || o[a.Index][0] == '-' {
+		return false
+	}
+	n -= int64(s.itemOffset())
+	if n < 0 || n >= maxCalls {
 		return false
 	}
 	if step == beginItem {
@@ -111,7 +115,7 @@ func (s *streamState) openInvocation(o object) bool {
 		list.reserved = map[string]bool{}
 	}
 	for _, id := range []string{call.id, call.callID} {
-		if !contract.ID(id) || s.previous[id] || list.reserved[id] {
+		if !contract.ID(id) || s.seenOutputID(id) || list.reserved[id] {
 			return false
 		}
 		list.reserved[id] = true
@@ -151,7 +155,7 @@ func (v *invocation) matches(x Exchange, item object) bool {
 func (s *streamState) matchesFunctions(raw jsontext.Value) bool {
 	list := s.invocations.calls
 	index := 0
-	ok := validObjects(raw, len(list), func(item object) bool {
+	ok := s.orderedItems(raw, len(list), func(item object) bool {
 		call := list[index]
 		index++
 		return call.closed && call.matches(s.Exchange, item)

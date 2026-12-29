@@ -160,7 +160,7 @@ func (s *streamState) validStopOutput(out jsontext.Value, status string) bool {
 	if len(bytes.TrimSpace(out[1:len(out)-1])) == 0 {
 		return true
 	}
-	if s.invocations != nil {
+	if s.invocations != nil || s.prefix != nil {
 		return false
 	}
 	if s.spec.Order != nil {
