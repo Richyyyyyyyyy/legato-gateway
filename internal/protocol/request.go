@@ -18,13 +18,15 @@ type Input struct {
 	Tools               bool
 	CallHistory         bool
 	summaryHistory      bool
+	returnedMessage     bool
 	body                object
 }
 
 // AcceptsToolInput checks transport permissions independently. Only
 // a live definition can authorize tool output in Exchange.
 func (c Connector) AcceptsToolInput(in Input) bool {
-	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary)
+	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary) &&
+		(!in.returnedMessage || bool(c.ReturnedMessage))
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
@@ -135,7 +137,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 }
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
-	if !c.acceptsContinuation(s) || !c.acceptsLookup(s) {
+	if !c.acceptsContinuation(s) || !c.acceptsLookup(s) || !c.acceptsReturnedMessage(s) {
 		return nil, ErrInvalid
 	}
 	o := maps.Clone(in.body)
@@ -174,16 +176,24 @@ func (s RequestSpec) applyLimits(o object, in Input) error {
 
 func (c Connector) check(s RequestSpec, out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
-	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory || check.summaryHistory != in.summaryHistory {
+	if err != nil || check.Model != model || !check.sameCapabilities(in) {
 		return ErrInvalid
 	}
 	if check.parent != in.parent || !s.sameBounds(in.body, check.body) || check.projected != nil || !c.sameOptions(in.body, check.body) {
+		return ErrInvalid
+	}
+	if !s.sameReturnedMessage(in, check) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {
 		return ErrInvalid
 	}
 	return nil
+}
+
+func (in Input) sameCapabilities(other Input) bool {
+	return in.Limit == other.Limit && in.Streaming == other.Streaming && in.Tools == other.Tools &&
+		in.CallHistory == other.CallHistory && in.summaryHistory == other.summaryHistory && in.returnedMessage == other.returnedMessage
 }
 
 func (c Connector) Declined(status int, body []byte) bool {

@@ -130,7 +130,7 @@ func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 				return history.acceptRecord(i, kind, item)
 			}
 		}
-		return history.complete() && i.validMessage(item, &remaining)
+		return history.complete() && i.acceptMessage(item, &history, in, &remaining)
 	})
 	in.CallHistory = len(history.seen) != 0
 	in.summaryHistory = history.hasSummary

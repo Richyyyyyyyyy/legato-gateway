@@ -410,6 +410,20 @@ The synthetic functions are `lookup` with one required string `term` and `list` 
 
 The [JSON result](../internal/gateway/testdata/functions.json) and [12-event stream](../internal/gateway/testdata/functions.sse) use synthetic model and call IDs. Return only completed calls and their results as history. The optional `parsed_arguments` copy is checked and removed. To reuse the fixtures with the discovery site, replace the test model `native` with the selected target's native name (`local-demo` in that configuration). Supply a final blank event delimiter when serving the SSE fixture. The test handler appends the last newline. Re-declare any functions to be available in the new turn. The [loopback tests](../internal/gateway/functions_test.go) compare preview decisions, live selection and replay. These examples do not handle arbitrary tool schemas, mixed reasoning and tools, server-side continuation, external execution or arbitrary client metadata.
 
+### Return one completed text message
+
+The [Responses 1.12.0 example](../examples/packages/returned/responses.json) extends the [function example](#local-function-example). A caller can include one completed assistant message from a previous JSON or streamed reply in a new request. Supply the history explicitly and use a fresh idempotency key for the new turn. For example, send this body to `POST /v1/responses` on a site with the public model `grove`.
+
+```json
+{"model":"grove","store":false,"input":[{"role":"user","content":"Name a place."},{"id":"msg_prior","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"lake","annotations":[],"logprobs":[]}]},{"role":"user","content":"Describe it."}],"max_output_tokens":4}
+```
+
+Declare `request.items.call_history.returned.message` and enable `returned_message: true` in the [connector](../examples/packages/returned/local-responses.json). Its `storage` field selects a fixed false option, required on a request containing the completed message. The actor, item and part tags, ID, completion status and text fields must agree with the reply contract. Use a connector without field renames or a session header.
+
+The message must contain one nonblank text part of at most 65,536 decoded UTF-8 bytes. It counts toward the shared 1,024-part limit. Annotations must be empty and log probabilities absent or empty. The optional `null_copy` declaration accepts a client-added field only when its value is JSON null. The gateway strips this empty copy before sending and keeps the original request for the operation digest. Keep the same fields on retry. Additional metadata, including a phase, is rejected.
+
+The caller supplies the text and item ID. This grants no access to stored responses or live functions. The message ID cannot collide with a returned function or a new output item. The profile excludes response references and private continuation. Review the destination for the entire history before approval. To withdraw the feature, drain requests, stop sending the extra fields and reapprove the previous package pair in a new revision. See the [loopback test](../internal/gateway/returned_message_test.go).
+
 ### Response reference evidence
 
 The [Responses 1.10.0 protocol](../examples/packages/references/responses.json) and [connector](../examples/packages/references/local-responses.json) extend the [function example](#local-function-example). They let a standalone caller check whether a delivered response has a unique, settled reference in this gateway. The example retains `store: false` when supplied. It does not request private state on a new turn. The native `previous_response_id` input remains undeclared and is rejected. Do not map a private reference through a free-form text option.

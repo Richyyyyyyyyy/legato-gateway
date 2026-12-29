@@ -51,6 +51,11 @@ func (i TextItems) withoutCopies(raw jsontext.Value) (jsontext.Value, error) {
 		if stringValue(item[i.Tag.Field]) == h.Call {
 			delete(item, h.Returned.Decoded)
 		}
+		if msg := i.returnedMessage(); msg != nil && len(item) == 5 && i.Tag.matches(item) {
+			if err := msg.removeCopy(item, i.Text); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return json.Marshal(items, json.Deterministic(true))
 }

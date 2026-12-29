@@ -18,6 +18,9 @@ type ToolOutput struct {
 }
 
 func (p Protocol) validateToolOutput() error {
+	if m := p.Request.Items.returnedMessage(); m != nil && !m.valid(p) {
+		return errors.New("returned message requires the completed text shape and a fixed storage opt-out")
+	}
 	if !p.validReferenceContract() {
 		return errors.New("reference_prefix requires closed function items or an approved text continuation profile")
 	}
