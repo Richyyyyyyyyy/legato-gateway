@@ -578,6 +578,30 @@ The peer receives the mapped text, limit and native model. A valid synthetic rep
 - Set `usage.unit` to `call`, `mode` to `cumulative` and specify a top-level `path` and one flat `calls` selector. The usage object must contain that sole counter as the integer `1`. The connector requires a matching `meter_test` with `expected` equal to `{"calls":1}`. No envelopes, alternate counters, usage overrides, refusal certificates or successor attempts are allowed.
 - A missing or null usage object gives `missing` evidence. Unexpected counts or extra usage fields give `conflict`. The ordinary suspension and withholding rules apply. An invalid response shape cannot complete the request. Neither completion nor the number of records supplies a count. Do not approve a peer that cannot provide an independently verified invoice.
 
+### Single-command text lookups
+
+The [query protocol](../examples/packages/lookup/query.json) and [direct connector](../examples/packages/lookup/local-query.json) add a separate opt-in profile for one command and a complete text answer. The [sample site](../examples/lookup.json) uses a local synthetic peer. The [gateway test](../internal/gateway/lookup_test.go) supplies that peer. No external search engine or provider account is involved.
+
+For this example, send the following JSON to `POST /v1/catalog-query`.
+
+```json
+{"model":"sample","id":"demo","commands":{"search_query":[{"q":"oak","recency":7}]}}
+```
+
+The peer receives the same command and optional ID with its native model name. It must supply a complete answer and an explicit invoice, for example
+
+```json
+{"model":"local-demo","status":"complete","output":"oak","results":[{"type":"text_result","ref_id":"ref1","url":"https://example.invalid/oak"}],"usage":{"requests":1}}
+```
+
+- Set `request.content_type` to `lookup`. Declare the optional client identifier field in `request.lookup.id`. Its value must satisfy the [identifier rules](#common-fields). Keep using the normal idempotency header for retries. Changing the client ID changes the request intent.
+- The content field holds one object with just the declared `items` array, containing exactly one object. Its required `text` is nonblank and bounded by the model's `max_input` in decoded UTF-8 bytes, at most 16,384. Its optional `number` is a positive integer through the package's `maximum` (1–100,000,000). No other fields, options, tools, streams or history are accepted.
+- Use `default_limit` for the local reference count bound, 1–64 within `max_output`. Omit the client limit and alias declarations. Neither the client nor the gateway adds a limit to the wire. The optional numeric argument cannot change the bound, quote or call count.
+- Declare `response.lookup` and one success value. Require the native model, success field, nonblank result up to 65,536 UTF-8 bytes and the exact [single-call invoice](#single-call-records). The optional reference list can be empty. Each entry contains the declared tag, unique identifier, nonblank locator (up to 2,048 bytes) and optionally a nonblank title (up to 1,024 bytes). Treat these as untrusted text. The gateway neither follows nor verifies links. Null fields, additional fields and duplicate reference IDs are invalid.
+- The connector must set `lookup: true`, supply a matching meter test and use direct framing without field renames. Existing call restrictions apply. Missing, malformed or conflicting counts prevent this answer from completing. No text, result count or HTTP status implies a purchase. A sent request with an invalid answer retains its unresolved supplier obligation. Inspect the original receipt before any further action.
+
+The original records profile keeps its own wire shape and missing-usage behavior. Upgrade readers and approve the new archive explicitly. To withdraw it, drain requests and reapprove the previous pins in a new revision. Retain original receipts and audit any unresolved purchases separately.
+
 ### Usage
 
 For token protocols, `usage.unit` is `tokens`. `path` selects the usage object. Optional `alternate` selects another representation of the same measurement. If both occur they must agree. Within that object `input` and `output` are required selectors. A declared `cached` or `total` must be present as an integer. A missing count is never interpreted as zero. `cache_included` means input already includes cached reads. For example 100 total input with 80 cached and 2 output becomes 20 ordinary input, 80 cached and 2 output. The downstream protocol payload keeps its original counting convention.

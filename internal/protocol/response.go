@@ -13,6 +13,7 @@ type Exchange struct {
 	firstTextOn             string
 	closedEnvelope          bool
 	recordLimit             int64
+	lookupAllowed           bool
 	allowSummary            bool
 	AllowTools              bool
 	Source                  *UsageSpec
@@ -28,7 +29,7 @@ func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	gate := p.Response.summaryGate()
 	return Exchange{
 		liveFunctions: in.functions, previous: in.previous,
-		recordLimit: in.Limit, allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
+		recordLimit: in.Limit, lookupAllowed: c.Lookup, allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
 		Protocol: p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),
 		Native: native, Public: in.Model, AllowTools: in.Tools && c.Tools && c.paired(p.Request),
 	}
@@ -54,6 +55,14 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 	}
 	counter := x.source().counter()
 	observed := x.observe(o, counter)
+	// A lookup answer is withheld unless this exact reply proves one call.
+	// The original records profile keeps its missing/conflict behavior.
+	if x.Protocol.Response.Lookup != nil {
+		e := counter.Evidence()
+		if e.State != meter.Verified || !e.Units.SingleCall() {
+			return Result{}, ErrInvalid
+		}
+	}
 	body, err := encode(o)
 	if err != nil {
 		return Result{}, err

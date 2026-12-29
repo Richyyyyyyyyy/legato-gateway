@@ -32,6 +32,13 @@ func (s RequestSpec) Parse(raw []byte) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
+	if s.Lookup != nil {
+		return s.Lookup.parse(s, obj)
+	}
+	return s.parseText(obj)
+}
+
+func (s RequestSpec) parseText(obj object) (Input, error) {
 	// Normalize only the parsed view. The original body still owns the
 	// operation digest, and every attempt starts from one approved limit.
 	if alias := s.LimitAlias; alias != "" && obj[alias] != nil {
@@ -128,7 +135,7 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 }
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
-	if !c.acceptsContinuation(s) {
+	if !c.acceptsContinuation(s) || !c.acceptsLookup(s) {
 		return nil, ErrInvalid
 	}
 	o := maps.Clone(in.body)
@@ -138,13 +145,8 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 	if err := o.set(s.Model, model); err != nil {
 		return nil, err
 	}
-	if err := o.set(s.Limit, in.Limit); err != nil {
+	if err := s.applyLimits(o, in); err != nil {
 		return nil, err
-	}
-	if f := s.StreamFlag; in.Streaming && f != nil {
-		if err := o.set(f.Field, map[string]bool{f.Key: true}); err != nil {
-			return nil, err
-		}
 	}
 	if in.projected != nil {
 		o[s.Content] = in.projected
@@ -157,12 +159,25 @@ func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) 
 	return out, c.check(wire, out, in, model)
 }
 
+func (s RequestSpec) applyLimits(o object, in Input) error {
+	if s.Lookup != nil {
+		return nil
+	}
+	if err := o.set(s.Limit, in.Limit); err != nil {
+		return err
+	}
+	if f := s.StreamFlag; in.Streaming && f != nil {
+		return o.set(f.Field, map[string]bool{f.Key: true})
+	}
+	return nil
+}
+
 func (c Connector) check(s RequestSpec, out []byte, in Input, model string) error {
 	check, err := s.Parse(out)
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory || check.summaryHistory != in.summaryHistory {
 		return ErrInvalid
 	}
-	if check.parent != in.parent || check.body[s.Limit] == nil || check.projected != nil || !c.sameOptions(in.body, check.body) {
+	if check.parent != in.parent || !s.sameBounds(in.body, check.body) || check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {

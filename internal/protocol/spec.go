@@ -37,13 +37,14 @@ type Protocol struct {
 
 type RequestSpec struct {
 	OptionConstraints
+	Lookup       *LookupCommand    `json:"lookup,omitempty"`
 	Continuation *Continuation     `json:"continuation,omitempty"`
 	Catalog      *FunctionCatalog  `json:"function_catalog,omitempty"`
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
 	ContentType  string            `json:"content_type"`
 	Items        *TextItems        `json:"items,omitempty"`
-	Limit        string            `json:"limit"`
+	Limit        string            `json:"limit,omitempty"`
 	LimitAlias   string            `json:"limit_alias,omitempty"`
 	DefaultLimit int64             `json:"default_limit"`
 	Stream       string            `json:"stream,omitempty"`
@@ -60,16 +61,17 @@ type Flag struct {
 }
 
 type ResponseSpec struct {
-	ReferencePrefix string         `json:"reference_prefix,omitempty"`
-	Functions       *FunctionItems `json:"function_items,omitempty"`
-	RecordFields    []string       `json:"record_fields,omitempty"`
-	PublicSummary   *PublicSummary `json:"public_summary,omitempty"`
-	Tools           *ToolOutput    `json:"tools,omitempty"`
-	Guards          []Guard        `json:"guards,omitempty"`
-	Model           string         `json:"model"`
-	Result          string         `json:"result"`
-	Finish          string         `json:"finish"`
-	Success         []string       `json:"success"`
+	Lookup          *LookupReferences `json:"lookup,omitempty"`
+	ReferencePrefix string            `json:"reference_prefix,omitempty"`
+	Functions       *FunctionItems    `json:"function_items,omitempty"`
+	RecordFields    []string          `json:"record_fields,omitempty"`
+	PublicSummary   *PublicSummary    `json:"public_summary,omitempty"`
+	Tools           *ToolOutput       `json:"tools,omitempty"`
+	Guards          []Guard           `json:"guards,omitempty"`
+	Model           string            `json:"model"`
+	Result          string            `json:"result"`
+	Finish          string            `json:"finish"`
+	Success         []string          `json:"success"`
 }
 
 type StreamSpec struct {
@@ -132,6 +134,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
+	Lookup            bool              `json:"lookup,omitzero"`
 	Continuation      bool              `json:"continuation,omitzero"`
 	HTTPSContinuation bool              `json:"https_continuation,omitzero"`
 	ResponseReference bool              `json:"response_reference,omitzero"`
@@ -269,6 +272,13 @@ func (p Protocol) validateStream() error {
 }
 
 func (r RequestSpec) validate() error {
+	if r.Lookup != nil {
+		return r.Lookup.validate(r)
+	}
+	return r.validateText()
+}
+
+func (r RequestSpec) validateText() error {
 	if err := r.validateContent(); err != nil {
 		return err
 	}
@@ -454,6 +464,9 @@ func (c Connector) validateMetering(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if !c.acceptsLookup(p.Request) {
+		return errors.New("lookup requires explicit approval without renames")
+	}
 	if !c.acceptsContinuation(p.Request) {
 		return errors.New("continuation requires matching direct, isolated text transport")
 	}
