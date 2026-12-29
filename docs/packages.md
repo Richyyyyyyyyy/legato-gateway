@@ -256,6 +256,24 @@ Use `request.tools` together with a [closed catalog](#closed-function-definition
 
 Upgrade all package readers. To try it locally, replace the Chat pin in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/turns/local-chat.legato","sha256":"8b2a641623a834c7b2a739784c040db9f111a29bef8970f2ec5990cc6d9679a4"}`. Change the fixture model from `native` to `local-demo` at that peer. Review and approve the new configuration explicitly. To disable the capability, restore the earlier pins under a new revision. Existing receipts keep their original evidence.
 
+### Alternate output limit spelling
+
+The [Chat 1.8.0 protocol](../examples/packages/limits/chat.json) adds `request.limit_alias` to [grouped history with new calls](#grouped-history-with-new-calls). Either of these requests selects the same output budget.
+
+```json
+{"model":"grove","messages":[{"role":"user","content":"hello"}],"max_completion_tokens":4}
+```
+
+```json
+{"model":"grove","messages":[{"role":"user","content":"hello"}],"max_tokens":4}
+```
+
+Choose a distinct top-level name on a token protocol. Both spellings require a positive integer. Omit both for the ordinary default. Supplying both fails before admission even if the values agree. A single effective limit controls the model check, price bounds and final usage check. Keep the original spelling when retrying with the same idempotency key. Changing the spelling changes the request digest and returns a conflict without another send.
+
+The [connector](../examples/packages/limits/local-chat.json) maps the primary limit to the exact alias, so the peer receives only `max_completion_tokens`. Without a rename the peer gets the primary spelling. Only the primary limit can map to the alias. The alias cannot be a rename source. Approve only peers whose output units match the declared limit. See the [mapping checks](../internal/protocol/limit_alias_test.go) and [settlement tests](../internal/gateway/limit_alias_test.go).
+
+Upgrade archive readers before replacing the Chat pin in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/limits/local-chat.legato","sha256":"cae13157ddc0f3f39b05e01de21b3d32307a58172121ee192ed1fb0730bba3c0"}`. Review the response contract and approve the configuration in isolation. Restore earlier pins in a new revision to withdraw this capability. Existing receipts keep their original limits and evidence.
+
 ### Completed calls alongside new definitions
 
 To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.

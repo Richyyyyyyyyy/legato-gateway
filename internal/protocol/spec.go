@@ -43,6 +43,7 @@ type RequestSpec struct {
 	ContentType  string            `json:"content_type"`
 	Items        *TextItems        `json:"items,omitempty"`
 	Limit        string            `json:"limit"`
+	LimitAlias   string            `json:"limit_alias,omitempty"`
 	DefaultLimit int64             `json:"default_limit"`
 	Stream       string            `json:"stream,omitempty"`
 	Tools        string            `json:"tools,omitempty"`
@@ -270,11 +271,10 @@ func (r RequestSpec) validate() error {
 		return errors.New("invalid default_limit")
 	}
 	fields := []string{r.Model, r.Content, r.Limit}
-	if r.Stream != "" {
-		fields = append(fields, r.Stream)
-	}
-	if r.Tools != "" {
-		fields = append(fields, r.Tools)
+	for _, field := range []string{r.Stream, r.Tools, r.LimitAlias} {
+		if field != "" {
+			fields = append(fields, field)
+		}
 	}
 	if r.StreamFlag != nil {
 		if r.Stream == "" || !fieldPattern.MatchString(r.StreamFlag.Key) {
