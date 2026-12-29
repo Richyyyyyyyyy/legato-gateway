@@ -16,6 +16,14 @@ With a dedicated test database, the [delivery tests](../internal/journal/deliver
 
 The [blocked wallet test](../internal/journal/worker_test.go) holds a wallet lock without sending wake-ups. Another wallet must settle before unlock. Each receipt closes once. The test checks progress and ledger effects. It does not measure the exact scheduling delay. Recovery does not resend a model request.
 
+## Public summaries with calls
+
+The [optional annotated profile](packages.md#summaries-and-function-calls) pairs a public summary with a text answer or a closed call group. The [ordered stream checks](../internal/protocol/summary_events_test.go) exercise both branches, part limits and disagreements between fragments and the final envelope. [History tests](../internal/protocol/summary_history_test.go) check permission and ID boundaries. [Metering tests](../internal/protocol/included_output_test.go) exercise missing, conflicting and overlarge output details and inconsistent selector spelling.
+
+The [loopback test](../internal/gateway/annotated_test.go) returns the same completed output in JSON and a 19-event stream. Two calls finish in reverse order. A later request returns both results and declares only one live function. A changed decoded argument copy fails before a send. A valid cancellation after a call opens releases no summary or call payload. The receipt records the interruption and the simulated expiry releases the hold. The next logical request can still use the target. A missing terminal frame cannot authorize capture.
+
+A separate exercise used `openai` Python 2.53.0 against the local gateway and a synthetic HTTP peer. The streaming client collected 19 events, including two summary text fragments. It returned the summary, both calls with decoded arguments, and both results. Three accepted requests, two retries and one conflicting copy led to three peer receipts and three reconciliations. No external model or function ran. This is evidence for the example vocabulary and that client version only.
+
 ## Function calls and returned history
 
 The [local function package](packages.md#local-function-example) binds an explicit definition catalog and a closed response shape. [Protocol checks](../internal/protocol/function_events_test.go) cover reversed call completion order, changed names and arguments, missing frames, prior IDs, stopped streams and the retained tail limit. The gateway buffers the function branch until it can verify the complete result. An initial response event can already have been delivered. A client must handle an interrupted body even after terminal validation at the gateway.
