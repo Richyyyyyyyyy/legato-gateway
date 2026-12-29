@@ -33,7 +33,7 @@ type ReturnedCall struct {
 
 // HasCallHistory is independent of whether a live catalog was supplied.
 func (s RequestSpec) HasCallHistory() bool {
-	return s.Items != nil && s.Items.History != nil
+	return s.Items != nil && (s.Items.History != nil || s.Items.Grouped != nil)
 }
 
 func (h CallHistory) validate(i TextItems) error {
@@ -66,7 +66,7 @@ func (h CallHistory) validate(i TextItems) error {
 }
 
 func (s RequestSpec) compatibleHistory() bool {
-	if !s.HasCallHistory() {
+	if s.Items == nil || s.Items.History == nil {
 		return true
 	}
 	h := s.Items.History
@@ -79,7 +79,7 @@ func (s RequestSpec) compatibleHistory() bool {
 }
 
 func (p Protocol) compatibleRoundTrip() bool {
-	if !p.Request.HasCallHistory() || p.Request.Tools == "" {
+	if p.Request.Items == nil || p.Request.Items.History == nil || p.Request.Tools == "" {
 		return true
 	}
 	f, r := p.Response.Functions, p.Response
@@ -110,30 +110,27 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 	case h.Call:
 		return s.acceptCall(h, item, id)
 	case h.Result:
-		if !s.seen[id] || len(item) != 3 {
-			return false
-		}
-		output := stringValue(item[h.Output])
-		s.size += len(output)
-		if s.size > MaxFrame || strings.TrimSpace(output) == "" {
-			return false
-		}
-		s.seen[id] = false
-		s.pending--
-		s.resolving = s.pending != 0
-		if !s.resolving {
-			s.prefixed = false
-		}
+		return len(item) == 3 && s.resolve(id, stringValue(item[h.Output]))
 	default:
 		return false
+	}
+}
+
+func (s *historyState) resolve(id, output string) bool {
+	s.size += len(output)
+	if !s.seen[id] || s.size > MaxFrame || strings.TrimSpace(output) == "" {
+		return false
+	}
+	s.seen[id] = false
+	s.pending--
+	s.resolving = s.pending != 0
+	if !s.resolving {
+		s.prefixed = false
 	}
 	return true
 }
 
 func (s *historyState) acceptCall(h *CallHistory, item object, id string) bool {
-	if _, used := s.seen[id]; used || s.resolving || len(s.seen) >= maxCalls {
-		return false
-	}
 	if s.prefixed && len(item) == 4 {
 		return false
 	}
@@ -144,9 +141,15 @@ func (s *historyState) acceptCall(h *CallHistory, item object, id string) bool {
 	} else if !s.checkCopy(h, item) || !s.reserveIDs(h.Returned, item, id) {
 		return false
 	}
-	args := stringValue(item[h.Arguments])
+	return s.open(id, stringValue(item[h.Name]), stringValue(item[h.Arguments]), h.Functions)
+}
+
+func (s *historyState) open(id, name, args string, functions map[string][]string) bool {
+	if _, used := s.seen[id]; used || s.resolving || len(s.seen) >= maxCalls {
+		return false
+	}
 	s.size += len(args)
-	if s.size > MaxFrame || !h.acceptsArgs(stringValue(item[h.Name]), args) {
+	if s.size > MaxFrame || !matchesArguments(functions, name, args) {
 		return false
 	}
 	if s.seen == nil {
@@ -174,10 +177,6 @@ func (s *historyState) reserveIDs(r *ReturnedCall, item object, callID string) b
 	}
 	s.reserved[id] = true
 	return true
-}
-
-func (h CallHistory) acceptsArgs(name, raw string) bool {
-	return matchesArguments(h.Functions, name, raw)
 }
 
 func matchesArguments(signatures map[string][]string, name, raw string) bool {

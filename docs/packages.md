@@ -205,6 +205,31 @@ The optional [history protocol](../examples/packages/history/responses.json) and
 
 The connector must explicitly declare `call_history: true`. A connector without that grant can still serve ordinary text on the same protocol. A request containing history sets the policy fact `tools` to true. The [control preview](control.md) interprets `tools: true` as history for models on this protocol and as new definitions on older tool protocols. Recorded facts retain the original exclusions for replay. The original history profile cannot be combined with `request.tools`. Configure that peer to return text only and constrain its output item types with guards. History never grants permission for [new tool output](#tool-output-authorization).
 
+### Grouped function history
+
+The [Chat 1.6.0 protocol](../examples/packages/grouped/chat.json) and [connector](../examples/packages/grouped/local-chat.json) accept completed calls in a single assistant message followed by a separate message for each result. The following request supplies both results in reverse order.
+
+```json
+{
+  "model": "grove",
+  "messages": [
+    {"role": "user", "content": "question"},
+    {"role": "assistant", "content": null, "tool_calls": [
+      {"id": "one", "type": "function", "function": {"name": "lookup", "arguments": "{\"term\":\"oak\"}"}},
+      {"id": "two", "type": "function", "function": {"name": "list", "arguments": "{}"}}
+    ]},
+    {"role": "tool", "tool_call_id": "two", "content": "oak"},
+    {"role": "tool", "tool_call_id": "one", "content": "tree"}
+  ]
+}
+```
+
+Declare `request.items.grouped_history` on untagged messages without `items.call_history` or `request.tools`. Set `speaker` to a declared role and reserve a separate `result` role outside that list. The speaker message contains a nonempty `calls` list. Its text may be absent, null or a string. Each call contains only its unique ID, the declared tag and a method object with a name and encoded arguments. Use the [same closed signatures](#completed-function-history) as flat history. A result message contains only its role, a pending ID in `result_id` and nonblank text. Finish the group before adding a message or starting another group. The 32 calls and 512 KiB of decoded arguments and results are shared across the request.
+
+Enable `call_history` on the connector. Policy and preview use `tools: true` for this history. Ordinary text still works without the grant. These messages supply client context only. The example keeps the [early text stream](#early-text-after-a-role-frame) and rejects new call definitions and tool output. The gateway never executes a function. See the [JSON and streaming tests](../internal/gateway/grouped_history_test.go).
+
+Upgrade all archive readers first. In a copy of the [discovery site](../examples/discovery.json), replace the Chat archive entry with `{"file":"packages/grouped/local-chat.legato","sha256":"6c34c1cd6395fb4162db0578be328dbbfe18f8474cfbc4e21b8db56c7a16e25a"}`. This example replaces live Chat tool support with history and text replies. Check the peer and explicitly approve the revision in isolation. To roll back, approve the previous pins in a new revision. Earlier receipts retain their original evidence.
+
 ### Completed calls alongside new definitions
 
 To reuse an earlier completed function item and separately allow new definitions, specify both [closed definitions](#closed-function-definitions) and [function items](#function-items-in-a-json-response). Set `returned` in `request.items.call_history`. The following example continues the synthetic vocabulary above.

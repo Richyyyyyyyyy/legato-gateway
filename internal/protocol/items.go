@@ -13,12 +13,13 @@ import (
 // TextItems keeps the wire names and accepted speaker values in the protocol.
 // A text-only route cannot silently pass through file references or media.
 type TextItems struct {
-	Actor   string       `json:"actor"`
-	Text    string       `json:"text"`
-	Roles   []string     `json:"roles"`
-	Tag     *ItemTag     `json:"tag,omitempty"`
-	Parts   *TextParts   `json:"parts,omitempty"`
-	History *CallHistory `json:"call_history,omitempty"`
+	Actor   string          `json:"actor"`
+	Text    string          `json:"text"`
+	Roles   []string        `json:"roles"`
+	Tag     *ItemTag        `json:"tag,omitempty"`
+	Parts   *TextParts      `json:"parts,omitempty"`
+	History *CallHistory    `json:"call_history,omitempty"`
+	Grouped *GroupedHistory `json:"grouped_history,omitempty"`
 }
 
 // ItemTag permits one optional discriminator with a fixed value.
@@ -45,6 +46,9 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
+		if s.Items.Grouped != nil && s.Tools != "" {
+			return errors.New("grouped_history cannot authorize new tool definitions")
+		}
 		if !s.compatibleHistory() {
 			return errors.New("history with tools requires returned item fields and a matching function catalog")
 		}
@@ -70,6 +74,11 @@ func (i TextItems) validate() error {
 	}
 	if i.History != nil {
 		if err := i.History.validate(i); err != nil {
+			return err
+		}
+	}
+	if i.Grouped != nil {
+		if err := i.Grouped.validate(i); err != nil {
 			return err
 		}
 	}
@@ -111,6 +120,14 @@ func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 	remaining := 1024 // Shared by every part array in this request.
 	var history historyState
 	ok := validObjects(v, 1024, func(item object) bool {
+		if g := i.Grouped; g != nil {
+			if item[g.Calls] != nil {
+				return g.acceptGroup(i, item, &history)
+			}
+			if stringValue(item[i.Actor]) == g.Result {
+				return len(item) == 3 && history.resolve(stringValue(item[g.ResultID]), stringValue(item[i.Text]))
+			}
+		}
 		if i.History != nil && i.Tag != nil && item[i.Tag.Field] != nil {
 			if kind := stringValue(item[i.Tag.Field]); kind != i.Tag.Value {
 				return history.acceptRecord(i, kind, item)
