@@ -156,6 +156,8 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+For v0.10.0, the [Chat example](../examples/chat-turns.json) requires new package readers and explicit approval. There is no gateway migration from v0.9.0. Keep the current site file and pinned archives, verify a restorable backup and drain requests before switching writers. Test the peer's nested definitions, closed response fields and output limit spelling. The [example](packages.md#alternate-output-limit-spelling) accepts two input spellings and sends one. Changing the spelling during a retry changes the request digest. To roll back, drain again and approve the retained configuration as a new revision with the newer reader. Preserve prior receipts and any reader needed to inspect them. Clients must stop sending fields the previous package rejects.
+
 For v0.9.0, retain the previous archives and site configuration. The [annotated profile](packages.md#summaries-and-function-calls) requires every serving and inspection binary to understand the new fields. Upgrading from v0.8.1 adds no gateway schema migration. The profile takes effect only after explicit approval. If you revert, first drain requests and reapprove compatible pins under a new revision using the newer reader. Check historical inspection needs before removing that reader.
 
 **Migration 017 adds a read-only [account catalog](account-v1.md#read-only-template-catalog).** Back up the database and stop previous writers before upgrading. Existing approved routes keep their original identity. The catalog remains empty for earlier approvals until an operator reviews and explicitly applies a managed site. Policy-only changes do not populate it.

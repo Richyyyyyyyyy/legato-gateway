@@ -272,7 +272,7 @@ Choose a distinct top-level name on a token protocol. Both spellings require a p
 
 The [connector](../examples/packages/limits/local-chat.json) maps the primary limit to the exact alias, so the peer receives only `max_completion_tokens`. Without a rename the peer gets the primary spelling. Only the primary limit can map to the alias. The alias cannot be a rename source. Approve only peers whose output units match the declared limit. See the [mapping checks](../internal/protocol/limit_alias_test.go) and [settlement tests](../internal/gateway/limit_alias_test.go).
 
-Upgrade archive readers before replacing the Chat pin in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/limits/local-chat.legato","sha256":"cae13157ddc0f3f39b05e01de21b3d32307a58172121ee192ed1fb0730bba3c0"}`. Review the response contract and approve the configuration in isolation. Restore earlier pins in a new revision to withdraw this capability. Existing receipts keep their original limits and evidence.
+The [ready-to-check site](../examples/chat-turns.json) pins this archive and maps `grove` to `native`, matching the [JSON](../internal/gateway/testdata/turns.json) and [SSE](../internal/gateway/testdata/turns.sse) replies. Follow the [offline check](quickstart.md#check-a-chat-tool-turn). To customize the functions, edit the matching signatures in `request.items.grouped_history.functions` and `request.function_catalog.functions` together, increment both package versions, repack and pin the new digest. Upgrade all readers and review the peer before approval. Restore earlier pins in a new revision to withdraw this capability. Existing receipts keep their original limits and evidence.
 
 ### Completed calls alongside new definitions
 

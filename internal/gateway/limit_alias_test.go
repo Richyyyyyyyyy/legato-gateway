@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/gateway"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
+	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
 
@@ -22,6 +25,55 @@ func budgetRequest(id, fields string, stream bool) *http.Request {
 	r.Header.Set("Authorization", "Bearer "+testdb.Secret("LEGATO_KEY_ONE"))
 	r.Header.Set("Idempotency-Key", id)
 	return r
+}
+
+// Use the example site file and its pinned connector without a database
+// or listener. Exercise the two wire formats against the supplied fixtures.
+func TestChatTurnsExample(t *testing.T) {
+	key := testdb.Secret("LEGATO_KEY_LOCAL")
+	t.Setenv("LEGATO_KEY_LOCAL", key)
+	t.Setenv("LEGATO_MIN_REVISION", "")
+	rt, err := site.Load(filepath.Join(testdb.Examples, "chat-turns.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	caller, ok := rt.Authenticate(key)
+	if !ok || len(rt.Targets) != 1 {
+		t.Fatal("missing local grant or unexpected target count")
+	}
+	route, target := rt.Routes[path], rt.Targets["local-chat"]
+	for _, stream := range []bool{false, true} {
+		raw := strings.Replace(budgetBody(`"max_tokens":4`, stream), `"sample"`, `"grove"`, 1)
+		in, err := route.Request.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		model, bound, err := rt.Quote(caller, route, in)
+		if err != nil || model.ID != target.Model || bound != 0 {
+			t.Fatal("wrong public model or quote", err)
+		}
+		wire, err := target.Spec.Build(route.Request, in, target.Native)
+		if err != nil || !strings.Contains(string(wire), `"max_completion_tokens":4`) {
+			t.Fatal("missing mapped output budget", err)
+		}
+		checkChatTurnReply(t, route.Exchange(target.Spec, in, target.Native), stream)
+	}
+}
+
+func checkChatTurnReply(t *testing.T, x protocol.Exchange, stream bool) {
+	t.Helper()
+	var reply protocol.Result
+	var err error
+	if stream {
+		reply, err = x.Stream(strings.NewReader(turnFrames+"\n"), func([]byte) error { return nil })
+	} else {
+		reply, err = x.Response([]byte(turnReply))
+	}
+	out := string(reply.Final(reply.Evidence))
+	if err != nil || reply.Evidence.State != meter.Verified || !strings.Contains(out, `"model":"grove"`) || !strings.Contains(out, "next_b") {
+		t.Fatal("invalid example reply", err)
+	}
 }
 
 func TestLimitAliasNeedsANewPackage(t *testing.T) {
