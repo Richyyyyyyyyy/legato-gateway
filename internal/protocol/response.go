@@ -142,9 +142,16 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 	if !quantity(o.get(s.Input), &u.Input) || !quantity(o.get(s.Output), &u.Output) {
 		return u, false
 	}
-	if !s.readCache(o, &u) {
+	if !s.validIncludedOutput(o, u.Output) || !s.readCache(o, &u) {
 		return u, false
 	}
+	if !s.validTotal(o, u) {
+		return meter.Units{}, false
+	}
+	return u, true
+}
+
+func (s UsageSpec) validTotal(o object, u meter.Units) bool {
 	if s.Total != "" && (!s.TotalOptional || o.measurement(s.Total) != nil) {
 		var total int64
 		expected := u.Input + u.Output + u.CacheWrite
@@ -152,10 +159,24 @@ func (s UsageSpec) extract(raw jsontext.Value) (meter.Units, bool) {
 			expected += u.Cached
 		}
 		if !quantity(o.measurement(s.Total), &total) || total != expected {
-			return u, false
+			return false
 		}
 	}
-	return u, true
+	return true
+}
+
+// A reported subset is already in output. Check it for plausibility
+// without adding a second billable dimension.
+func (s UsageSpec) validIncludedOutput(o object, output int64) bool {
+	if s.IncludedOutput == "" {
+		return true
+	}
+	raw := o.measurement(s.IncludedOutput)
+	if raw == nil {
+		return true
+	}
+	var n int64
+	return quantity(raw, &n) && n <= output
 }
 
 func quantity(v jsontext.Value, out *int64) bool {

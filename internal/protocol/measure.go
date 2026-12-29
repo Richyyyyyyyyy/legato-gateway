@@ -84,12 +84,22 @@ func (c Connector) checkMeter(ingress UsageSpec) error {
 	return c.MeterTest.check(Exchange{Protocol: Protocol{Usage: ingress}, Source: c.Usage})
 }
 
-func checkProjection(source, ingress UsageSpec) error {
+func checkInputSummary(source, ingress UsageSpec) error {
 	if source.SummaryInput != "" && (source.SummaryInput != "exclusive_without_detail" ||
 		!ingress.CacheIncluded || source.CacheIncluded || source.Input == ingress.Input ||
 		source.Cached == ingress.Cached || source.CachedAlias == ingress.Cached ||
 		source.Total == "" || !source.TotalOptional) {
 		return errors.New("summary_input requires separate exclusive counters and an optional total")
+	}
+	return nil
+}
+
+func checkProjection(source, ingress UsageSpec) error {
+	if source.IncludedOutput != "" || ingress.IncludedOutput != "" {
+		return errors.New("included_output cannot be projected or overridden")
+	}
+	if err := checkInputSummary(source, ingress); err != nil {
+		return err
 	}
 	if source.Total != ingress.Total {
 		return errors.New("keep the total selector and use total_optional for peers that omit it")

@@ -27,6 +27,20 @@ func disjoint(paths []string) bool {
 	return true
 }
 
+// A decoder cannot unambiguously check sibling counters if two selectors
+// use different spellings of their shared parent at any depth.
+func consistentNames(left, right string) bool {
+	for left != "" && right != "" {
+		a, restA, _ := strings.Cut(left, ".")
+		b, restB, _ := strings.Cut(right, ".")
+		if a != b {
+			return !strings.EqualFold(a, b)
+		}
+		left, right = restA, restB
+	}
+	return true
+}
+
 func (p Protocol) validateSelectors() error {
 	if err := p.validateToolOutput(); err != nil {
 		return err

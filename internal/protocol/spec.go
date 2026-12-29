@@ -94,6 +94,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	IncludedOutput     string `json:"included_output,omitempty"`
 	Calls              string `json:"calls,omitempty"`
 	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
 	SummaryInput       string `json:"summary_input,omitempty"`
@@ -216,6 +217,9 @@ func (p Protocol) Validate() error {
 	}
 	if err := p.validateStream(); err != nil {
 		return err
+	}
+	if p.Usage.IncludedOutput != "" && (p.Response.Functions == nil || p.Usage.SeparateCacheWrite) {
+		return errors.New("included_output requires closed cumulative function usage without separate cache writes")
 	}
 	if err := p.Usage.validateIngress(); err != nil {
 		return err
@@ -359,12 +363,19 @@ func (u UsageSpec) validateQuantities() error {
 		}
 		return nil
 	}
+	if u.IncludedOutput != "" {
+		for _, path := range u.countPaths() {
+			if !consistentNames(path, u.IncludedOutput) {
+				return errors.New("included_output conflicts with a shared counter field")
+			}
+		}
+	}
 	return u.validateReadCounters()
 }
 
 func (u UsageSpec) validateReadCounters() error {
 	fields := []string{u.Input, u.Output}
-	for _, field := range []string{u.Cached, u.Total, u.CachedAlias, u.CacheWrite, u.CacheWriteAlt} {
+	for _, field := range []string{u.Cached, u.Total, u.CachedAlias, u.CacheWrite, u.CacheWriteAlt, u.IncludedOutput} {
 		if field != "" {
 			fields = append(fields, field)
 		}
