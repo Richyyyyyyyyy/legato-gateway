@@ -53,6 +53,7 @@ type Intent struct {
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
+	parent     *continuation
 	Refusal    string `json:"-"`
 	grant      *grantBinding
 	grantUntil time.Time
@@ -127,6 +128,9 @@ func (i Intent) validReceiptBinding() bool {
 }
 
 func (i Intent) validAuthority() bool {
+	if i.Route.Request.Continuation != nil && (i.Key.Mode != site.Standalone || i.Session != "" || i.Idempotency == "") {
+		return false
+	}
 	if !i.validReceiptBinding() {
 		return false
 	}
@@ -189,6 +193,7 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
 		ticket.grant = i.bindGrant(d)
+		ticket.parent = selection.parent
 		// Keep each statement's snapshot and order. All writes are provisional
 		// until the final workload check and transaction commit succeed.
 		var batch pgx.Batch
@@ -252,6 +257,7 @@ func (i Intent) reserve(ctx context.Context, tx pgx.Tx, b *pgx.Batch, siteID str
 }
 
 type selection struct {
+	parent   *continuation
 	affinity session
 	facts    policy.Facts
 	decision policy.Decision
@@ -270,6 +276,10 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if err != nil {
 		return selection{}, err
 	}
+	parent, err := s.pinContinuation(ctx, tx, head, i, m, &facts)
+	if err != nil {
+		return selection{}, err
+	}
 	plan, err := s.Runtime.ResolvePolicy(ctx, tx, head.Generation, head.Bindings[i.Key.Template()])
 	if err != nil {
 		return selection{}, err
@@ -282,7 +292,7 @@ func (s Store) choose(ctx context.Context, tx pgx.Tx, i Intent, m site.Model, he
 	if d.First == "" {
 		return selection{}, ErrNoRoute
 	}
-	return selection{a, facts, d}, nil
+	return selection{parent: parent, affinity: a, facts: facts, decision: d}, nil
 }
 
 func (i Intent) authorizedUntil() *time.Time {

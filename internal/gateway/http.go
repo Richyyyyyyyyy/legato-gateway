@@ -232,6 +232,10 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		h.discover(w, r.WithContext(ctx), d, name)
 		return
 	}
+	if id, ok := referencePath(path); ok {
+		h.checkReference(w, r.WithContext(ctx), id)
+		return
+	}
 	if path != catalogPath && !strings.HasPrefix(path, statusPath) {
 		failure(w, 404, "not_found")
 		return

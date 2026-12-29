@@ -4,6 +4,22 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Stored text turns
+
+The [local example](quickstart.md#try-a-stored-text-turn) uses two ordinary processes and a disposable PostgreSQL database. A local candidate build and the Python standard-library client returned `saved` in JSON and `oak` in a nine-event stream. Two logical requests produced two reference observations, two captures of three test credits and twelve procurement units. A different Key was refused and replay returned the same local receipt. The developer wallet ended at 94 with no holds. The [simulator](../engineering/fixture/continuation.go) uses a two-word vocabulary and keeps state only in its own memory.
+
+With the [test database configured](../CONTRIBUTING.md#local-checks), reproduce the protocol, example and deadline checks from the source root. Database cases skip without the test URL.
+
+```sh
+go test -race -count=1 -v -run '^Test(Continuation|ResponseReference|StoredHTTPS|RetainedState)' ./engineering/fixture ./internal/protocol ./internal/gateway ./internal/site ./internal/journal
+```
+
+The [gateway checks](../internal/gateway/continuation_test.go) change the preferred target after the first turn. Other requests can move to a cheaper peer. A private turn stays on its original target. A competing observation while the permit waits prevents the send. The [reference checks](../internal/gateway/reference_test.go) also cover missing delivery, repeated IDs, failed terminal commits and a changed resource generation. A separate loopback exercise with `openai` Python 2.53.0 and synthetic account principals used the first response ID directly in the second request. It confirmed two sends to the owner and none to the alternate peer.
+
+An isolated restoration of a paused schema 017 database preserved two earlier receipts. Two normal starts of the candidate on the copy produced one migration 018 record and no invented response references. The older reader refused the upgraded copy. It could open the untouched, stopped 017 source. This test did not replay later 018 writes to an older database.
+
+The [HTTPS approval tests](../internal/site/state_scope_test.go) compile synthetic targets and exercise journal decisions without dialing the configured HTTPS origin. They cover changed credentials, reviewed bindings and the [shorter retention window](../internal/journal/state_scope_test.go). They cannot certify a provider's live session storage, price, billed context, endpoint or deletion procedure.
+
 ## Chat tool turns
 
 The [Chat 1.8.0 example](../examples/chat-turns.json) accepts grouped call history, a separate list of new functions and either output limit spelling. Run this check from the source root with Go 1.27.5. It loads the exact site file, compiles the pinned archive, resolves the model and quote, builds an outbound request and reads the supplied JSON and SSE replies without a listener or database.

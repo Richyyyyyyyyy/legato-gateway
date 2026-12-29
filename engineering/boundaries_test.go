@@ -100,7 +100,7 @@ func TestHostOwnership(t *testing.T) {
 		"control": "control_operations control_drafts",
 		"site":    "account_contract releases active_release artifacts ingress_paths suspended_targets approved_policies scope_publications",
 		"ledger":  "wallets reservations entries obligations procurement",
-		"journal": "requests attempts sessions workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
+		"journal": "requests attempts sessions response_references workload delegation_cancellations delegation_receipts delegation_receipt_bindings delegation_refusals",
 	}
 	for _, root := range []string{"../internal", "../cmd/legato"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -153,6 +153,8 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"ordered/responses", "ordered/local-responses"},
 		{"functions/responses", "functions/local-responses"},
 		{"annotated/responses", "annotated/local-responses"},
+		{"references/responses", "references/local-responses"},
+		{"continuation/responses", "continuation/local-responses"},
 		{"interruptions/responses", "interruptions/local-responses"},
 		{"summary/responses", "summary/local-responses"}, {"options/responses", "options/local-responses"},
 		{"records", "local-records"}, {"messages", "local-messages"}, {"history/responses", "history/local-responses"},

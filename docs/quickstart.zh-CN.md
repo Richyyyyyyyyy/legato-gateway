@@ -6,20 +6,56 @@
 
 ## 下载与离线预演
 
-v0.10.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.11.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.10.0-windows-amd64.zip'
+$file = 'legato-v0.11.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.10.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.11.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
 
 预演会优先选择 `a`。只有拿到明确未执行的拒绝回执，才允许选择 `b`。复制一份示例，把 `facts.tools` 改成 `true` 再试，结果会变成最多一次。整个过程无需连接数据库或上游。
+
+## 本机体验两轮续问
+
+准备 v0.11.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+
+在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
+
+```powershell
+.\tools\legato-simulator.exe -continuation
+```
+
+在同一目录另开 PowerShell，启动[示例站点](../examples/continuation.json)并运行[客户端](../examples/continuation.py)。客户端只使用 Python 标准库。
+
+```powershell
+$dsn = Read-Host '临时空库的 PostgreSQL 连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+$env:LEGATO_KEY_OTHER = .\legato.exe keygen
+.\legato.exe check -config .\examples\continuation.json
+if ($LASTEXITCODE -ne 0) { throw '配置检查未通过' }
+$gateway = Start-Process .\legato.exe -ArgumentList 'serve','-config','examples/continuation.json' -PassThru -WindowStyle Hidden
+try {
+  curl.exe -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+  if ($LASTEXITCODE -ne 0 -or $gateway.HasExited) { throw '网关未就绪' }
+  python -I -B .\examples\continuation.py
+  if ($LASTEXITCODE -ne 0) { throw '续问核验未通过' }
+  Invoke-RestMethod http://127.0.0.1:59187/receipts
+  .\legato.exe balance -key developer
+} finally {
+  if (-not $gateway.HasExited) { Stop-Process -InputObject $gateway }
+}
+```
+
+第一轮 JSON 回答 `saved`。客户端用网关请求号等待[归属核验](operations.md#response-reference-checks)，再用上游响应 ID 续问。换 Key 访问得到 403。原 Key 收到九个流事件和答案 `oak`。重复提交得到 409 和原回执。预期模拟器受理两次，每次扣 3 个测试额度，余额为 94。
+
+模拟器只接受 `remember oak`、`remember elm` 和带有效上轮 ID 的 `recall`。每个新请求需要 `store: true`、`max_output_tokens: 4` 和新的幂等键。模拟器在内存中最多保留 256 条记录，每条十分钟。回到第一个窗口按 Ctrl+C，退出后这些记录即丢弃。重新试验请另用空库。本例不运行外部模型。[HTTPS 目标](operations.md#retained-context-on-https)需要独立审批。
 
 ## 体验管理端和用户端
 

@@ -5,10 +5,11 @@ import "github.com/Richyyyyyyyyy/legato-gateway/internal/meter"
 // Result holds only withheld bytes. Complete may still reject the observed
 // counts against the limits that were frozen at admission.
 type Result struct {
-	Evidence meter.Evidence
-	final    []byte
-	paths    usagePaths
-	observed []location
+	reference [32]byte
+	Evidence  meter.Evidence
+	final     []byte
+	paths     usagePaths
+	observed  []location
 }
 
 type location struct{ start, end int }

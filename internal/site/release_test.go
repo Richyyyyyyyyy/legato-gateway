@@ -1,6 +1,7 @@
 package site_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"testing"
@@ -8,6 +9,84 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/site"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/testdb"
 )
+
+func sharedSupplier(t *testing.T) site.Config {
+	t.Helper()
+	cfg := testdb.Config(t)
+	for i := range cfg.Targets {
+		dst := &cfg.Targets[i]
+		dst.Credential = "LEGATO_UPSTREAM_SHARED"
+		dst.Endpoint.Origin = "https://peer.example.invalid"
+		dst.Endpoint.LocalIP = ""
+	}
+	return cfg
+}
+
+func TestSharedSupplierRejectsMixedApproval(t *testing.T) {
+	cfg := sharedSupplier(t)
+	name := cfg.Targets[0].Credential
+	old, next := testdb.Secret(name), testdb.Secret("replacement")
+	rotated := func(k string) string {
+		if k == name {
+			return next
+		}
+		return testdb.Secret(k)
+	}
+	stable, err := site.Compile(cfg, testdb.Examples, rotated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stable.Close()
+	seen := false
+	mixed, err := site.Compile(cfg, testdb.Examples, func(k string) string {
+		if k == name && !seen {
+			seen = true
+			return old
+		}
+		return rotated(k)
+	})
+	if mixed != nil {
+		defer mixed.Close()
+		t.Fatalf("mixed binding accepted: old=%t replacement=%t same fingerprint as uniform replacement=%t",
+			mixed.UsesSecret(sha256.Sum256([]byte(old))), mixed.UsesSecret(sha256.Sum256([]byte(next))), mixed.Fingerprint == stable.Fingerprint)
+	}
+	if err == nil {
+		t.Fatal("expected a rejected approval")
+	}
+}
+
+func TestSharedSupplierRotationRequiresNewGeneration(t *testing.T) {
+	db, _ := testdb.New(t)
+	cfg := sharedSupplier(t)
+	active := testdb.Compile(t, cfg)
+	head, err := active.Bootstrap(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := site.Compile(cfg, testdb.Examples, func(k string) string {
+		if k == cfg.Targets[0].Credential {
+			return testdb.Secret("replacement")
+		}
+		return testdb.Secret(k)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rotated.Close()
+	if active.Fingerprint == rotated.Fingerprint {
+		t.Fatal("rotation did not change fingerprint")
+	}
+	if _, err = rotated.Bootstrap(t.Context(), db); !errors.Is(err, site.ErrStale) {
+		t.Fatal("reused old approval", err)
+	}
+	newHead, err := rotated.Apply(t.Context(), db, head.Revision)
+	if err != nil || newHead.Generation <= head.Generation {
+		t.Fatal("missing generation change", err)
+	}
+	if _, err = active.Head(t.Context(), db); !errors.Is(err, site.ErrStale) {
+		t.Fatal("stale replica admitted", err)
+	}
+}
 
 func TestSharedProtocol(t *testing.T) {
 	cfg := testdb.Config(t)

@@ -25,6 +25,7 @@ const reasons: Record<string, string> = {
   pool: '不在授权的目标范围内',
   tools: '不支持工具',
   streaming: '不支持流式',
+  reference_owner: '先前响应属于其他目标',
   suspended: '连接已暂停',
   single_delegation: '委托请求仅允许一次尝试',
   attempt_limit: '策略只允许一次尝试',

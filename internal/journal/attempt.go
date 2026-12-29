@@ -80,6 +80,11 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) (Ticket,
 			}
 			t.grantUntil = deadline
 		}
+		if t.parent != nil {
+			if err := s.recheckParent(ctx, tx, head, &t); err != nil {
+				return err
+			}
+		}
 		var batch pgx.Batch
 		s.Runtime.GuardPermit(&batch, t.Target)
 		batch.Queue(`UPDATE requests SET state='sent',updated_at=clock_timestamp()

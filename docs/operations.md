@@ -156,6 +156,10 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+**Do not downgrade schema 018 in place.** Standard v0.10.0 uses schema 017 and cannot serve the new continuation packages. Switching to earlier pins on a compatible binary withdraws the feature. A return to a 017 binary requires a separate verified 017 restore and independent reconciliation of every later request, payment, liability and reference. Keep it offline until a single writer has been approved. Never delete migration records or discard new writes to force compatibility.
+
+**Migration 018 adds [response reference checks](#response-reference-checks).** This schema change follows v0.10.0. Verify a restorable backup and stop old writers before migration. Upgrade the gateway and inspection tools together. The table starts empty. Existing packages retain their behavior and capture no references. To withdraw this feature, drain requests and approve the prior pins as a new revision on the upgraded schema. A v0.10.0 schema check rejects migration 018. Keep all older writers stopped. Preserve the complete receipt and reference history across restores.
+
 For v0.10.0, the [Chat example](../examples/chat-turns.json) requires new package readers and explicit approval. There is no gateway migration from v0.9.0. Keep the current site file and pinned archives, verify a restorable backup and drain requests before switching writers. Test the peer's nested definitions, closed response fields and output limit spelling. The [example](packages.md#alternate-output-limit-spelling) accepts two input spellings and sends one. Changing the spelling during a retry changes the request digest. To roll back, drain again and approve the retained configuration as a new revision with the newer reader. Preserve prior receipts and any reader needed to inspect them. Clients must stop sending fields the previous package rejects.
 
 For v0.9.0, retain the previous archives and site configuration. The [annotated profile](packages.md#summaries-and-function-calls) requires every serving and inspection binary to understand the new fields. Upgrading from v0.8.1 adds no gateway schema migration. The profile takes effect only after explicit approval. If you revert, first drain requests and reapprove compatible pins under a new revision using the newer reader. Check historical inspection needs before removing that reader.
@@ -170,7 +174,7 @@ For v0.9.0, retain the previous archives and site configuration. The [annotated 
 
 **Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
-The procedure below covers schema changes from v0.2.1 through migration 017. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers schema changes from v0.2.1 through migration 018. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.
@@ -227,6 +231,8 @@ Stop and drain older writers before migrating. Existing installations stay on `d
 
 ### Identities and secrets
 
+All uses of one credential reference must resolve to the same value during site compilation. If a rotation changes a shared value between lookups, compilation fails without publishing a new configuration. Finish the rotation, check the complete configuration again and approve the new values as a new resource generation. A stable environment variable name does not preserve an approval or prove that a replacement credential owns earlier responses.
+
 - A standalone Key has a dedicated test wallet by default. `opening_credits` initializes it once. Omit the field when referencing a shared wallet. `max_charge` limits each logical request. Both amounts default to zero. The simulator uses 100 credits. The local-model example uses explicit zero rates.
 - A delegated key authenticates a registered test service. For new integrations, set `strict_delegation`, enumerate `targets` and use the [complete delegation contract](delegation.md). It requires `ingress`, a durable `Legato-Delegation-Id` on every request and no wallet. Service keys cannot supply a personal session or customer idempotency key. Only one send per delegation is allowed. A receipt marked `delegated` says nothing about downstream customer billing.
 - Set `secret_env` to a variable named `LEGATO_KEY_` plus capital letters, digits or underscores. Use `legato keygen`. A secret must contain 32 to 256 URL-safe characters. Reference outbound credentials only through `credential_env` names starting with `LEGATO_UPSTREAM_`. Change a key's value under the same ID to rotate that credential. A replacement owner requires a new ID.
@@ -277,11 +283,39 @@ For a policy-only change, use `legato bind -config site.json -expect REV -key ID
 
 Store the latest trusted revision separately from the database. Set `LEGATO_MIN_REVISION` to that positive integer before starting replicas or approving changes after a restore. A database below this floor cannot issue new grants or increment itself back into use. The default unset floor offers no protection against a stale backup. Advance the external record after each approval, especially a revocation. A lost or untrusted watermark requires offline review. The operator controls this input. It is not a distributed consensus service.
 
+## Response reference checks
+
+After an [opted-in response](packages.md#response-reference-evidence), keep the local `X-Legato-Request-Id` separate from the upstream response ID. A standalone caller can use its current Bearer credential for `GET /_legato/requests/{request_id}/reference`. Use only the local request ID in the path. Supply no query or body. The check creates no model request, reservation or affinity update.
+
+An empty HTTP 204 means the gateway observed a unique response reference for that receipt, recorded a successful write, verified usage and procurement cost, and captured the customer settlement. The current credential must still own the request and have access to the model and original target in the same resource generation. A different owner, pending settlement, failed write, suspended connector, changed generation, missing observation or duplicate digest produces HTTP 404. Bad credentials return 401. Operational failures can return 503. Inspect the original receipt before drawing conclusions about settlement.
+
+The [journal](../internal/journal/reference.go) stores a domain-separated SHA-256 digest, physical attempt ID and approved output limit in the terminal transaction. Readback checks the combined ordinary input, cache reads and separate writes against the model input ceiling. Output must fit the original request limit even when the price is zero. Only completed protocol responses produce observations. A reference can be recorded even if a later write fails. Any second occurrence in the same database makes the digest ambiguous across all owners and generations. Retain those observations alongside the requests. Use high-entropy response IDs and protect backups and database access. The check exposes neither digest nor target.
+
+This result describes local evidence at lookup time. It cannot prove client consumption or confirm that a peer retained context. It grants no permission to continue or retry. Existing packages, delegated callers and receipts predating migration 018 have no positive lookup. The [tests](../internal/gateway/reference_test.go) use synthetic principals and a local peer.
+
+## Retained context on HTTPS
+
+For a [reviewed HTTPS connector](packages.md#reviewed-https-continuation), use a direct HTTPS origin with explicit [approved public addresses](#egress-and-cost) and no local or proxy setting. Bind a dedicated 32–256 character URL-safe high-entropy upstream credential, a capacity pool, a finite site deadline and bounded non-test procurement terms. The total budget must cover at least one maximum model quote. Existing capacity, price, remaining budget and user authorization checks still run per request. Include all previously stored context in the maximum chargeable input. If that ceiling cannot be established, leave the capability disabled.
+
+Obtain the state owner's independent approval of the exact account, endpoint, limits, retention and scope. Keep that evidence private and attach `state_scope` only to the approved target. Supply `namespace` for the reviewed owner of the retained state, `review` for the independent decision, `retention_seconds` as a positive integer and `approval_sha256` as the digest below. Use distinct IDs per target for both namespace and review. Never share the resolved credential with a second target, proxy or caller. The gateway can compare these assignments only in the current site's bindings. It cannot prove isolation outside this site or verify the provider's account ownership.
+
+The review digest is the lowercase SHA-256 of a compact UTF-8 JSON array of **strings**, without a final newline. Use the following fields in order.
+
+1. `state-scope/v1`, site ID, target ID, namespace, review ID, exact HTTPS origin.
+2. The compact JSON encoding of the ordered `approved_ips` array as one string, the archive's `connector_sha256`, credential environment name and lowercase SHA-256 of the credential bytes.
+3. Internal model ID, effective public model name, native name, decimal model input and output ceilings, decimal retention seconds and the site's `valid_until` in UTC RFC3339Nano.
+
+Use the [encoding example](../internal/site/state_scope_test.go) to check the representation against the [site verifier](../internal/site/state_scope.go). Never log the preimage or generate an approval from an unreviewed installation. The digest binds a decision to inputs. A trusted operator still owns review and publication. Changing a credential under the same name requires a fresh scope approval and full resource publication. The new generation cannot continue earlier responses.
+
+For a previous attempt the retention clock starts conservatively at its recorded send permit. The protocol clock starts at completion. The earlier deadline caps the next write together with site and account deadlines. A slow response can exhaust the retention period before a follow-up arrives. A failed check never moves the private ID to a replacement target. To withdraw access, drain requests and approve a configuration without the reviewed target and connector. Follow the supplier's separate erasure procedure for any retained context.
+
 ## Failure handling
 
 Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and canonical protocol path, including its [approved aliases](#standalone-route-aliases). The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
 
 A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
+
+The [local continuation profile](packages.md#native-text-continuation-on-loopback) rejects that hint and requires an idempotency key. It restricts the existing selection to the previously confirmed target. A saved decision can show other candidates excluded as `reference_owner`. A reference check alone grants no permission. Even an earlier 204 can be followed by denial at admission or permit time. Do not drop the previous ID or automatically retry as a new operation.
 
 | Observation | Action |
 | --- | --- |

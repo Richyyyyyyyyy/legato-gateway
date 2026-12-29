@@ -6,12 +6,12 @@ The smallest trial takes one executable and a JSON file. To serve requests, add 
 
 ## Get the executable
 
-Once v0.10.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
+Once v0.11.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf legato-v0.10.0-linux-amd64.tar.gz
-cd legato-v0.10.0-linux-amd64
+tar -xzf legato-v0.11.0-linux-amd64.tar.gz
+cd legato-v0.11.0-linux-amd64
 ./legato version
 ./legato preview -file examples/preview.json
 ```
@@ -19,6 +19,33 @@ cd legato-v0.10.0-linux-amd64
 The prediction chooses `a` with `b` available only after a verified refusal. Change `facts.tools` to `true` in a copy of the file. The prediction now stops after one attempt. Preview has no database or credential dependency.
 
 A source checkout with Go 1.27.5 can produce the gateway and simulator with `go build -o legato ./cmd/legato` and `go build -o tools/legato-simulator ./engineering/cmd/simulator`.
+
+## Try a stored text turn
+
+Use the v0.11.0 toolkit, Python 3.10 or later and an **empty, disposable PostgreSQL 17 database**. Leave ports 59187 and 8080 free. This trial initializes schema 018. The standard v0.10.0 toolkit uses schema 017 and cannot run this example. [Do not downgrade 018 in place](operations.md#upgrade-an-existing-site).
+
+In one terminal, start the [synthetic peer](../engineering/fixture/continuation.go). Leave it running for both turns.
+
+```sh
+./tools/legato-simulator -continuation
+```
+
+In a fresh, interactive Bash terminal in the extracted directory, set `LEGATO_DATABASE_URL` to the empty trial database. Start the [example site](../examples/continuation.json) and run the [client](../examples/continuation.py). It needs only the Python standard library.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+export LEGATO_KEY_OTHER="$(./legato keygen)"
+./legato check -config examples/continuation.json
+./legato serve -config examples/continuation.json &
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+python3 -I -B examples/continuation.py
+curl -fsS http://127.0.0.1:59187/receipts
+./legato balance -key developer
+```
+
+The first JSON answer is `saved`. The client waits for a [confirmed reference](operations.md#response-reference-checks) using the local request ID. The next request uses the upstream response ID. A different Key gets 403. The owner receives `oak` in a nine-event stream. Replay returns 409 with the original receipt. Expect two acceptances and 94 available test credits after two charges of three each.
+
+The peer accepts only `remember oak`, `remember elm` or `recall` with a valid previous ID. Use `store: true`, `max_output_tokens: 4` and a new idempotency key for each new turn. In the gateway terminal use `fg` and press Ctrl+C. Press Ctrl+C in the simulator terminal too. The simulator keeps up to 256 answers for ten minutes each and discards them on exit. Use another empty database for the next trial. No external model runs. [HTTPS targets](operations.md#retained-context-on-https) need separate approval.
 
 ## Try the web clients
 
@@ -135,8 +162,8 @@ For an isolated server trial use a fresh database and a compatible peer at `127.
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
 
 ```sh
-docker load -i legato-v0.10.0-image-linux-amd64.tar.gz
-docker run --rm legato-gateway:v0.10.0-amd64 version
+docker load -i legato-v0.11.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.11.0-amd64 version
 ```
 
 On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
@@ -145,7 +172,7 @@ On Linux the following runs the local inference example with the same host loopb
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
   --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
-  legato-gateway:v0.10.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+  legato-gateway:v0.11.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
 ```
 
 The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.

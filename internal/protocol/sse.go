@@ -147,6 +147,9 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 				return Result{}, ErrIncomplete
 			}
 			result.Evidence = s.evidence()
+			if s.Protocol.Response.ReferencePrefix != "" {
+				result.reference = referenceDigest(s.order.response)
+			}
 			return result, nil
 		}
 	}

@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	parent              [32]byte
 	projected           jsontext.Value
 	functions, previous map[string]bool
 	ContentBytes        int
@@ -41,6 +42,9 @@ func (s RequestSpec) Parse(raw []byte) (Input, error) {
 		delete(obj, alias)
 	}
 	in := Input{Model: stringValue(obj[s.Model]), Limit: s.DefaultLimit, body: obj}
+	if !s.Continuation.identify(&in) {
+		return Input{}, ErrInvalid
+	}
 	if in.Model == "" || len(in.Model) > 128 || !s.validContent(obj[s.Content], &in) {
 		return Input{}, ErrInvalid
 	}
@@ -75,6 +79,13 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 	if flag := s.StreamFlag; flag != nil && k == flag.Field {
 		var opts object
 		return json.Unmarshal(v, &opts) == nil && len(opts) == 1 && opts[flag.Key].Kind() == 't'
+	}
+	return s.permittedOption(k, v, in)
+}
+
+func (s RequestSpec) permittedOption(k string, v jsontext.Value, in *Input) bool {
+	if s.Continuation != nil && k == s.Continuation.Previous {
+		return in.HasParent()
 	}
 	return validOption(s.Options[k], v) || s.accepts(k, v)
 }
@@ -117,6 +128,9 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 }
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
+	if !c.acceptsContinuation(s) {
+		return nil, ErrInvalid
+	}
 	o := maps.Clone(in.body)
 	if o == nil || model == "" || !c.acceptsDefinitions(s, in) || !c.approves(s.OptionConstraints) {
 		return nil, ErrInvalid
@@ -148,7 +162,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 	if err != nil || check.Model != model || check.Limit != in.Limit || check.Streaming != in.Streaming || check.Tools != in.Tools || check.CallHistory != in.CallHistory || check.summaryHistory != in.summaryHistory {
 		return ErrInvalid
 	}
-	if check.body[s.Limit] == nil || check.projected != nil || !c.sameOptions(in.body, check.body) {
+	if check.parent != in.parent || check.body[s.Limit] == nil || check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {
