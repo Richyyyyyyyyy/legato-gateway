@@ -154,6 +154,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"functions/responses", "functions/local-responses"},
 		{"annotated/responses", "annotated/local-responses"},
 		{"references/responses", "references/local-responses"},
+		{"continuation/responses", "continuation/local-responses"},
 		{"interruptions/responses", "interruptions/local-responses"},
 		{"summary/responses", "summary/local-responses"}, {"options/responses", "options/local-responses"},
 		{"records", "local-records"}, {"messages", "local-messages"}, {"history/responses", "history/local-responses"},

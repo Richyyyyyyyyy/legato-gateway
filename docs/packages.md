@@ -418,6 +418,30 @@ Set `response.reference_prefix` to an identifier of at most 32 characters ending
 
 Use [migration 018](operations.md#response-reference-checks) before trying the capability. In a copy of the [discovery site](../examples/discovery.json) replace the Responses pin with `{"file":"packages/references/local-responses.legato","sha256":"fcc48a82db7d5d41ccf3c9631f14d926ef9904b4589fdc550563abfe49c73322"}`. Use a synthetic peer that returns a fresh high-entropy response ID per logical reply. Reusing the same literal fixture ID makes both lookups unavailable. The [tests](../internal/gateway/reference_test.go) exercise JSON, streaming and repeated IDs. Approve the prior pins in a new revision to disable the feature. Earlier receipts have no retroactive evidence.
 
+### Native text continuation on loopback
+
+The optional [Responses 1.11.0 protocol](../examples/packages/continuation/responses.json) and [connector](../examples/packages/continuation/local-responses.json) use [response evidence](#response-reference-evidence) from a credential-free local peer. This separate profile accepts only text. Unlike the evidence-only example it requires an explicit storage request on **every** turn. It does not enable tools, delegated traffic, session hints, private state transfer or arbitrary options.
+
+Use a new isolated database with migration 018 and the [discovery example](../examples/discovery.json). In a copy next to that file, replace its Responses pin with `{"file":"packages/continuation/local-responses.legato","sha256":"358a232d4b40fe554c482dab0b42f9a6f3463d1e05748ab72efcc752249af5b4"}`. Configure a dedicated synthetic peer on the loopback endpoint using the approved native model name. Require a fresh high-entropy response ID and exclusive ownership of its state namespace. Check the configuration and approve it explicitly. Earlier approved replies cannot seed this example.
+
+Send the first request with a fresh `Idempotency-Key`. With storage enabled the peer may retain the supplied context. Use synthetic inputs only.
+
+```json
+{"model":"grove","input":"Name a tree.","store":true,"max_output_tokens":32}
+```
+
+Wait for the complete reply and the [reference check](operations.md#response-reference-checks) on the local receipt. Start the next request with a different idempotency key and use the first reply's native response ID in place of the example value.
+
+```json
+{"model":"grove","input":"Name a second one.","store":true,"previous_response_id":"resp_example","max_output_tokens":32,"stream":true}
+```
+
+- `request.continuation` declares the previous ID field, the required fixed true storage flag, the same prefix as the response and an eligibility window of 1–3600 seconds. The example uses 600 seconds from the previous attempt's completion. This deadline does not set retention on the peer. The connector also declares `continuation: true`. Only a direct 127.0.0.1 pin is permitted. Proxies, credential injection, fixed headers and renames are unavailable.
+- Require one closed answer in JSON or the matching [ordered stream](#ordered-single-text-streams). Use the same standalone principal, approved model, resource generation and target. The gateway checks the original attempt and deadline before a new permit. A cheaper or idle target cannot replace the owner. A missing, duplicate, expired or foreign reference cannot authorize a call. There is no fallback to an empty history.
+- Each accepted turn has its own budget and receipt. Reuse the exact same body and key to check a lost reply. A repeated request returns the original local ID without another send. The gateway retains digests and existing accounting facts. It does not store raw response IDs, fetch prior answers or estimate cached input.
+
+The [loopback tests](../internal/gateway/continuation_test.go) cover ownership and a competing observation. The [contract tests](../internal/gateway/continuation_contract_test.go) cover storage consent and transport limits. They establish no external provider support or retention guarantee. Drain the installation and restore earlier pins with a new approval to disable continuation. Clear the synthetic peer's state separately.
+
 ### Summaries and function calls
 
 The optional [Responses 1.9.0 protocol](../examples/packages/annotated/responses.json) and [matching connector](../examples/packages/annotated/local-responses.json) extend the [function example](#local-function-example). Replace only the Responses archive in a copy of the [discovery site](../examples/discovery.json) with `{"file":"packages/annotated/local-responses.legato","sha256":"3a85426dd950143da833e6c34defd2c3357c7b8db597d5ea225acf3360682f52"}`. Keep the copy next to the original file so the relative package paths still resolve. Check the configuration and explicitly approve the new revision in an isolated database.

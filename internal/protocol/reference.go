@@ -12,9 +12,15 @@ import (
 func (p Protocol) validReferenceContract() bool {
 	prefix := p.Response.ReferencePrefix
 	if prefix == "" {
-		return true
+		return p.Request.Continuation == nil
 	}
-	if !contract.ID(prefix) || len(prefix) > 32 || !strings.HasSuffix(prefix, "_") || p.Response.Functions == nil {
+	if !contract.ID(prefix) || len(prefix) > 32 || !strings.HasSuffix(prefix, "_") {
+		return false
+	}
+	if c := p.Request.Continuation; c != nil {
+		return c.valid(p)
+	}
+	if p.Response.Functions == nil {
 		return false
 	}
 	s := p.Stream

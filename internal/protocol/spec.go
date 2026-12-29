@@ -37,6 +37,7 @@ type Protocol struct {
 
 type RequestSpec struct {
 	OptionConstraints
+	Continuation *Continuation     `json:"continuation,omitempty"`
 	Catalog      *FunctionCatalog  `json:"function_catalog,omitempty"`
 	Model        string            `json:"model"`
 	Content      string            `json:"content"`
@@ -131,6 +132,7 @@ func (f *closedEnvelope) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
+	Continuation      bool              `json:"continuation,omitzero"`
 	ResponseReference bool              `json:"response_reference,omitzero"`
 	FirstTextOn       string            `json:"first_text_on,omitempty"`
 	PublicSummary     bool              `json:"public_summary,omitzero"`
@@ -451,6 +453,9 @@ func (c Connector) validateMetering(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if !c.acceptsContinuation(p.Request) {
+		return errors.New("continuation requires matching direct, isolated text transport")
+	}
 	if c.ResponseReference != (p.Response.ReferencePrefix != "") {
 		return errors.New("response references require explicit matching approval")
 	}

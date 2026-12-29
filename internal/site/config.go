@@ -435,6 +435,9 @@ func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageS
 }
 
 func (t Target) validateReferences(spec protocol.Connector) error {
+	if spec.Continuation && (t.Endpoint.LocalIP != "127.0.0.1" || t.ProxyEnv != "" || t.Credential != "") {
+		return errors.New("continuation is limited to a direct credential-free loopback peer")
+	}
 	if t.ProxyEnv != "" && !proxyRef.MatchString(t.ProxyEnv) {
 		return errors.New("invalid proxy_env reference")
 	}

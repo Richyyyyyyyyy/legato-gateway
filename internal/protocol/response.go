@@ -59,9 +59,7 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{final: body, Evidence: counter.Evidence()}
-	if x.Protocol.Response.ReferencePrefix != "" {
-		result.reference = referenceDigest(stringValue(o[x.Protocol.Response.Functions.ID]))
-	}
+	result.reference = x.Protocol.responseDigest(o)
 	if observed {
 		result.track(x.Protocol.Usage, 0, len(body))
 	}
@@ -70,6 +68,9 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 
 func (x Exchange) complete(o object) bool {
 	r := x.Protocol.Response
+	if x.Protocol.Request.Continuation != nil && !x.Protocol.validStoredReply(o) {
+		return false
+	}
 	if x.Protocol.Usage.Unit == "call" && !x.validRecords(o) {
 		return false
 	}

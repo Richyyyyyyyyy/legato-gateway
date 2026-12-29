@@ -295,6 +295,8 @@ Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier
 
 A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
 
+The [local continuation profile](packages.md#native-text-continuation-on-loopback) rejects that hint and requires an idempotency key. It restricts the existing selection to the previously confirmed target. A saved decision can show other candidates excluded as `reference_owner`. A reference check alone grants no permission. Even an earlier 204 can be followed by denial at admission or permit time. Do not drop the previous ID or automatically retry as a new operation.
+
 | Observation | Action |
 | --- | --- |
 | HTTP 400, 401, 403, 404 or 413 | Check route, one credential header, field names, capability grants and body limits. |

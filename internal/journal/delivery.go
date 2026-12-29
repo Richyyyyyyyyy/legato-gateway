@@ -80,6 +80,7 @@ func (s Store) CompleteResult(ctx context.Context, t Ticket, status int, result 
    charge=$2,updated_at=clock_timestamp(),due_at=greatest(deadline,clock_timestamp())+interval '5 seconds'
    WHERE id=$1`, t.Request, charge).Exec(expectOne(ErrLost))
 		if observed {
+			b.Queue(referenceLock, digest[:])
 			b.Queue(`INSERT INTO response_references(attempt_id,digest,output_limit) VALUES($1,$2,$3)`, t.Attempt, digest[:], t.Limit).Exec(expectOne(ErrLost))
 		}
 		return tx.SendBatch(ctx, &b).Close()

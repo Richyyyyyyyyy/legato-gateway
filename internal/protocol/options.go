@@ -20,6 +20,9 @@ type OptionConstraints struct {
 
 func (s RequestSpec) optionNames() []string {
 	keys := slices.Collect(maps.Keys(s.Options))
+	if s.Continuation != nil {
+		keys = append(keys, s.Continuation.Previous)
+	}
 	keys = slices.AppendSeq(keys, maps.Keys(s.EnumObjects))
 	return slices.AppendSeq(keys, maps.Keys(s.FixedFlags))
 }
