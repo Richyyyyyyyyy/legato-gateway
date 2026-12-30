@@ -134,6 +134,8 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 
 type Connector struct {
 	OptionConstraints
+	ReturnedMessage   optIn             `json:"returned_message,omitzero"`
+	ReturnedLimit     messageLimit      `json:"max_returned_messages,omitzero"`
 	Lookup            bool              `json:"lookup,omitzero"`
 	LookupContext     *LookupContext    `json:"lookup_context,omitempty"`
 	Continuation      bool              `json:"continuation,omitzero"`
@@ -465,6 +467,9 @@ func (c Connector) validateMetering(p Protocol) error {
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
+	if !c.acceptsReturnedMessage(p.Request) {
+		return errors.New("returned messages require matching approval and direct transport")
+	}
 	if !c.acceptsLookup(p.Request) {
 		return errors.New("lookup requires matching command and context approval without renames")
 	}

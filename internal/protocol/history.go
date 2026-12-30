@@ -25,6 +25,7 @@ type CallHistory struct {
 // ReturnedCall permits a previously completed item to retain its item
 // identity and status. The peer still receives client-supplied history.
 type ReturnedCall struct {
+	Message *ReturnedMessage `json:"message,omitempty"`
 	Summary *ReturnedSummary `json:"summary,omitempty"`
 	Decoded string           `json:"decoded_arguments,omitempty"`
 	ID      string           `json:"id"`
@@ -104,6 +105,7 @@ type historyState struct {
 	pending              int
 	resolving            bool
 	size                 int
+	messageBytes         int // Keep returned text separate from the call and summary budget.
 }
 
 func (s *historyState) accept(h *CallHistory, kind string, item object) bool {

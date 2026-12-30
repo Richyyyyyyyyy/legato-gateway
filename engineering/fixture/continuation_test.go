@@ -36,3 +36,34 @@ func TestContinuationPeerOwnsOnlySyntheticState(t *testing.T) {
 		t.Fatal("expired word survived")
 	}
 }
+
+func TestTranscriptRequiresCompleteHistory(t *testing.T) {
+	const oak = `{"type":"message","role":"assistant","id":"msg_a","status":"completed","content":[{"type":"output_text","text":"oak","annotations":[],"logprobs":[]}]}`
+	elm := strings.NewReplacer("msg_a", "msg_b", "oak", "elm").Replace(oak)
+	third := `{"model":"native","store":false,"stream":false,"max_output_tokens":4,"input":[{"role":"user","content":"say oak"},` + oak +
+		`,{"role":"user","content":"say elm"},` + elm + `,{"role":"user","content":"first word?"}]}`
+	p := NewTranscriptPeer()
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))
+		return w
+	}
+	// A fresh instance can answer the last turn from its input alone.
+	if w := post(third); w.Code != 200 || !strings.Contains(w.Body.String(), `"text":"oak"`) {
+		t.Fatal("missing answer")
+	}
+	for _, change := range [][2]string{
+		{oak + ",", ""}, {"msg_b", "msg_a"}, {"completed", "in_progress"}, {"assistant", "user"},
+		{`"store":false,`, ""}, {`"store":false`, `"store":true`}, {`"stream":false`, `"stream":null`},
+		{`"annotations":[]`, `"annotations":[{}]`}, {`"text":"elm"`, `"text":"other"`},
+		{`"input":`, `"previous_response_id":"resp_other","input":`},
+		{`"input":`, `"tools":[],"input":`}, {`"max_output_tokens":4`, `"max_output_tokens":5`},
+	} {
+		if post(strings.Replace(third, change[0], change[1], 1)).Code != 400 {
+			t.Fatal("accepted invalid transcript", change)
+		}
+	}
+	if p.words != nil || p.accepted != 1 {
+		t.Fatal("retained history or extra acceptance")
+	}
+}

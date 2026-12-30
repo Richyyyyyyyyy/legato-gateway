@@ -155,11 +155,24 @@ func (f FunctionItems) answer(item object, kind string) bool {
 	if len(item) != 5 || !f.Speaker.matches(item) {
 		return false
 	}
-	return validObjects(item[f.Answer.Parts], 1, func(part object) bool {
-		if len(part) != 3 && (len(part) != 4 || !emptyList(part[f.TextList])) {
-			return false
-		}
-		text := stringValue(part[f.Text])
-		return stringValue(part[kind]) == f.Answer.Part && emptyList(part[f.PartList]) && len(text) <= 64<<10 && strings.TrimSpace(text) != ""
-	})
+	shape := answerPart{ItemTag{kind, f.Answer.Part}, f.Text, f.PartList, f.TextList}
+	return validObjects(item[f.Answer.Parts], 1, func(part object) bool { return shape.textBytes(part) > 0 })
+}
+
+// Completed output and returned history share one closed text grammar.
+type answerPart struct {
+	Kind                     ItemTag
+	Text, PartList, TextList string
+}
+
+// A valid part is never blank, so zero denotes an invalid part.
+func (f answerPart) textBytes(part object) int {
+	if len(part) != 3 && (len(part) != 4 || !emptyList(part[f.TextList])) {
+		return 0
+	}
+	text := stringValue(part[f.Text])
+	if !f.Kind.matches(part) || !emptyList(part[f.PartList]) || len(text) > 64<<10 || strings.TrimSpace(text) == "" {
+		return 0
+	}
+	return len(text)
 }

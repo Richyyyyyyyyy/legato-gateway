@@ -16,13 +16,18 @@ func main() {
 	port := flag.String("port", "59187", "loopback port")
 	delay := flag.Duration("delay", 0, "synthetic time to first output")
 	continuation := flag.Bool("continuation", false, "serve only the stored text example")
+	transcript := flag.Bool("transcript", false, "serve only the client-supplied text history example")
 	flag.Parse()
 	var handler http.Handler
-	if *continuation {
-		if *delay != 0 {
-			log.Fatal("delay is unavailable in continuation mode")
+	if *continuation || *transcript {
+		if *delay != 0 || *continuation && *transcript {
+			log.Fatal("choose one text example without a delay")
 		}
-		handler = new(fixture.ContinuationPeer)
+		if *transcript {
+			handler = fixture.NewTranscriptPeer()
+		} else {
+			handler = new(fixture.ContinuationPeer)
+		}
 	} else {
 		peer := &fixture.Peer{Alpha: os.Getenv("LEGATO_UPSTREAM_ALPHA"), Beta: os.Getenv("LEGATO_UPSTREAM_BETA"), Delay: *delay}
 		if peer.Alpha == "" || peer.Beta == "" {
