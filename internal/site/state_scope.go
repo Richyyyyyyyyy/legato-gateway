@@ -4,12 +4,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/bundle"
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
-	"github.com/Richyyyyyyyyy/legato-gateway/internal/egress"
 )
 
 // StateScope records an operator's independent review of retained context.
@@ -29,23 +27,17 @@ func (r *Runtime) checkStateScope(t Target, a bundle.Archive, m Model, secret st
 	if scope == nil && !a.Connector.Spec.HTTPSContinuation {
 		return nil
 	}
-	if scope == nil || !a.Connector.Spec.HTTPSContinuation || !scope.valid(t, secret) {
+	if scope == nil || !a.Connector.Spec.HTTPSContinuation || !scope.valid() || !r.approvesDirectPurchase(t, m, secret) {
 		return errScope
 	}
-	if r.validUntil.IsZero() || !r.WithinWindow() || !r.procurement.Valid() || r.procurement.Currency == "TEST" || r.Budget <= 0 {
-		return errScope
-	}
-	bound, err := t.Cost.Bound(m.MaxInput, m.MaxOutput)
-	if err != nil || bound > r.Budget || scope.Approval != r.stateApproval(t, a.ConnectorDigest, m, secret) {
+	if scope.Approval != r.stateApproval(t, a.ConnectorDigest, m, secret) {
 		return errScope
 	}
 	return nil
 }
 
-func (v StateScope) valid(t Target, secret string) bool {
-	return contract.ID(v.Review) && contract.ID(v.Namespace) && v.RetentionSeconds > 0 && len(v.Approval) == 64 &&
-		strings.HasPrefix(t.Endpoint.Origin, "https://") && t.Endpoint.LocalIP == "" && t.Endpoint.ProxyAddress == "" &&
-		t.Endpoint.ApprovedIPs != (egress.ApprovedIPs{}) && t.ProxyEnv == "" && t.CapacityPool != "" && token.MatchString(secret)
+func (v StateScope) valid() bool {
+	return contract.ID(v.Review) && contract.ID(v.Namespace) && v.RetentionSeconds > 0 && len(v.Approval) == 64
 }
 
 // Keep the scope decision separate from the publication fingerprint. The

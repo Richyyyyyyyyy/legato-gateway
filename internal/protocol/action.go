@@ -67,7 +67,12 @@ func (a FixedAction) validateReply(r ResponseSpec, u UsageSpec) error {
 func (c Connector) validateAction(p Protocol) error {
 	s := p.Request
 	name := actionName(c.Path, c.ActionModel)
-	allowed := Connector{Path: c.Path, ActionModel: c.ActionModel, MeterTest: c.MeterTest}
+	// An explicit credential header selects a direct HTTPS target. A
+	// credential-free connector remains confined to the local simulator.
+	if err := c.checkHeaders(); err != nil {
+		return err
+	}
+	allowed := Connector{Path: c.Path, ActionModel: c.ActionModel, MeterTest: c.MeterTest, Auth: c.Auth}
 	if s.Action == nil || name == "" || name != actionName(p.Path, s.Model) || !reflect.DeepEqual(c, allowed) || c.MeterTest == nil {
 		return errors.New("fixed text requires matching direct transport and a meter test")
 	}

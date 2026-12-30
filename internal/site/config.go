@@ -445,6 +445,9 @@ func (r *Runtime) connect(t Target, a bundle.Archive, secret func(string) string
 }
 
 func (r *Runtime) newSender(t Target, a bundle.Archive, m Model, binding egress.Binding) (*egress.Sender, error) {
+	if err := r.checkActionTarget(a.Connector.Spec, t, m, binding.Credential); err != nil {
+		return nil, err
+	}
 	if err := r.checkStateScope(t, a, m, binding.Credential); err != nil {
 		return nil, err
 	}
@@ -483,9 +486,6 @@ func (t Target) directLoopback() bool {
 }
 
 func (t Target) validateReferences(spec protocol.Connector) error {
-	if spec.ActionModel != "" && (t.Native != spec.ActionModel || !t.directLoopback()) {
-		return errors.New("fixed actions require matching direct loopback targets")
-	}
 	if spec.Continuation && !spec.HTTPSContinuation && !t.directLoopback() {
 		return errors.New("continuation is limited to a direct credential-free loopback peer")
 	}

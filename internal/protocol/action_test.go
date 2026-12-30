@@ -61,7 +61,7 @@ func TestFixedActionDeclarations(t *testing.T) {
 		func(c *Connector) { c.ActionModel = "other" },
 		func(c *Connector) { c.ActionModel = "" },
 		func(c *Connector) { c.SessionHeader = "X-Local-Session" },
-		func(c *Connector) { c.Auth = &Header{"Authorization", "Bearer "} },
+		func(c *Connector) { c.Auth = &Header{"Content-Type", ""} },
 		func(c *Connector) { c.Tools = true },
 		func(c *Connector) { c.Rename = map[string]string{"turns": "other"} },
 		func(c *Connector) { c.MeterTest = nil },
@@ -73,6 +73,20 @@ func TestFixedActionDeclarations(t *testing.T) {
 		if x.Validate(p) == nil {
 			t.Fatal("unsupported connector", i)
 		}
+	}
+}
+
+func TestFixedActionCredentialHeaders(t *testing.T) {
+	p, c := fixedTestPair()
+	for _, h := range []Header{{"Authorization", "Bearer "}, {"X-Api-Key", ""}} {
+		c.Auth = &h
+		if err := c.Validate(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Headers = map[string]string{"Example-Version": "one"}
+	if c.Validate(p) == nil {
+		t.Fatal("unexpected label on fixed action")
 	}
 }
 

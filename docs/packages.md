@@ -69,7 +69,7 @@ A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attem
 
 The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.
 
-The [protocol](../examples/packages/action/text.json) binds one literal POST path, `/v1beta/models/shared:generateContent`. In this profile `request.model` is the public name in the final path segment. The [connector](../examples/packages/action/local.json) binds its own literal path, `/v1beta/models/native:generateContent`. Its `action_model` must match both the final segment's model and the target's native name. Both paths use the same action after the colon. This action follows the field-name syntax. Neither path is a template. Use a direct target pinned to `127.0.0.1` without a proxy or an upstream credential. No simulator for this operation ships with the toolkit.
+The [protocol](../examples/packages/action/text.json) binds one literal POST path, `/v1beta/models/shared:generateContent`. In this profile `request.model` is the public name in the final path segment. The [connector](../examples/packages/action/local.json) binds its own literal path, `/v1beta/models/native:generateContent`. Its `action_model` must match both the final segment's model and the target's native name. Both paths use the same action after the colon. This action follows the field-name syntax. Neither path is a template. The supplied connector omits `auth`. It can reach only a direct target pinned to `127.0.0.1` without a proxy or an upstream credential. No simulator for this operation ships with the toolkit.
 
 ```json
 {"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":4}}
@@ -86,6 +86,12 @@ The reply has only the native model, one result list and one cumulative token in
 Check [the loopback tests](../internal/gateway/action_test.go) with an [isolated database](../CONTRIBUTING.md#local-checks). The site also approves the ordinary alias `/action`. Retry with the same key and body at either spelling to obtain HTTP 409 with the original request ID. An invalid reply or unverified refusal leaves the attempt unknown. A complete invoice above the quote records a conflict and withholds the reply. Neither permits another purchase. Interrupted delivery leaves a confirmed purchase intact.
 
 Upgrade every reader before approving the pair. To withdraw it, drain requests and [approve the previous site and pins](operations.md#publish-and-roll-back) as a new revision. Retain original receipts and reconcile pending obligations. This fixture does not establish external service compatibility.
+
+#### Direct HTTPS actions
+
+For a peer with exactly this wire contract, publish a separate connector with an explicit `auth` header, for example `{"name":"X-Api-Key","prefix":""}`. Use the [normal site approval](operations.md#publish-and-roll-back) to bind the new archive and its target. The target must provide the named upstream credential, a direct HTTPS origin, explicit `approved_ips` and a capacity pool. The site needs a live approval deadline and a positive procurement budget in an explicit non-test unit covering one maximum purchase. The normal attempt limit and available funds are checked at admission. A proxy, a private address pin and a retained-state scope are incompatible with this profile.
+
+The client still sends its own Bearer key to the gateway. Only the host supplies the upstream credential. No header, origin or path is taken from the request body. Omitting `auth` cannot enable HTTPS purchases against a public endpoint. The [offline tests](../internal/site/action_test.go) compile a synthetic target without contacting it. Confirm the actual response fields, usage convention, prices and authorization independently before enabling a live peer.
 
 ### Request
 
