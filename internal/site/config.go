@@ -370,6 +370,9 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !found {
 			return fmt.Errorf("invalid model or missing protocol for %s", m.ID)
 		}
+		if route.Request.Action != nil && m.Name() != route.Request.Model {
+			return errors.New("public name differs from the installed action")
+		}
 		if err := m.validateRetail(route); err != nil {
 			return err
 		}
@@ -475,8 +478,15 @@ func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageS
 	return t.validateReferences(spec)
 }
 
+func (t Target) directLoopback() bool {
+	return t.Endpoint.LocalIP == "127.0.0.1" && t.ProxyEnv == "" && t.Credential == ""
+}
+
 func (t Target) validateReferences(spec protocol.Connector) error {
-	if spec.Continuation && !spec.HTTPSContinuation && (t.Endpoint.LocalIP != "127.0.0.1" || t.ProxyEnv != "" || t.Credential != "") {
+	if spec.ActionModel != "" && (t.Native != spec.ActionModel || !t.directLoopback()) {
+		return errors.New("fixed actions require matching direct loopback targets")
+	}
+	if spec.Continuation && !spec.HTTPSContinuation && !t.directLoopback() {
 		return errors.New("continuation is limited to a direct credential-free loopback peer")
 	}
 	if t.ProxyEnv != "" && !proxyRef.MatchString(t.ProxyEnv) {

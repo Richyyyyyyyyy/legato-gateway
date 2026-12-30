@@ -24,7 +24,7 @@ Two connectors can share one protocol digest. The protocol owns the public POST 
 
 Each section requires `name`, `author`, `license`, `version` and `spec`. Use ASCII letters or digits for the first character of an identifier and letters, digits, dots, underscores or hyphens thereafter. Identifiers have at most 96 characters. Use three unsigned version components, for example `1.2.0`. Use a license identifier you are entitled to publish.
 
-Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. Inference uses POST. Only [model discovery](#model-discovery) can declare read-only GET operations.
+Use a fixed absolute path, for example `/text/generate`. Segments accept letters, digits, underscores, hyphens and interior dots. The optional [fixed text action](#fixed-text-action-on-loopback) also permits a single colon in the last segment of its two approved POST paths. The maximum is 256 bytes. The host rejects empty segments, traversal, percent escapes, templates, fragments, query strings and the reserved `/_legato` prefix, `/readyz` and `/livez`. Inference uses POST. Only [model discovery](#model-discovery) can declare read-only GET operations.
 
 A field name starts with an ASCII letter or underscore and contains at most 64 letters, digits, underscores or hyphens. A selector is a dot-separated sequence of up to eight field names or a `0` selecting the first array element. No expressions or wildcards are evaluated.
 
@@ -65,9 +65,31 @@ For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` chan
 
 A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attempt-Id`. The value is the host-generated 32-character lowercase hexadecimal physical attempt ID. It is distinct from a session hint, logical ID and caller identity. Do not bind this field to an ordinary peer that does not need it.
 
+### Fixed text action on loopback
+
+The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.
+
+The [protocol](../examples/packages/action/text.json) binds one literal POST path, `/v1beta/models/shared:generateContent`. In this profile `request.model` is the public name in the final path segment. The [connector](../examples/packages/action/local.json) binds its own literal path, `/v1beta/models/native:generateContent`. Its `action_model` must match both the final segment's model and the target's native name. Both paths use the same action after the colon. This action follows the field-name syntax. Neither path is a template. Use a direct target pinned to `127.0.0.1` without a proxy or an upstream credential. No simulator for this operation ships with the toolkit.
+
+```json
+{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":4}}
+```
+
+Set `content_type` to `single_text` and declare `fixed_action`. Accept one item in `request.content`, with the declared sender in `actor` and a single part in `parts`. Each part contains only `text`, a nonblank string of at most 64 KiB after UTF-8 decoding. The only other top-level field is `settings`, an object containing just the positive integer named by `request.limit`. Use `default_limit: 0` to disable defaults. Forward the checked body unchanged. No extra fields, tools, storage, streaming or renames are permitted.
+
+```json
+{"modelVersion":"native","candidates":[{"content":{"role":"model","parts":[{"text":"pine"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"cachedContentTokenCount":2,"candidatesTokenCount":2,"totalTokenCount":7}}
+```
+
+The reply has only the native model, one result list and one cumulative token invoice. Its single result holds the declared success value and an `answer` in the same message shape with the responder role. Return the public model name. Require exactly four explicit counts and a matching connector meter test. The input includes the cached portion. The total equals input plus output. Here the meter records three ordinary input tokens, two cached and two output. The sample charges 14 test credits after delivery and confirms 21 purchase units. Additional accounting dimensions require another contract.
+
+Check [the loopback tests](../internal/gateway/action_test.go) with an [isolated database](../CONTRIBUTING.md#local-checks). The site also approves the ordinary alias `/action`. Retry with the same key and body at either spelling to obtain HTTP 409 with the original request ID. An invalid reply or unverified refusal leaves the attempt unknown. A complete invoice above the quote records a conflict and withholds the reply. Neither permits another purchase. Interrupted delivery leaves a confirmed purchase intact.
+
+Upgrade every reader before approving the pair. To withdraw it, drain requests and [approve the previous site and pins](operations.md#publish-and-roll-back) as a new revision. Retain original receipts and reconcile pending obligations. This fixture does not establish external service compatibility.
+
 ### Request
 
-`request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. The protocol chooses one `content_type`.
+For ordinary text profiles, `request.model`, `content`, `limit` and optional `stream` and `tools` identify distinct top-level fields. The protocol chooses one `content_type`.
 
 | Type | Accepted content |
 | --- | --- |

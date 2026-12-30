@@ -153,6 +153,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"ordered/responses", "ordered/local-responses"},
 		{"functions/responses", "functions/local-responses"},
 		{"returned/responses", "returned/local-responses"},
+		{"action/text", "action/local"},
 		{"annotated/responses", "annotated/local-responses"},
 		{"references/responses", "references/local-responses"},
 		{"continuation/responses", "continuation/local-responses"},

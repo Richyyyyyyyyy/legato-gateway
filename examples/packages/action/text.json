@@ -1,0 +1,20 @@
+{
+  "name":"text.action","version":"1.0.0","author":"example","license":"AGPL-3.0-only",
+  "spec":{
+    "path":"/v1beta/models/shared:generateContent",
+    "auth":{"name":"Authorization","prefix":"Bearer "},
+    "request":{
+      "model":"shared","content":"contents","content_type":"single_text",
+      "limit":"maxOutputTokens","default_limit":0,
+      "fixed_action":{
+        "settings":"generationConfig","actor":"role","sender":"user","responder":"model",
+        "parts":"parts","text":"text","answer":"content"
+      }
+    },
+    "response":{"model":"modelVersion","result":"candidates","finish":"finishReason","success":["STOP"]},
+    "usage":{
+      "unit":"tokens","mode":"cumulative","path":"usageMetadata","input":"promptTokenCount",
+      "cached":"cachedContentTokenCount","cache_included":true,"output":"candidatesTokenCount","total":"totalTokenCount"
+    }
+  }
+}
