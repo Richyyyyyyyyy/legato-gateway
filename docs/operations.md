@@ -156,6 +156,10 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+**Moving from v0.13.0 to v0.14.0 keeps schema 018.** Upgrade all readers before approving the [fixed text action](packages.md#fixed-text-action-on-loopback). Its canonical route includes the literal model and action. Review path ownership and any aliases together. The included connector only contacts loopback. [Direct HTTPS](packages.md#direct-https-actions) needs a separately pinned connector and operator approval. A fixed action has no stored reference, alternate attempt after an uncertain send, or streaming mode.
+
+For rollback, drain requests and stop clients using the action. Use the newer reader to [approve the former site and packages](#publish-and-roll-back) in a new revision before starting the older reader. Recheck manually assigned policies and suspended targets. Preserve all receipts. A route removed during rollback may return 404 before looking up a repeated operation. Reconcile by request ID.
+
 **Moving from v0.12.0 to v0.13.0 keeps schema 018.** Existing sites retain their approved packages. The v0.12.0 reader cannot load the [returned message declarations](packages.md#return-completed-text-messages). Before enabling them, review the destination for the whole transcript, the model's maximum billable input and the client's history limits. Upgrade all package readers and approve the protocol and connector together. Returning an item with `store: false` grants no permission to use [stored state](#retained-context-on-https). Keep its approval and retention checks separate.
 
 For rollback, drain requests and return clients to the earlier input contract. Use the newer reader to [approve the earlier site and archive pins](#publish-and-roll-back) in a new revision. A full approval resets manual bindings and reopens suspended targets. Review both before resuming service. Keep original receipts and procurement records. A request that no longer passes input validation may fail before the idempotency lookup. Check its receipt by request ID before deciding what to do next.

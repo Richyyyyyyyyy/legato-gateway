@@ -4,6 +4,21 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Fixed text actions
+
+The [local trial](quickstart.md#retry-a-fixed-action) uses a fixed model path and an ordinary alias. The gateway forwarded one text request, returned the public model name and settled 14 test credits. The purchase was 21 units. Retrying at the other path returned the original request ID. A changed limit conflicted without returning that ID. With `--with-chat` on a fresh database, a separate request used the same public name and idempotency key under Chat. The simulator received two requests in total. The wallet ended at 83 with no open holds.
+
+With [local PostgreSQL](../CONTRIBUTING.md#local-checks), run these checks and confirm that the database tests did not skip.
+
+```sh
+go test -race -count=1 -v -run 'FixedAction|StoredHTTPS' ./internal/protocol ./internal/site ./internal/gateway
+go test -race -count=1 ./engineering/fixture
+```
+
+The [delivery tests](../internal/gateway/action_test.go) exercise missing or inconsistent counts, extra units, an unverified refusal, a charge above the quote and a failed client write. An unverified purchase remains pending even after the customer's hold expires. A failed write after a verified invoice preserves the confirmed purchase without charging the customer.
+
+The [site checks](../internal/site/action_test.go) compile an authenticated synthetic HTTPS target. They reject a missing address list, an expired approval, an insufficient budget and a mismatched model. No public peer was contacted. Check the exact fields, model version, price and four explicit usage counts before approving any external package.
+
 ## Client-supplied text history
 
 The [local example](quickstart.md#carry-your-own-conversation-history) uses a synthetic peer that retains only counters. In a local candidate build, the Python standard-library client appended complete output items after a JSON answer and a nine-event stream. It received `oak`, `elm` and `oak`. Two retries of the second operation returned HTTP 409 and the original request ID. Three accepted requests cost 3, 5 and 7 test credits, with confirmed purchases of 6, 10 and 14. The wallet ended at 85 with no holds. No server-side reference was recorded.
