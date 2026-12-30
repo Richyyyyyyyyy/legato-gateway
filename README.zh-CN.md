@@ -6,29 +6,20 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-**[v0.13.0](docs/releases/v0.13.0.md)** 提供 [Responses 三轮对话示例](docs/quickstart.zh-CN.md#由客户端带回历史消息)。客户端通过 `store: false` 把普通回包和流式终帧中的已完成消息带回下一轮。1.13.0 示例包最多接受 16 条这类消息。[存储式续问](docs/quickstart.zh-CN.md#本机体验两轮续问)需另行批准。从 v0.12.0 升级时数据库仍为 018。
+**[v0.14.0](docs/releases/v0.14.0.md)** 允许配置包把模型名固定在请求路径里。用[两种路径重提同一笔请求](docs/quickstart.zh-CN.md#重提固定动作请求)，再向同名模型单独发送一笔 Chat 请求，核对模拟器实际收件次数。从 v0.13.0 升级仍用数据库 018。
 
-**[v0.12.0](docs/releases/v0.12.0.md)** 提供可选的[单条查询示例](docs/quickstart.zh-CN.md#本机核对查询回包)。查询可附带一条文本消息。站点可以保留完整回包，也可以只返回正文和引用。无论有多少条引用，上游都必须明确报告调用一次。从 v0.11.0 升级时数据库仍为 018，需另行批准新包才能启用。
+## 选择一个示例
 
-**[v0.11.0](docs/releases/v0.11.0.md)** 提供可选的 [Responses 两轮续问示例](docs/quickstart.zh-CN.md#本机体验两轮续问)。模拟器记住一个示例词。确认交付和结算后，带 `previous_response_id` 的续问只能发往原目标。执行[迁移 018](docs/operations.md#upgrade-an-existing-site) 前请先备份，升级后的数据库无法原地降回 v0.10.0。
+| 目标 | 从这里开始 |
+| --- | --- |
+| 多轮对话 | [由客户端带回完整消息](docs/quickstart.zh-CN.md#由客户端带回历史消息)，或用[存储引用](docs/quickstart.zh-CN.md#本机体验两轮续问)向原目标续问。 |
+| 传递函数调用 | 发送 [Chat 历史与结果](docs/quickstart.zh-CN.md#离线核对一轮工具调用)，或核对 Responses 的[公开摘要与函数调用](docs/packages.md#summaries-and-function-calls)。网关不会执行函数。 |
+| 按次计量 | 返回[一组记录](docs/packages.md#single-call-records)或[正文和引用](docs/quickstart.zh-CN.md#本机核对查询回包)。上游必须明确报告调用一次。 |
+| 流式文本 | 核对[事件顺序](docs/packages.md#ordered-single-text-streams)、[回答标记](docs/packages.md#single-answer-marker-streams)和[首段正文的交付条件](docs/packages.md#early-text-after-a-role-frame)。 |
+| 接入账户 | 先用[测试钱包](docs/operations.md#shared-test-wallets)。新站也可在同一 PostgreSQL 库内选择[本地账户服务](docs/account-v1.md)。真实开户与支付另行验收。 |
+| 检查延迟与恢复 | 查看[直连复用](docs/verification.md#direct-connection-write-windows)、[单笔结算受阻时的恢复](docs/verification.md#request-parsing-and-settlement)及[连接数预算](docs/operations.md#start-and-inspect)。 |
 
-**[v0.10.0](docs/releases/v0.10.0.md)** 提供可选的 [Chat 示例](examples/chat-turns.json)。客户端可以回填已完成的函数调用及结果，再单独指定本轮可用的函数。输出上限有两种写法，每次只用一种。启用前可按[快速开始](docs/quickstart.zh-CN.md#离线核对一轮工具调用)离线核对。
-
-**[v0.9.0](docs/releases/v0.9.0.md)** 新增[公开摘要与函数调用的组合示例](docs/packages.md#summaries-and-function-calls)。客户端可以在下一轮回传摘要、已完成的调用及其结果。已计入输出总量的明细不会重复收费。启用前请核对[流式验收范围](docs/verification.md#public-summaries-with-calls)。
-
-**[v0.8.1](docs/releases/v0.8.1.md)** 减少了重复解析请求和访问数据库的次数。单笔结算阻塞时，另一个处理器可以继续领取其他待办。参见[恢复验证](docs/verification.md#request-parsing-and-settlement)和[连接数预算](docs/operations.md#start-and-inspect)。
-
-**v0.8.0 新增[受限函数调用配置包](docs/packages.md#local-function-example)，可用于 JSON 和命名事件流。** 配置包声明允许的函数名和必填文本参数。客户端可回传已完成的调用，再为本轮单独授权。网关逐项核对交错的参数片段和最终结果，不会执行函数。详见[回环验证范围](docs/verification.md#function-calls-and-returned-history)。
-
-**v0.7.0 支持按需启用[有序文本事件](docs/packages.md#ordered-single-text-streams)、[单回答流](docs/packages.md#single-answer-marker-streams)和[账户只读模型目录](docs/account-v1.md#read-only-template-catalog)。** 协议与连接器共同批准后，可在已发送角色帧、等待末尾用量时[提前显示首段正文](docs/packages.md#early-text-after-a-role-frame)。原协议包保留原有分帧方式。升级前请阅读[迁移 017 的注意事项](docs/operations.md#upgrade-an-existing-site)。
-
-**v0.6.0 新增[按次计量的记录查询](docs/packages.md#single-call-records)。** 一笔有界 JSON 查询可以返回多条记录。只有连接器明确确认调用一次、响应完成交付后，才可按次向客户收费。可以用测试钱包或安装[本地账户扩展](docs/account-v1.md#single-call-extension)。启用前请先升级数据库及严格解析回执的客户端。
-
-**使用示例包的站点**请按[升级步骤](docs/operations.md#upgrade-response-guards)更新响应校验，拒绝同时报告成功和错误的结果。旧站点仍使用原归档和摘要，须显式批准更新。
-
-**v0.5.1 支持带独立写入期限的 HTTP/1 直连复用。** 已固定目标地址、未使用代理的发送器最多保留一条空闲连接。每笔请求仍须重新取得许可，超过期限就停止写入，结果不明时不重发。请核对[使用条件](docs/operations.md#egress-and-cost)和[验证记录](docs/verification.md#direct-connection-write-windows)。
-
-**v0.5.0 增加了可在隔离环境接入的[本地账户契约](docs/account-v1.md)。** 新站可以单独安装账户实现，在同一个 PostgreSQL 数据库中核验客户权限、按批准额度预留，再按实际交付结算。默认仍使用[测试钱包](docs/operations.md#shared-test-wallets)。真实客户流量、收付款和资产迁移需要单独验收。
+更换版本前请查阅[历次发行说明](docs/releases)、[响应校验升级](docs/operations.md#upgrade-response-guards)和[从 017 迁移的步骤](docs/operations.md#upgrade-an-existing-site)。旧程序无法读取新增声明。从 017 升至 018 前请备份，升级后数据库无法原地降回 v0.10.0。
 
 **验证客户端兼容性时**，可以先试[模型发现](docs/operations.md#client-model-discovery)、[入口别名](docs/operations.md#standalone-route-aliases)和[多轮文本](docs/verification.md#multi-turn-text-inputs)。协议包还能显式声明已完成的函数调用历史或受限的[公开摘要](docs/packages.md#public-summaries-at-completion)。换包前请核对实际输入和输出结构。
 

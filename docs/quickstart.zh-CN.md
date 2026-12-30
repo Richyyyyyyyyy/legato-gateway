@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-v0.13.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.14.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.13.0-windows-amd64.zip'
+$file = 'legato-v0.14.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.13.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.14.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -23,7 +23,7 @@ Set-Location .\legato-trial\legato-v0.13.0-windows-amd64
 
 ## 本机体验两轮续问
 
-准备 v0.13.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.14.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -59,7 +59,7 @@ try {
 
 ## 由客户端带回历史消息
 
-使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.13.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.14.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，启动模拟器。
 
@@ -95,6 +95,53 @@ try {
 [1.13.0 协议包](packages.md#return-completed-text-messages)允许回填 16 条完整消息，每条文本最多 64 KiB，合计最多 512 KiB。模拟器只接受示例中的三轮固定对话。三轮合成输入计数分别为 3、5、7，各含 1 个缓存读取 token，每轮报告 1 个输出 token。站点输入上限为 7。每轮预留 11 个测试额度，分别扣 3、5、7，最终可用 85、冻结 0。对应的测试采购金额为 6、10、14。
 
 回到模拟器窗口按 Ctrl+C 停止。再次试验请另用空库。
+
+## 重提固定动作请求
+
+使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.14.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
+
+在工具包根目录打开 PowerShell，启动[合成上游](../engineering/fixture/action.go)。
+
+```powershell
+.\tools\legato-simulator.exe -action
+```
+
+在同一目录另开 PowerShell。[标准库客户端](../examples/action.py)通过网关 Key 发送 HTTP 请求，并调用本机运维命令 `legato trace` 核对采购金额。
+
+```powershell
+$dsn = Read-Host '临时空库的 PostgreSQL 连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+.\legato.exe check -config .\examples\action.json
+if ($LASTEXITCODE -ne 0) { throw '配置检查未通过' }
+$gateway = Start-Process .\legato.exe -ArgumentList 'serve','-config','examples/action.json' -PassThru -WindowStyle Hidden
+try {
+  curl.exe -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+  if ($LASTEXITCODE -ne 0 -or $gateway.HasExited) { throw '网关未就绪' }
+  python -I -B .\examples\action.py
+  if ($LASTEXITCODE -ne 0) { throw '固定动作核验未通过' }
+  Invoke-RestMethod http://127.0.0.1:59188/receipts
+  .\legato.exe balance -key developer
+} finally {
+  if (-not $gateway.HasExited) { Stop-Process -InputObject $gateway }
+}
+```
+
+[固定动作](packages.md#fixed-text-action-on-loopback)从路径确定模型。客户端把以下请求体发往 `POST /action`，得到 `pine`。使用同一幂等键和原请求体向 `POST /v1beta/models/shared:generateContent` 重提，返回 409，响应头 `X-Legato-Request-Id` 带回原请求号。沿用同一键却把上限改为 3，返回 409 且不带请求号。
+
+```json
+{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":4}}
+```
+
+模拟器应只收到并受理一次。回执记录普通输入 3、缓存读取 2、输出 2 个 token。交付后扣 14 个测试额度，可用 86、冻结 0，采购确认 21 个测试单位。
+
+若要再发一笔独立的 Chat 请求，**另用空库重新演练**，在 Python 命令末尾加上 `--with-chat`。Chat 通过 `POST /v1/chat/completions` 接收以下请求体，模型名在正文中。客户端会检查把两种格式交叉提交时均返回 400，且不会发往上游。
+
+```json
+{"model":"shared","messages":[{"role":"user","content":"hello"}],"max_tokens":4}
+```
+
+即便公开名和幂等键相同，Chat 也会返回独立的请求号和答案 `ok`，另扣 3 个测试额度，采购为 0。合计两笔请求，可用 83，采购确认总计 21。模拟器仅接受这两种固定提示和上限。回到模拟器窗口按 Ctrl+C 停止。每次重做整套演练前请重新启动两个进程并使用新空库。
 
 ## 体验管理端和用户端
 

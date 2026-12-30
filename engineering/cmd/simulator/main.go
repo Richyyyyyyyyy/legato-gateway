@@ -13,20 +13,22 @@ import (
 )
 
 func main() {
-	port := flag.String("port", "59187", "loopback port")
+	port := flag.String("port", "", "loopback port (59187, or 59188 with -action)")
 	delay := flag.Duration("delay", 0, "synthetic time to first output")
 	continuation := flag.Bool("continuation", false, "serve only the stored text example")
 	transcript := flag.Bool("transcript", false, "serve only the client-supplied text history example")
+	action := flag.Bool("action", false, "serve only the fixed action and matching Chat example")
 	flag.Parse()
-	var handler http.Handler
-	if *continuation || *transcript {
-		if *delay != 0 || *continuation && *transcript {
-			log.Fatal("choose one text example without a delay")
+	if *port == "" {
+		*port = "59187"
+		if *action {
+			*port = "59188"
 		}
-		if *transcript {
-			handler = fixture.NewTranscriptPeer()
-		} else {
-			handler = new(fixture.ContinuationPeer)
+	}
+	handler := examplePeer(*continuation, *transcript, *action)
+	if handler != nil {
+		if *delay != 0 {
+			log.Fatal("choose one text example without a delay")
 		}
 	} else {
 		peer := &fixture.Peer{Alpha: os.Getenv("LEGATO_UPSTREAM_ALPHA"), Beta: os.Getenv("LEGATO_UPSTREAM_BETA"), Delay: *delay}
@@ -42,4 +44,18 @@ func main() {
 	}
 	log.Printf("synthetic peer listening on %s", listener.Addr())
 	log.Fatal(srv.Serve(listener))
+}
+
+func examplePeer(stored, transcript, action bool) http.Handler {
+	switch {
+	case stored && transcript || action && (stored || transcript):
+		log.Fatal("choose only one text example")
+	case action:
+		return new(fixture.ActionPeer)
+	case transcript:
+		return fixture.NewTranscriptPeer()
+	case stored:
+		return new(fixture.ContinuationPeer)
+	}
+	return nil
 }

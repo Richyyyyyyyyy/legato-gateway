@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	action              *actionInput
 	parent              [32]byte
 	projected           jsontext.Value
 	functions, previous map[string]bool
@@ -30,6 +31,9 @@ func (c Connector) AcceptsToolInput(in Input) bool {
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
+	if s.Action != nil {
+		return s.parseAction(raw)
+	}
 	obj, err := parseObject(raw)
 	if err != nil {
 		return Input{}, err
@@ -137,6 +141,13 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 }
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
+	if s.Action != nil || c.ActionModel != "" || in.action != nil {
+		return c.buildAction(s, in, model)
+	}
+	return c.buildMapped(s, in, model)
+}
+
+func (c Connector) buildMapped(s RequestSpec, in Input, model string) ([]byte, error) {
 	if !c.acceptsContinuation(s) || !c.acceptsLookup(s) || !c.acceptsReturnedMessage(s) {
 		return nil, ErrInvalid
 	}

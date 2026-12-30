@@ -36,6 +36,7 @@ type Protocol struct {
 }
 
 type RequestSpec struct {
+	Action *FixedAction `json:"fixed_action,omitempty"`
 	OptionConstraints
 	Lookup       *LookupCommand    `json:"lookup,omitempty"`
 	Continuation *Continuation     `json:"continuation,omitempty"`
@@ -133,6 +134,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	ActionModel string `json:"action_model,omitempty"`
 	OptionConstraints
 	ReturnedMessage   optIn             `json:"returned_message,omitzero"`
 	ReturnedLimit     messageLimit      `json:"max_returned_messages,omitzero"`
@@ -216,6 +218,13 @@ func (p Protocol) validateIngress() error {
 }
 
 func (p Protocol) Validate() error {
+	if p.Request.Action != nil {
+		return p.validateAction()
+	}
+	return p.validateOperation()
+}
+
+func (p Protocol) validateOperation() error {
 	if err := p.validateIngress(); err != nil {
 		return err
 	}
@@ -427,6 +436,9 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
+	if p.Request.Action != nil || c.ActionModel != "" {
+		return c.validateAction(p)
+	}
 	if !ValidPath(c.Path) {
 		return errors.New("connector path must be fixed, without a query, fragment or traversal")
 	}

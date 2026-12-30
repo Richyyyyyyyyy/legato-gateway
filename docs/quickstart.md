@@ -6,12 +6,12 @@ The smallest trial takes one executable and a JSON file. To serve requests, add 
 
 ## Get the executable
 
-Once v0.13.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
+Once v0.14.0 is available, download the archive for your OS and CPU and `SHA256SUMS` from the [release page](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest). Compare its SHA-256 with the corresponding line, then extract it. Examples below run from the extracted directory. On Linux, for example, run these commands from the download directory.
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf legato-v0.13.0-linux-amd64.tar.gz
-cd legato-v0.13.0-linux-amd64
+tar -xzf legato-v0.14.0-linux-amd64.tar.gz
+cd legato-v0.14.0-linux-amd64
 ./legato version
 ./legato preview -file examples/preview.json
 ```
@@ -22,7 +22,7 @@ A source checkout with Go 1.27.5 can produce the gateway and simulator with `go 
 
 ## Try a stored text turn
 
-Use the v0.13.0 toolkit, Python 3.10 or later and an **empty, disposable PostgreSQL 17 database**. Leave ports 59187 and 8080 free. This trial initializes schema 018. The standard v0.10.0 toolkit uses schema 017 and cannot run this example. [Do not downgrade 018 in place](operations.md#upgrade-an-existing-site).
+Use the v0.14.0 toolkit, Python 3.10 or later and an **empty, disposable PostgreSQL 17 database**. Leave ports 59187 and 8080 free. This trial initializes schema 018. The standard v0.10.0 toolkit uses schema 017 and cannot run this example. [Do not downgrade 018 in place](operations.md#upgrade-an-existing-site).
 
 In one terminal, start the [synthetic peer](../engineering/fixture/continuation.go). Leave it running for both turns.
 
@@ -49,7 +49,7 @@ The peer accepts only `remember oak`, `remember elm` or `recall` with a valid pr
 
 ## Carry your own conversation history
 
-Use the v0.13.0 toolkit containing [transcript.json](../examples/transcript.json) and a simulator with `-transcript`. The v0.12.0 reader cannot load this package. Use Python 3.10 or newer, a separate empty PostgreSQL 17 test database and free loopback ports 59187 and 8080. Stop the previous example first.
+Use the v0.14.0 toolkit containing [transcript.json](../examples/transcript.json) and a simulator with `-transcript`. The v0.12.0 reader cannot load this package. Use Python 3.10 or newer, a separate empty PostgreSQL 17 test database and free loopback ports 59187 and 8080. Stop the previous example first.
 
 Run this in one terminal from the toolkit root.
 
@@ -76,6 +76,44 @@ Each new request sends `store: false`, `max_output_tokens: 4` and the conversati
 The [1.13.0 package](packages.md#return-completed-text-messages) permits 16 completed messages, up to 64 KiB of text each and 512 KiB combined. The simulator accepts just these three scripted turns. Its synthetic input counts are 3, 5 and 7, including one cached token each. Each reply reports one output token. The site's input limit is 7. Each request reserves 11 test credits. Charges of 3, 5 and 7 leave 85 available and zero held. The corresponding purchases are 6, 10 and 14 test units.
 
 In the gateway terminal use `fg` and press Ctrl+C. Stop the simulator with Ctrl+C too. Start another trial with a fresh database.
+
+## Retry a fixed action
+
+Use the v0.14.0 toolkit containing [action.json](../examples/action.json) and a simulator with `-action`. The v0.13.0 reader cannot load this package. Use Python 3.10 or later, a new **empty PostgreSQL 17 test database** and free loopback ports 59188 and 8080. Stop any previous trial. No external account or model is needed.
+
+In one terminal at the toolkit root, start the [synthetic peer](../engineering/fixture/action.go).
+
+```sh
+./tools/legato-simulator -action
+```
+
+In another interactive Bash terminal in the same directory, set `LEGATO_DATABASE_URL` to the new test database. The [standard-library client](../examples/action.py) uses the gateway bearer key for HTTP and runs the local operator command `legato trace` to verify the purchase.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato check -config examples/action.json
+./legato serve -config examples/action.json &
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+python3 -I -B examples/action.py
+curl -fsS http://127.0.0.1:59188/receipts
+./legato balance -key developer
+```
+
+The [fixed action](packages.md#fixed-text-action-on-loopback) gets its model from the path. The client sends this body to `POST /action` and receives `pine`. It repeats the same body and idempotency key at `POST /v1beta/models/shared:generateContent`. HTTP 409 returns the original `X-Legato-Request-Id`. Changing the limit to 3 while reusing that key gives 409 without a request ID.
+
+```json
+{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":4}}
+```
+
+Expect one request received and accepted. The receipt records 3 ordinary input tokens, 2 cached and 2 output. Delivery costs 14 test credits and leaves 86 available with zero held. The purchase is 21 test units.
+
+To include a separate Chat call, append `--with-chat` to the Python command **on a fresh run**. Chat takes its model in the body at `POST /v1/chat/completions`. The client checks that swapping these two request formats gives 400 before dispatch.
+
+```json
+{"model":"shared","messages":[{"role":"user","content":"hello"}],"max_tokens":4}
+```
+
+Even with the same public name and idempotency key, Chat returns `ok` under its own request ID. It costs 3 more credits and zero purchase units. Expect two receipts, 83 available and 21 total purchase units. The simulator accepts only these scripted prompts and limits. Use `fg` and Ctrl+C to stop the gateway, then Ctrl+C in the simulator terminal. Restart both with another empty database for each new trial.
 
 ## Try the web clients
 
@@ -214,8 +252,8 @@ The tests run a temporary loopback peer. The [query example](packages.md#project
 Choose either the registry tag or the image archive from the release. The latter works without logging into a registry. Use the matching CPU architecture and verify checksums before loading.
 
 ```sh
-docker load -i legato-v0.13.0-image-linux-amd64.tar.gz
-docker run --rm legato-gateway:v0.13.0-amd64 version
+docker load -i legato-v0.14.0-image-linux-amd64.tar.gz
+docker run --rm legato-gateway:v0.14.0-amd64 version
 ```
 
 On Linux the following runs the local inference example with the same host loopback addresses. Use a freshly configured database or the identical previously approved site and key. Run from the extracted binary archive or repository root.
@@ -224,7 +262,7 @@ On Linux the following runs the local inference example with the same host loopb
 docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e LEGATO_DATABASE_URL -e LEGATO_KEY_LOCAL \
   --mount "type=bind,src=$PWD/examples,dst=/examples,readonly" \
-  legato-gateway:v0.13.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
+  legato-gateway:v0.14.0-amd64 serve -config /examples/local.json -listen 127.0.0.1:8080
 ```
 
 The binary archives include their corresponding source. The service image contains only the host, CA certificates and license. The simulator, example packages, database and model weights are separate. In an isolated container network configure an explicit reachable origin and pinned local address. Container loopback normally points at the container itself.

@@ -55,6 +55,11 @@ func (r *Runtime) checkModelGrants(k Key) error {
 		if k.Mode == Delegated && m.Retail.Call != nil {
 			return errors.New("call billing requires standalone authorization")
 		}
+		if k.Mode == Delegated {
+			if route, ok := r.routeForProtocol(m.Protocol); ok && route.Request.Action != nil {
+				return errors.New("fixed actions require standalone authorization")
+			}
+		}
 		if k.Mode == Delegated && m.Name() != id {
 			return errors.New("delegated grants require the model ID as the public name")
 		}

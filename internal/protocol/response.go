@@ -46,6 +46,9 @@ func (x Exchange) payload(o object) (object, error) {
 }
 
 func (x Exchange) Response(raw []byte) (Result, error) {
+	if x.Protocol.Request.Action != nil {
+		return x.actionReply(raw)
+	}
 	o, err := parseObject(raw)
 	if err != nil {
 		return Result{}, err
