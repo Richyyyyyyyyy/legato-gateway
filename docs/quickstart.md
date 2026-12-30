@@ -77,6 +77,44 @@ The [1.13.0 package](packages.md#return-completed-text-messages) permits 16 comp
 
 In the gateway terminal use `fg` and press Ctrl+C. Stop the simulator with Ctrl+C too. Start another trial with a fresh database.
 
+## Retry a fixed action
+
+Use a toolkit containing [action.json](../examples/action.json) and a simulator with `-action`. The v0.13.0 release predates this example. Use Python 3.10 or later, a new **empty PostgreSQL 17 test database** and free loopback ports 59188 and 8080. Stop any previous trial. No external account or model is needed.
+
+In one terminal at the toolkit root, start the [synthetic peer](../engineering/fixture/action.go).
+
+```sh
+./tools/legato-simulator -action
+```
+
+In another interactive Bash terminal in the same directory, set `LEGATO_DATABASE_URL` to the new test database. The [standard-library client](../examples/action.py) uses the gateway bearer key for HTTP and runs the local operator command `legato trace` to verify the purchase.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato check -config examples/action.json
+./legato serve -config examples/action.json &
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+python3 -I -B examples/action.py
+curl -fsS http://127.0.0.1:59188/receipts
+./legato balance -key developer
+```
+
+The [fixed action](packages.md#fixed-text-action-on-loopback) gets its model from the path. The client sends this body to `POST /action` and receives `pine`. It repeats the same body and idempotency key at `POST /v1beta/models/shared:generateContent`. HTTP 409 returns the original `X-Legato-Request-Id`. Changing the limit to 3 while reusing that key gives 409 without a request ID.
+
+```json
+{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"maxOutputTokens":4}}
+```
+
+Expect one request received and accepted. The receipt records 3 ordinary input tokens, 2 cached and 2 output. Delivery costs 14 test credits and leaves 86 available with zero held. The purchase is 21 test units.
+
+To include a separate Chat call, append `--with-chat` to the Python command **on a fresh run**. Chat takes its model in the body at `POST /v1/chat/completions`. The client checks that swapping these two request formats gives 400 before dispatch.
+
+```json
+{"model":"shared","messages":[{"role":"user","content":"hello"}],"max_tokens":4}
+```
+
+Even with the same public name and idempotency key, Chat returns `ok` under its own request ID. It costs 3 more credits and zero purchase units. Expect two receipts, 83 available and 21 total purchase units. The simulator accepts only these scripted prompts and limits. Use `fg` and Ctrl+C to stop the gateway, then Ctrl+C in the simulator terminal. Restart both with another empty database for each new trial.
+
 ## Try the web clients
 
 With a local test PostgreSQL database, run the [Studio tutorial](studio.md). It uses two independent origins, temporary access and a synthetic peer. This exercise is separate from the manual gateway setup below.
