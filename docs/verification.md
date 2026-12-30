@@ -4,6 +4,29 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Client-supplied text history
+
+The [local example](quickstart.md#carry-your-own-conversation-history) uses a synthetic peer that retains only counters. In a local candidate build, the Python standard-library client appended complete output items after a JSON answer and a nine-event stream. It received `oak`, `elm` and `oak`. Two retries of the second operation returned HTTP 409 and the original request ID. Three accepted requests cost 3, 5 and 7 test credits, with confirmed purchases of 6, 10 and 14. The wallet ended at 85 with no holds. No server-side reference was recorded.
+
+Use Go 1.27.5 and the [isolated PostgreSQL test setup](../CONTRIBUTING.md#local-checks) from the source root. Check that the database cases ran without skips.
+
+```sh
+go test -race -count=1 -v -run '^Test(ReturnedMessage|Transcript|ContinuationExample)' ./internal/protocol ./internal/gateway ./engineering/fixture
+```
+
+The [protocol tests](../internal/protocol/returned_message_test.go) check paired limits, UTF-8 byte boundaries, ID collisions and the shared part budget. The [gateway tests](../internal/gateway/returned_message_test.go) reject reordered retries and preserve the original token evidence. The [simulator test](../engineering/fixture/continuation_test.go) verifies that a fresh peer can answer the third turn from the supplied messages.
+
+In a separate upgrade check, the v0.12.0 and candidate binaries reported matching fingerprints for the stored-turn and projected-query examples. Both read the same schema 018 after the newer binary reapproved the stored-turn site. The v0.12.0 reader rejected the 1.12.0 and 1.13.0 returned-message packages.
+
+A rollback exercise used the candidate binary throughout. A test site first approved a single-message pair (1.12.0, without either count limit), then the shipped 1.13.0 pair. After three turns, restoring the single-message pair as a new revision had two different effects.
+
+- Repeating turn two with one returned message gave HTTP 409 and the original request ID.
+- Repeating turn three with two returned messages gave HTTP 400 without a request ID. After reapproving 1.13.0, the same retry gave HTTP 409 and the original ID.
+
+All three original traces remained unchanged across both switches. The simulator received three requests in total. This was a change of package approvals on schema 018. The single-message pair was a test fixture and did not ship in v0.12.0.
+
+These tests use fixed synthetic counters. They do not establish real model costs, cloud compatibility or a provider's storage policy. The example rejects additional fields such as `phase`, `tool_choice` and `parallel_tool_calls`. [Stored text turns](#stored-text-turns) have their own evidence and authorization requirements.
+
 ## Single-query answers
 
 Run the [three query examples](packages.md#single-command-text-lookups) from the source root with Go 1.27.5 and the [isolated PostgreSQL test setup](../CONTRIBUTING.md#local-checks). Without the database URL the gateway cases skip. The peers run on loopback and use synthetic data.

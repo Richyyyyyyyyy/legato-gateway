@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-v0.12.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.13.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.12.0-windows-amd64.zip'
+$file = 'legato-v0.13.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.12.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.13.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -23,7 +23,7 @@ Set-Location .\legato-trial\legato-v0.12.0-windows-amd64
 
 ## 本机体验两轮续问
 
-准备 v0.12.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.13.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -59,7 +59,7 @@ try {
 
 ## 由客户端带回历史消息
 
-使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的工具包。v0.12.0 发行包尚无此示例。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.13.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，启动模拟器。
 
@@ -88,7 +88,7 @@ try {
 }
 ```
 
-第一轮 JSON 返回 `oak`，第二轮九个流事件给出 `elm`，第三轮 JSON 再次返回 `oak`。每轮新请求使用新的幂等键。客户端用第二轮的原键和原请求重提两次，两次都返回 409 和原请求号。模拟器应只收到并受理三次。
+第一轮 JSON 返回 `oak`，第二轮九个流事件给出 `elm`，第三轮 JSON 再次返回 `oak`。每轮新请求使用新的幂等键。客户端用第二轮的原键和原请求重提两次，两次都返回 409，响应头 `X-Legato-Request-Id` 带回原请求号，不会重发答案。模拟器应只收到并受理三次。
 
 每轮显式传入 `store: false`、`max_output_tokens: 4` 和已有对话。普通回包取 `output`，流式回包取终帧的 `response.output`。保留原消息编号，把完整列表追加到输入，再加入新问题。[存储式示例](#本机体验两轮续问)则使用 `previous_response_id`。这里的模拟器只保留计数，不调用模型或执行工具。
 

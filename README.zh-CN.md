@@ -6,6 +6,8 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
+**[v0.13.0](docs/releases/v0.13.0.md)** 提供 [Responses 三轮对话示例](docs/quickstart.zh-CN.md#由客户端带回历史消息)。客户端通过 `store: false` 把普通回包和流式终帧中的已完成消息带回下一轮。1.13.0 示例包最多接受 16 条这类消息。[存储式续问](docs/quickstart.zh-CN.md#本机体验两轮续问)需另行批准。从 v0.12.0 升级时数据库仍为 018。
+
 **[v0.12.0](docs/releases/v0.12.0.md)** 提供可选的[单条查询示例](docs/quickstart.zh-CN.md#本机核对查询回包)。查询可附带一条文本消息。站点可以保留完整回包，也可以只返回正文和引用。无论有多少条引用，上游都必须明确报告调用一次。从 v0.11.0 升级时数据库仍为 018，需另行批准新包才能启用。
 
 **[v0.11.0](docs/releases/v0.11.0.md)** 提供可选的 [Responses 两轮续问示例](docs/quickstart.zh-CN.md#本机体验两轮续问)。模拟器记住一个示例词。确认交付和结算后，带 `previous_response_id` 的续问只能发往原目标。执行[迁移 018](docs/operations.md#upgrade-an-existing-site) 前请先备份，升级后的数据库无法原地降回 v0.10.0。
