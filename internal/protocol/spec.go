@@ -134,7 +134,9 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
-	ActionModel string `json:"action_model,omitempty"`
+	OrderedMetadata *OrderedMetadata `json:"ordered_metadata,omitempty"`
+	ActionEvents    *ActionEvents    `json:"action_events,omitempty"`
+	ActionModel     string           `json:"action_model,omitempty"`
 	OptionConstraints
 	ReturnedMessage   optIn             `json:"returned_message,omitzero"`
 	ReturnedLimit     messageLimit      `json:"max_returned_messages,omitzero"`
@@ -436,7 +438,10 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
-	if p.Request.Action != nil || c.ActionModel != "" {
+	if !c.approvesMetadata(p.Stream) {
+		return errors.New("ordered metadata requires matching streaming approval and a meter test")
+	}
+	if p.Request.Action != nil || c.ActionModel != "" || c.ActionEvents != nil {
 		return c.validateAction(p)
 	}
 	if !ValidPath(c.Path) {

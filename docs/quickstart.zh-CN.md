@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-v0.14.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.15.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.14.0-windows-amd64.zip'
+$file = 'legato-v0.15.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.14.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.15.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -23,7 +23,7 @@ Set-Location .\legato-trial\legato-v0.14.0-windows-amd64
 
 ## 本机体验两轮续问
 
-准备 v0.14.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.15.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -59,7 +59,7 @@ try {
 
 ## 由客户端带回历史消息
 
-使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.14.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.15.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，启动模拟器。
 
@@ -98,7 +98,7 @@ try {
 
 ## 重提固定动作请求
 
-使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.14.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
+使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.15.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
 
 在工具包根目录打开 PowerShell，启动[合成上游](../engineering/fixture/action.go)。
 
@@ -142,6 +142,47 @@ try {
 ```
 
 即便公开名和幂等键相同，Chat 也会返回独立的请求号和答案 `ok`，另扣 3 个测试额度，采购为 0。合计两笔请求，可用 83，采购确认总计 21。模拟器仅接受这两种固定提示和上限。回到模拟器窗口按 Ctrl+C 停止。每次重做整套演练前请重新启动两个进程并使用新空库。
+
+## 核对流式动作
+
+使用包含 [action-stream.json](../examples/action-stream.json) 且客户端支持 `--stream` 的 v0.15.0 工具包。v0.14.0 程序无法加载此包。先停止前面的示例，另建一个独立的 PostgreSQL 17 空测试库。准备 Python 3.10 或更高版本，确认本机 59188 和 8080 端口空闲。
+
+在工具包根目录打开 PowerShell，沿用同步示例的参数，重新启动[模拟器](../engineering/fixture/action_events.go)。
+
+```powershell
+.\tools\legato-simulator.exe -action
+```
+
+在同一目录另开 PowerShell，启动网关并运行[标准库客户端](../examples/action.py)。客户端还会调用本机运维命令核对各阶段的记录。
+
+```powershell
+$dsn = Read-Host '临时空库的 PostgreSQL 连接串' -AsSecureString
+$env:LEGATO_DATABASE_URL = [System.Net.NetworkCredential]::new('', $dsn).Password
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+.\legato.exe check -config .\examples\action-stream.json
+if ($LASTEXITCODE -ne 0) { throw '配置检查未通过' }
+$gateway = Start-Process .\legato.exe -ArgumentList 'serve','-config','examples/action-stream.json' -PassThru -WindowStyle Hidden
+try {
+  curl.exe -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+  if ($LASTEXITCODE -ne 0 -or $gateway.HasExited) { throw '网关未就绪' }
+  python -I -B .\examples\action.py --stream
+  if ($LASTEXITCODE -ne 0) { throw '流式动作核验未通过' }
+  Invoke-RestMethod http://127.0.0.1:59188/receipts
+  .\legato.exe balance -key developer
+} finally {
+  if (-not $gateway.HasExited) { Stop-Process -InputObject $gateway }
+}
+```
+
+请求体沿用[同步示例](#重提固定动作请求)。新站点的流式入口是 `POST /action-stream?alt=sse`。省略、重复或追加查询参数都会在受理前返回 400。[查询参数](packages.md#fixed-text-action-streams)由协议和连接器共同指定。
+
+1. 模拟器先发 `pi`，最多等待 15 秒。客户端检查发送许可和未结账状态，再用原幂等键向 `POST /v1beta/models/shared:streamGenerateContent?alt=sse` 重提，预期返回 409 和原请求号。
+2. 客户端直接通知本机模拟器继续，不向模拟器发送网关 Key。终帧包含 `ne`、`STOP` 和完整的四项计数，合起来的答案是 `pine`。输入 5 个 token，其中 2 个命中缓存，加上 2 个输出，共 7 个。回执分别记普通输入 3、缓存读取 2、输出 2。交付后扣 14 个测试额度，采购确认 21 个单位。
+3. 完成后再次重提仍返回原请求号。模拟器应只收到并受理 1 次模型请求，控制信号不计入次数。余额为 86，冻结为 0。
+
+要看中断结果，请换空库重新启动两个进程，并在 `--stream` 后加上 `--interrupt`。模拟器发出 `pi` 后中断，客户端收到 `stream_interrupted`。上游执行结果未知，两次重提后仍只有 1 次实际发送。此时客户暂冻 28、未扣款，采购上限 40 仍待核，连接器已停发。不要更换幂等键重发来补齐正文。
+
+回到模拟器窗口按 Ctrl+C 停止。[原同步与 Chat 示例](#重提固定动作请求)仍使用 `action.json` 和原来的参数。
 
 ## 体验管理端和用户端
 

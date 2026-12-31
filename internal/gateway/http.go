@@ -55,7 +55,7 @@ func (h *Handler) Recover(ctx context.Context) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || r.URL.IsAbs() {
+	if r.URL.ForceQuery || r.URL.RawPath != "" || r.URL.IsAbs() || !h.acceptsQuery(r) {
 		failure(w, 400, "invalid_route")
 		return
 	}
@@ -83,6 +83,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.post(w, r)
+}
+
+// Only an installed POST action can select an exact, preapproved query.
+// Never parse, reorder or forward query parameters from the caller.
+func (h *Handler) acceptsQuery(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return r.URL.RawQuery == ""
+	}
+	route := h.store.Runtime.Routes[r.URL.Path]
+	return r.URL.RawQuery == route.Request.ActionQuery()
 }
 
 func (h *Handler) operation(w http.ResponseWriter, r *http.Request) (journal.Intent, bool) {
@@ -118,6 +128,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ticket, err := h.store.Admit(r.Context(), intent)
+	// A new client POST without the original identity could buy another
+	// result. Advise before writing any status, including an early stream.
+	if intent.Key.Mode == site.Standalone && (err == nil || errors.Is(err, journal.ErrReplay) || errors.Is(err, journal.ErrConflict)) {
+		w.Header().Set("X-Should-Retry", "false")
+	}
 	if errors.Is(err, journal.ErrNoRoute) && ticket.Refusal != "" {
 		w.Header().Set("Legato-Refusal-Id", ticket.Refusal)
 	}

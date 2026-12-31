@@ -13,17 +13,18 @@ import (
 // TextOrder assigns lifecycle roles to the eight declared events in order.
 // The public event names, field names and typed text shape are package data.
 type TextOrder struct {
-	Active   string `json:"active"`
-	Item     string `json:"item"`
-	Part     string `json:"part"`
-	Owner    string `json:"owner"`
-	Index    string `json:"index"`
-	Position string `json:"position"`
-	Fragment string `json:"fragment"`
-	Role     string `json:"role"`
-	Speaker  string `json:"speaker"`
-	PartList string `json:"part_list"`
-	TextList string `json:"text_list"`
+	Metadata *OrderedMetadata `json:"metadata,omitempty"`
+	Active   string           `json:"active"`
+	Item     string           `json:"item"`
+	Part     string           `json:"part"`
+	Owner    string           `json:"owner"`
+	Index    string           `json:"index"`
+	Position string           `json:"position"`
+	Fragment string           `json:"fragment"`
+	Role     string           `json:"role"`
+	Speaker  string           `json:"speaker"`
+	PartList string           `json:"part_list"`
+	TextList string           `json:"text_list"`
 }
 
 const (
@@ -56,10 +57,11 @@ func (o TextOrder) valid(p Protocol) bool {
 			return false
 		}
 	}
-	return true
+	return o.Metadata == nil || o.Metadata.valid(p)
 }
 
 type textOrderState struct {
+	opened         int64
 	next           int
 	sequence       int64
 	response, item string
@@ -140,8 +142,8 @@ func (s *streamState) sameResponse(b object, opening bool) bool {
 
 func (s *streamState) orderedResponse(o object, stage int) bool {
 	b, err := o.unwrap(s.spec.Envelope)
-	r, u, i := s.Protocol.Response, s.Protocol.Usage, s.spec.Interruptions
-	if err != nil || len(o) != 3 || !i.validBody(b, r, u.Path) || !s.sameResponse(b, stage == beginResponse) || stringValue(b[r.Model]) != s.Native {
+	r, u := s.Protocol.Response, s.Protocol.Usage
+	if err != nil || len(o) != 3 || !s.lifecycleBody(b) || !s.sameResponse(b, stage == beginResponse) || stringValue(b[r.Model]) != s.Native {
 		return false
 	}
 	if stage != endResponse {
@@ -200,7 +202,7 @@ func (s *streamState) orderedPartEvent(o object, stage int) bool {
 		part, err := o.unwrap(a.Part)
 		return err == nil && len(o) == 6 && s.orderedPart(part, stage == beginPart)
 	}
-	if len(o) != 7 || !emptyList(o[a.TextList]) {
+	if !s.validTextFrame(o, stage) || !emptyList(o[a.TextList]) {
 		return false
 	}
 	if stage == endText {

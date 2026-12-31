@@ -156,7 +156,15 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
-**Moving from v0.13.0 to v0.14.0 keeps schema 018.** Upgrade all readers before approving the [fixed text action](packages.md#fixed-text-action-on-loopback). Its canonical route includes the literal model and action. Review path ownership and any aliases together. The included connector only contacts loopback. [Direct HTTPS](packages.md#direct-https-actions) needs a separately pinned connector and operator approval. A fixed action has no stored reference, alternate attempt after an uncertain send, or streaming mode.
+**Before enabling a [fixed text action stream](packages.md#fixed-text-action-streams)**, upgrade every reader. Inspect the exact paths, public format query, terminal event and cache evidence. Review [direct HTTPS approvals](packages.md#direct-https-actions) separately. Repeat an operation with its original key, body and query. A newly approved query on the same path changes the intent and cannot reopen the same key. To withdraw the stream, drain it and [approve the prior site and pins](#publish-and-roll-back) in a new revision. Keep the original IDs and pending purchases. An incompatible retry may fail route validation before the receipt lookup.
+
+**Moving from v0.14.0 to v0.15.0 keeps schema 018.** The [streamed action](quickstart.md#check-a-streamed-action) uses a separate archive. Existing actions keep their input and response contracts. Upgrade every reader before publishing the new pair. Confirm that the first approved success marker ends the invoice and that any omitted cached count can be carried forward from a prior explicit measurement in the same stream. A peer that can revise charges after this marker needs another contract.
+
+The optional [ordered event fields](packages.md#optional-fields-in-ordered-events) require their own matching packages and an explicit cached count on completion. The HTTP layer also sends [retry advice](#failure-handling) for standalone requests. Keep the original idempotency key even when clients honor the advice.
+
+Register the exact query on both sides. Check the public path, ordinary aliases and upstream path before enabling traffic. A changed query can make an earlier operation conflict or fail input checks. Keep its original receipt ID. To roll back, drain streams, stop new clients and [approve the earlier site and pins](#publish-and-roll-back) with the newer reader. Never resubmit an interrupted purchase to finish a partial answer.
+
+**Moving from v0.13.0 to v0.14.0 keeps schema 018.** Upgrade all readers before approving the [fixed text action](packages.md#fixed-text-action-on-loopback). Its canonical route includes the literal model and action. Review path ownership and any aliases together. The included connector only contacts loopback. [Direct HTTPS](packages.md#direct-https-actions) needs a separately pinned connector and operator approval. The v0.14.0 action has no stored reference, alternate attempt after an uncertain send, or streaming mode.
 
 For rollback, drain requests and stop clients using the action. Use the newer reader to [approve the former site and packages](#publish-and-roll-back) in a new revision before starting the older reader. Recheck manually assigned policies and suspended targets. Preserve all receipts. A route removed during rollback may return 404 before looking up a repeated operation. Reconcile by request ID.
 
@@ -322,6 +330,8 @@ For a previous attempt the retention clock starts conservatively at its recorded
 ## Failure handling
 
 Supply a unique `Idempotency-Key` for each standalone intent. Use the identifier syntax in the [package reference](packages.md#common-fields). A request without this header is always new. The scope is site, key and canonical protocol path, including its [approved aliases](#standalone-route-aliases). The body, session and operation are fixed. JSON key order and insignificant whitespace are ignored. A repeated request returns HTTP 409 with `X-Legato-Request-Id` and `Location`. A changed intent returns HTTP 409 without disclosing the prior ID. The gateway does not return cached model answers.
+
+Once a standalone request is admitted, the HTTP response includes `X-Should-Retry: false`. Replays and idempotency conflicts carry the same hint. A client that honors it will stop automatic status-based retries, including after an unconfirmed upstream result. This advisory header does not change the server's eligibility checks for a verified refusal. Some clients ignore it and a dropped connection may deliver no headers. Assign a stable key before the first send. If the outcome is unknown, retain the original operation and check its receipt. Disable automatic retries when the client cannot preserve that identity.
 
 A standalone `Legato-Session` is a soft, one-hour affinity hint. It is isolated by site, key, model, protocol digest and resource generation. A successful write updates it conditionally. There is no private continuation migration. No retry is allowed after output begins or when the effect of a send is unknown.
 

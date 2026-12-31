@@ -1,0 +1,31 @@
+{
+  "name": "local.action-stream",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1beta/models/native:streamGenerateContent",
+    "action_model": "native",
+    "streaming": true,
+    "tools": false,
+    "meter_test": {
+      "observation": {
+        "usageMetadata": {
+          "promptTokenCount": 5,
+          "cachedContentTokenCount": 2,
+          "candidatesTokenCount": 2,
+          "totalTokenCount": 7
+        }
+      },
+      "expected": {
+        "input": 3,
+        "cached": 2,
+        "output": 2
+      }
+    },
+    "action_events": {
+      "query": "alt=sse",
+      "retain_cached": true
+    }
+  }
+}

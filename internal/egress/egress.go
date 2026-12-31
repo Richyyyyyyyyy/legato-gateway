@@ -172,6 +172,9 @@ func New(e Endpoint, c protocol.Connector, binding Binding) (*Sender, error) {
 		return nil, errDenied
 	}
 	u.Path = c.Path
+	if c.ActionEvents != nil {
+		u.RawQuery = c.ActionEvents.Query
+	}
 	tr := &http.Transport{
 		DialContext: dial(pin, ips), DisableCompression: true,
 		TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 60 * time.Second,
