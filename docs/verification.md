@@ -4,6 +4,24 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Measured image results
+
+Run [the local example](quickstart.md#verify-two-single-image-operations) with an empty test database. In an isolated Windows run, the generation and edit produced two distinct receipts despite sharing a public name and operation key. Alias retries caused no further purchase. Both outputs decoded as one 1536 × 1024 PNG. The customer spent 28 of 100 test credits. The operator confirmed 42 purchase units.
+
+The [protocol checks](../internal/protocol/png_test.go) reject corrupt or incomplete payloads, extra objects, animation chunks and oversized dimensions. [Gateway tests](../internal/gateway/image_test.go) include a swapped width and height. The invalid output was withheld. The 14-credit customer hold expired with no capture and the 21-unit supplier obligation remained pending. A different test interrupted the client write after a verified image. That purchase stayed confirmed without charging the customer.
+
+[Account tests](../internal/gateway/account_images_test.go) use synthetic PostgreSQL routines. An independent migration trial started with one open token charge and one open call charge on schema 018. Running the standard migration twice preserved all 18 earlier migration digests and both quotes. Recovery closed each exactly once. The older reader rejected the upgraded database. A configuration rollback with an outstanding image still needed the image settlement routine. These tests did not exercise a live supplier, model execution or real payments.
+
+## Final Chat invoice
+
+The [optional Chat 1.9.0 pair](packages.md#require-a-verified-final-invoice) checks cumulative terminal counts before releasing a normal finish. In a local trial using the 2.53.0 Python client, one reported input of three including one cached token, and one output including one reasoning token, yielded three customer credits and six purchase units under the synthetic rate card. The reasoning subset did not produce a second charge. An explicit zero cache count was accepted. A missing count, a contradictory total or an excessive reasoning subset prevented a normal finish. Original packages retain their earlier behavior.
+
+Using [an isolated PostgreSQL database](../CONTRIBUTING.md#local-checks), check that the selected integration cases run without skips.
+
+```sh
+go test -race -count=1 -v -run 'Image|PNG|FinalInvoice' ./internal/meter ./internal/protocol ./internal/account ./internal/site ./internal/gateway ./internal/control ./internal/journal
+```
+
 ## Streamed text actions
 
 The [standard-library trial](quickstart.md#check-a-streamed-action) checks a stream against an isolated local peer. After the first chunk, the client verified one durable permit and no terminal evidence. A duplicate returned HTTP 409 with the original request ID. The simulator then sent the final chunk. The receipt recorded three ordinary input tokens, two cached input tokens and two output tokens. The wallet paid 14 test credits and the confirmed purchase was 21 units. A retry after completion also returned the original ID. The peer counted one request.

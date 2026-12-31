@@ -31,10 +31,7 @@ func (r *Runtime) publishCatalog(ctx context.Context, tx pgx.Tx, generation int6
 	rows := make([][]any, 0, len(r.Targets))
 	for _, t := range r.Targets {
 		m := r.Models[t.Model]
-		unit := "tokens"
-		if m.Retail.Call != nil {
-			unit = "call"
-		}
+		unit := m.Retail.Unit()
 		rows = append(rows, []any{generation, t.ID, t.Connector, m.ID, m.Name(), m.Protocol, labels[m.Protocol], unit, m.Retail.CacheWrite != nil})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"catalog_targets"},

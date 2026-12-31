@@ -21,11 +21,15 @@ const total = computed(() => String(series.value.reduce((n, row) => n + BigInt(r
     </div>
     <div>
       <strong class="amount wrap">{{ count(total) }}</strong>
-      <small>{{ summary.calls ? '文本单位' : '单位' }}</small>
+      <small>{{ summary.calls || summary.images ? '文本单位' : '单位' }}</small>
     </div>
     <div v-if="summary.calls" class="between">
       <span>按次用量</span>
       <b>{{ count(summary.calls) }} 次</b>
+    </div>
+    <div v-if="summary.images" class="between">
+      <span>已核实图像</span>
+      <b>{{ count(summary.images) }} 张</b>
     </div>
     <div class="bar" aria-hidden="true">
       <i

@@ -13,6 +13,7 @@ import (
 )
 
 type active struct {
+	image      *account.Quote
 	managed    bool
 	mode       string
 	generation int64
@@ -24,7 +25,8 @@ type active struct {
 // All transitions serialize on the logical request. Delayed work from a
 // predecessor must fail even if it belongs to the same process or destination.
 // Lock the attempt here too, before a permit checks for contract drift.
-const lockActive = `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none'),r.account_quote IS NOT NULL
+const lockActive = `SELECT r.mode,r.generation,a.number,a.max_cost,(r.output_started OR r.delivery<>'none'),r.account_quote IS NOT NULL,
+  CASE WHEN r.account_quote->>'unit'='image' THEN r.account_quote END
   FROM requests r JOIN attempts a ON a.id=r.current_id
   WHERE r.id=$1 AND r.current_id=$2 AND r.version=$3 AND a.target=$4
    AND r.state=$5 AND a.state=$5 AND r.settlement='open'
@@ -35,7 +37,7 @@ func (t Ticket) lockArgs(state string) []any {
 }
 
 func (a *active) scan(row pgx.Row) error {
-	err := row.Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started, &a.managed)
+	err := row.Scan(&a.mode, &a.generation, &a.number, &a.maxCost, &a.started, &a.managed, &a.image)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrLost
 	}
@@ -46,6 +48,32 @@ func lock(ctx context.Context, tx pgx.Tx, t Ticket, state string) (active, error
 	var a active
 	err := a.scan(tx.QueryRow(ctx, lockActive, t.lockArgs(state)...))
 	return a, err
+}
+
+func (a active) checkImage(t Ticket, target site.Deployment) error {
+	if !a.managed || a.image == nil && t.Model.Retail.Image == nil {
+		return nil
+	}
+	v := target.Spec.Image
+	if a.image == nil || v == nil || t.Model.Retail.Image == nil || t.Limit != 1 || v.Width != t.imageWidth || v.Height != t.imageHeight ||
+		!a.image.MatchesImage(t.imageWidth, t.imageHeight) {
+		return account.ErrContract
+	}
+	return nil
+}
+
+func (a active) permitAccount(ctx context.Context, tx pgx.Tx, t *Ticket, target site.Deployment) error {
+	if !a.managed {
+		return nil
+	}
+	if err := a.checkImage(*t, target); err != nil {
+		return err
+	}
+	deadline, err := account.Permit(ctx, tx, t.Request)
+	if err == nil {
+		t.grantUntil = deadline
+	}
+	return err
 }
 
 // Permit returns the ticket with its final write deadline only after commit.
@@ -73,12 +101,8 @@ func (s Store) Permit(ctx context.Context, t Ticket, bodyDigest string) (Ticket,
 		if err = ledger.CommitCost(ctx, tx, t.Attempt, a.maxCost); err != nil {
 			return err
 		}
-		if a.managed {
-			deadline, err := account.Permit(ctx, tx, t.Request)
-			if err != nil {
-				return err
-			}
-			t.grantUntil = deadline
+		if err = a.permitAccount(ctx, tx, &t, target); err != nil {
+			return err
 		}
 		if t.parent != nil {
 			if err := s.recheckParent(ctx, tx, head, &t); err != nil {

@@ -52,8 +52,8 @@ func (r *Runtime) checkModelGrants(k Key) error {
 		if !ok {
 			return errors.New("unknown model")
 		}
-		if k.Mode == Delegated && m.Retail.Call != nil {
-			return errors.New("call billing requires standalone authorization")
+		if k.Mode == Delegated && m.Retail.Unit() != "tokens" {
+			return errors.New("fixed-unit billing requires standalone authorization")
 		}
 		if k.Mode == Delegated {
 			if route, ok := r.routeForProtocol(m.Protocol); ok && route.Request.Action != nil {

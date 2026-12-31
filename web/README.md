@@ -32,6 +32,8 @@ The development commands `pnpm dev:admin` and `pnpm dev:user` start Vite with no
 
 ## What changes
 
+- Both sites show verified image counts separately from token and call quantities. The receipt shows the measured PNG width and height in pixels. A verified image can have interrupted delivery. Check the delivery and settlement fields before interpreting a charge. In the administrator model catalog, image limits refer to UTF-8 prompt bytes and output images.
+
 - Operators inspect requests, actual attempts, delivery, verified usage, settlement, connections and model grants. The request chart counts logical requests. A recorded write cannot prove client receipt. Missing evidence and unposted credits remain distinct from zero.
 - In 策略与范围, open 查看与试跑 on a library entry. It starts one synthetic preview, or a historical comparison if opened from a request. The backend evaluates the sample. The selected row shows the hit. Earlier rows explain why they failed to match and later rows are skipped. A hypothetical successor requires a verified pre-execution refusal and the host's checks. An uncertain outcome never authorizes resending.
 - Node editing is an administrator experiment. 节点编排, 表单 and 高级 JSON edit one ordered document. In the node view, click a condition to move or remove its branch or add one before it. Click the choice and switch nodes to edit their parameters. The host retains authorization, budget, send and settlement checks. The editor does not support arbitrary connections, cycles, scripts or moving the fixed guards. See [ranking](../docs/ranking.md) for load, weights and supported combinations.

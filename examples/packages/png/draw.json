@@ -1,0 +1,38 @@
+{
+  "name": "image.draw",
+  "version": "1.0.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/images/generations",
+    "auth": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+    },
+    "request": {
+      "single_image": {
+        "width": 1536,
+        "height": 1024,
+        "size": "size",
+        "created": "created"
+      },
+      "model": "model",
+      "content": "prompt",
+      "content_type": "single_png",
+      "limit": "n",
+      "default_limit": 1
+    },
+    "response": {
+      "model": "model",
+      "result": "data",
+      "finish": "",
+      "success": []
+    },
+    "usage": {
+      "path": "b64_json",
+      "unit": "image",
+      "mode": "measured",
+      "cache_included": false
+    }
+  }
+}

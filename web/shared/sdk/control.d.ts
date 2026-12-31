@@ -365,6 +365,7 @@ export interface components {
             cache_write?: string;
             output: string;
             calls?: string;
+            images?: string;
         };
         Summary: {
             requests: string;
@@ -377,6 +378,7 @@ export interface components {
             open: string;
             hours: components["schemas"]["Hour"][];
             calls?: string;
+            images?: string;
         };
         Evidence: {
             /** @enum {string} */
@@ -389,6 +391,13 @@ export interface components {
             } | {
                 /** @enum {string} */
                 calls: "1";
+            } | {
+                image: {
+                    /** @enum {string} */
+                    count: "1";
+                    width: string;
+                    height: string;
+                };
             };
         };
         Status: {
@@ -436,7 +445,7 @@ export interface components {
             /** @description Ingress generation recorded for a loopback-only successor exercise. A conditional decision is not a grant. */
             trial_generation?: string;
             /** @enum {string} */
-            unit?: "call";
+            unit?: "call" | "image";
         };
         Attempt: {
             id: string;
@@ -491,7 +500,7 @@ export interface components {
             max_input: string;
             max_output: string;
             /** @enum {string} */
-            unit?: "call";
+            unit?: "call" | "image";
         };
         Target: {
             id: string;

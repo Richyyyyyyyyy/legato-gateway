@@ -7,6 +7,8 @@ The [verification record](verification.md) separates automated checks, controlle
 | Milestone | Current evidence |
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
+| Measured images | [Synthetic PNG checks](verification.md#measured-image-results) exercise request, output, purchase, receipt and account recovery for one approved size. Remote service access, multipart input, other formats and asynchronous jobs need separate contracts. |
+| Final Chat invoice | [Strict stream checks](verification.md#final-chat-invoice) cover omitted or inconsistent counts, incomplete delivery and included output detail. Check the actual peer's stream before opting in. |
 | Streamed actions | [Loopback tests](verification.md#streamed-text-actions) cover a literal query, early text, cumulative usage, interrupted delivery and duplicate requests. Verify real clients, finality and omitted counters before enabling a live peer. |
 | Fixed text actions | [Checks](verification.md#fixed-text-actions) cover a literal path, an alias and a same-name Chat model. An authenticated direct HTTPS target was compiled offline. Actual service compatibility and additional usage dimensions require separate evidence. |
 | Single-query answers | [Loopback tests](verification.md#single-query-answers) cover optional text context, an explicit call count, two client reply shapes, interrupted delivery and package rollback. A live peer must independently demonstrate its usage contract. |

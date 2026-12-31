@@ -65,6 +65,22 @@ For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` chan
 
 A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attempt-Id`. The value is the host-generated 32-character lowercase hexadecimal physical attempt ID. It is distinct from a session hint, logical ID and caller identity. Do not bind this field to an ordinary peer that does not need it.
 
+### One measured PNG
+
+The [image trial](../examples/png.json) installs two independent operations with the same public name. The [first](../examples/packages/png/draw.json) accepts a text description. The [second](../examples/packages/png/change.json) also requires one inline PNG. No service is started by loading either archive. Use [these isolated tests](../internal/gateway/image_test.go) to exercise both operations with a local HTTP peer.
+
+```json
+{"model":"canvas","prompt":"test","size":"1536x1024","n":1}
+```
+
+The protocol and connector must both declare the same `single_image` object. Set `content_type` to `single_png`, `default_limit` to 1 and the usage unit and mode to `image` and `measured`. The approved size is exact and each edge is between 1 and 2048 pixels. The size field contains the two decimal dimensions joined by a lowercase `x`. Omit the output count or use the integer 1. The UTF-8 length of the nonblank prompt must fit `max_input` and the 16 KiB protocol limit. Set the site's `max_output` to 1. Each target and model needs its own explicit image price, for example `{"image":14}`. This is a price for one approved output, independent of the HTTP request count.
+
+When `source` is declared, the named field is mandatory. Its value starts with `data:image/png;base64,` followed by standard padded Base64. The entire JSON request must fit 2 MiB. No file path, external URL, additional output, multipart body or stream is accepted. The host rewrites only the model. Both connectors in the sample require a credential-free loopback target.
+
+The bounded JSON reply must include a positive integer creation time in Unix seconds and one result item. The field declared in `usage.path` inside that item holds a Base64 PNG without a data URL prefix. If an optional model or size is present it must match. No additional keys are accepted. The [connector example](../examples/packages/png/local-draw.json) includes a test raster and its expected invoice. The meter requires a complete non-animated file of the approved width and height. A mismatching or incomplete output is withheld. Delivery failure after verification retains the supplier obligation. A customer charge requires written delivery.
+
+The sample uses a test wallet. A managed site must explicitly opt into the [single-image account extension](account-v1.md#single-image-extension). Ordinary token or call quotes and delegation cannot authorize an image. The two operation paths have different receipt scopes. Retrying on an approved alias of the same path must return the original ID. To remove the operations, drain work and [approve the earlier package pins](operations.md#publish-and-roll-back) in a new revision. Retain the original receipts and any pending supplier charges.
+
 ### Fixed text action on loopback
 
 The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.
@@ -363,6 +379,16 @@ A mixed response, nonzero index or misplaced invoice interrupts the attempt with
 
 Upgrade readers first. To try it in isolation, copy [the discovery site](../examples/discovery.json) and replace its Chat pin with `{"file":"packages/single/local-chat.legato","sha256":"02998e5c6e8399b259cac68e2f6b3c8e418898351bec7a595f3c125fc011a83d"}`. Check the complete site and explicitly approve it as a new revision. See the [synthetic acceptance tests](../internal/gateway/single_text_test.go).
 
+### Require a verified final invoice
+
+The [Chat 1.9.0 protocol](../examples/packages/final-invoice/chat.json) adds `stream.single_text.final_invoice` to the [grouped history and new calls profile](#grouped-history-with-new-calls). The [connector](../examples/packages/final-invoice/local-chat.json) must declare the same `final_invoice`, approve streaming and supply a meter test with a cache hit and a positive output subset. This opt-in changes only SSE. It retains the Chat 1.8.0 request limits, tool permissions and buffered JSON rules.
+
+- Require one cumulative invoice on the finish frame or immediately after it in the approved empty choice frame. Require the matching response identity and final marker. The invoice must include input, explicit cache reads (including zero), output and the total. Input includes cache reads. The total must equal input plus output.
+- Set `final_invoice.included_output` to an object selector within the invoice. In this example `completion_tokens_details.reasoning_tokens` may be absent. If present, it must be an integer from zero through `completion_tokens`. Count it once inside output. An extra charge, a nonzero cache write or an unknown counter has no approved interpretation. Only approve a peer that includes this subset in its output count.
+- Earlier text may already be visible. Release the finish, any pending tool calls, the invoice and the marker only when the committed evidence verifies the same counts within the approved limits. A missing or conflicting invoice interrupts delivery. Do not resubmit the work. Check the receipt and resolve outstanding purchases separately. A verified purchase may remain payable even if the final write fails.
+
+Upgrade all readers first. In an isolated copy of [the Chat site](../examples/chat-turns.json), use `{"file":"packages/final-invoice/local-chat.legato","sha256":"ce20737b88895ffe242c871be9e8b7a5b5658fe372f55fb9b0fccad1b533648f"}`. Check the complete site and approve a new revision. To roll back, drain requests and reapprove the previous pins in another revision. Old receipts retain their original evidence. The [loopback tests](../internal/gateway/final_invoice_test.go) cover this synthetic contract.
+
 ### Early text after a role frame
 
 The [Chat 1.5.0 protocol](../examples/packages/early/chat.json) and [connector](../examples/packages/early/local-chat.json) can deliver the first text before the end marker arrives. This is a separate opt-in for [single-answer marker streams](#single-answer-marker-streams). Set `stream.single_text.first_text_on` in the protocol and `first_text_on` in the streaming connector to the same approved success value. Only choose an ordinary successful finish. The example selects `stop`.
@@ -491,7 +517,7 @@ For an end-to-end example, start with the [built-in simulator](quickstart.md#try
 
 The optional [Responses 1.11.0 protocol](../examples/packages/continuation/responses.json) and [connector](../examples/packages/continuation/local-responses.json) use [response evidence](#response-reference-evidence) from a credential-free local peer. This separate profile accepts only text. Unlike the evidence-only example it requires an explicit storage request on **every** turn. It does not enable tools, delegated traffic, session hints, private state transfer or arbitrary options.
 
-Use a new isolated database with migration 018 and the [discovery example](../examples/discovery.json). In a copy next to that file, replace its Responses pin with `{"file":"packages/continuation/local-responses.legato","sha256":"358a232d4b40fe554c482dab0b42f9a6f3463d1e05748ab72efcc752249af5b4"}`. Configure a dedicated synthetic peer on the loopback endpoint using the approved native model name. Require a fresh high-entropy response ID and exclusive ownership of its state namespace. Check the configuration and approve it explicitly. Earlier approved replies cannot seed this example.
+Use a new isolated database with all migrations, including 018, and the [discovery example](../examples/discovery.json). In a copy next to that file, replace its Responses pin with `{"file":"packages/continuation/local-responses.legato","sha256":"358a232d4b40fe554c482dab0b42f9a6f3463d1e05748ab72efcc752249af5b4"}`. Configure a dedicated synthetic peer on the loopback endpoint using the approved native model name. Require a fresh high-entropy response ID and exclusive ownership of its state namespace. Check the configuration and approve it explicitly. Earlier approved replies cannot seed this example.
 
 Send the first request with a fresh `Idempotency-Key`. With storage enabled the peer may retain the supplied context. Use synthetic inputs only.
 

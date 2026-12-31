@@ -17,6 +17,9 @@ const lines = computed(() =>
         ...(props.hours.some((h) => h.calls)
           ? [{ label: '按次用量', key: 'calls', color: '#007f71' } as const]
           : []),
+        ...(props.hours.some((h) => h.images)
+          ? [{ label: '图像（张）', key: 'images', color: '#b7493e' } as const]
+          : []),
         { label: '输出', key: 'output', color: '#5395de' },
       ] as const)
     : ([

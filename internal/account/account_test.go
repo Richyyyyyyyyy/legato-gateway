@@ -38,7 +38,7 @@ $$;`
 func TestLocalAccountContract(t *testing.T) {
 	db, _ := testdb.New(t)
 	ctx := t.Context()
-	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx, false) }
+	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx, false, false) }
 	if err := database.Tx(ctx, db.Admission, verify); !errors.Is(err, account.ErrContract) {
 		t.Fatal(err)
 	}
@@ -149,6 +149,17 @@ $$;`); err != nil {
 		})
 		if !errors.Is(err, account.ErrContract) {
 			t.Fatal("accepted unsupported quote", bad)
+		}
+	}
+}
+
+func TestOtherAccountUnitsRejectImageCapture(t *testing.T) {
+	units := meter.Units{Image: meter.Image{Count: 1, Width: 1536, Height: 1024}}
+	q := account.Quote{Authority: account.Version, Currency: "USD", Scale: account.Scale, Epoch: 1, Revision: 1, Ceiling: 9}
+	for _, quote := range []account.Quote{q, {Authority: account.CallVersion, Unit: "call", Currency: "USD", Scale: account.Scale, Epoch: 1, Revision: 1, Ceiling: 9}} {
+		// A mismatch must be refused before issuing any database command.
+		if _, err := account.Settle(t.Context(), nil, "test", quote, true, units); !errors.Is(err, account.ErrContract) {
+			t.Fatal("image evidence crossed an account contract", err)
 		}
 	}
 }

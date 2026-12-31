@@ -59,11 +59,11 @@ func (c *Candidate) UnmarshalJSON(data []byte) error {
 }
 
 func (f Facts) validateUnit() error {
-	if f.Unit != "" && f.Unit != "call" {
+	if f.Unit != "" && f.Unit != "call" && f.Unit != "image" {
 		return errors.New("unknown decision unit")
 	}
-	if f.Unit == "call" && (f.Tools || f.Stream || f.Delegated || f.TrialGeneration != 0) {
-		return errors.New("single-call decisions require plain, non-delegated requests")
+	if f.Unit != "" && (f.Tools || f.Stream || f.Delegated || f.TrialGeneration != 0) {
+		return errors.New("fixed-unit decisions require plain, non-delegated requests")
 	}
 	return nil
 }

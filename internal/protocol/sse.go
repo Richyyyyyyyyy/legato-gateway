@@ -128,11 +128,8 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		result.requireVerified = true
 	} else if x.Protocol.Stream != nil {
 		s.spec = *x.Protocol.Stream
-		if s.spec.metadata() != nil {
-			if !x.metadataApproved {
-				return Result{}, ErrInvalid
-			}
-			result.requireVerified = true
+		if !s.bindInvoice(&result) {
+			return Result{}, ErrInvalid
 		}
 	} else {
 		return Result{}, ErrInvalid
@@ -166,6 +163,25 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		}
 	}
 	return Result{}, contract.ErrLimit
+}
+
+// Bind on the stream's private copy. Buffered responses keep the original
+// counter selectors, even on a connector that serves both formats.
+func (s *streamState) bindInvoice(result *Result) bool {
+	if f := s.spec.invoice(); f != nil {
+		if !s.invoiceApproved {
+			return false
+		}
+		s.Protocol.Usage.IncludedOutput = f.IncludedOutput
+		result.requireVerified = true
+	}
+	if s.spec.metadata() != nil {
+		if !s.metadataApproved {
+			return false
+		}
+		result.requireVerified = true
+	}
+	return true
 }
 
 func (s *streamState) deliver(f frame, terminal bool, result *Result, emit func([]byte) error) error {

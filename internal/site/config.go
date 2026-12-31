@@ -191,7 +191,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
-		Managed:          c.AccountContract == account.Version,
+		Managed:          c.AccountContract != "",
 		connectorTargets: make(map[string][]string),
 		modelTargets:     make(map[string][]string),
 
@@ -352,8 +352,11 @@ func (m Model) validateRetail(route Ingress) error {
 	if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
 		return fmt.Errorf("model %s: invalid rates or limits", m.ID)
 	}
-	if (route.Usage.Unit == "call") != (m.Retail.Call != nil) {
-		return errors.New("retail call rate must match protocol unit")
+	if route.Usage.Unit != m.Retail.Unit() {
+		return errors.New("retail rate must match protocol unit")
+	}
+	if m.Retail.Image != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput != 1) {
+		return errors.New("image billing requires bounded text and one output")
 	}
 	if m.Retail.Call != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
 		return errors.New("call billing requires bounded records")
@@ -469,8 +472,8 @@ func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageS
 	if t.Concurrency < 1 || t.Concurrency > 1024 || t.Priority < 0 || t.Priority > 1000000 || t.Cost == nil || t.Cost.Validate() != nil {
 		return errors.New("invalid capacity, priority or procurement rates")
 	}
-	if (usage.Unit == "call") != (t.Cost.Call != nil) {
-		return errors.New("procurement call rate must match protocol unit")
+	if usage.Unit != t.Cost.Unit() {
+		return errors.New("procurement rate must match protocol unit")
 	}
 	if usage.SeparateCacheWrite != (t.Cost.CacheWrite != nil) {
 		return errors.New("procurement cache_write rate must match protocol units")
@@ -486,6 +489,9 @@ func (t Target) directLoopback() bool {
 }
 
 func (t Target) validateReferences(spec protocol.Connector) error {
+	if spec.Image != nil && !t.directLoopback() {
+		return errors.New("images require a direct loopback target")
+	}
 	if spec.Continuation && !spec.HTTPSContinuation && !t.directLoopback() {
 		return errors.New("continuation is limited to a direct credential-free loopback peer")
 	}

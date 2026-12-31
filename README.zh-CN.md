@@ -6,12 +6,14 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-**[v0.15.0](docs/releases/v0.15.0.md)** 增加了[流式文本动作](docs/quickstart.zh-CN.md#核对流式动作)。收到首段正文后重提同一请求，可以核对正常结束和中途断流时的原始回执。[同步动作](docs/quickstart.zh-CN.md#重提固定动作请求)仍用独立配置包。[可选的 Responses 配置](docs/packages.md#optional-fields-in-ordered-events)可保留时间戳、文本填充字段和已计入输出的推理数量。数据库保持 018。
+**[v0.16.0](docs/releases/v0.16.0.md) 对所有站点都要求[迁移 019](docs/operations.md#upgrade-an-existing-site)。** 升级前须停止写入进程和恢复任务，验证备份可以还原。v0.15.0 程序不能直接打开升级后的数据库。可选的[图片示例](docs/quickstart.zh-CN.md#验证单张图片的生成与编辑)在本机核实每张 PNG 的真实尺寸。[严格的 Chat 流配置](docs/packages.md#require-a-verified-final-invoice)在放行结束标记前核对最终用量。
 
 ## 选择一个示例
 
 | 目标 | 从这里开始 |
 | --- | --- |
+| 单张图片 | [按实际输出核对一张 PNG](docs/packages.md#one-measured-png)，使用测试钱包，或独立审批安装[按张账户扩展](docs/account-v1.md#single-image-extension)。 |
+| 核对断流 | 试用[流式文本动作](docs/quickstart.zh-CN.md#核对流式动作)，对照[同步动作](docs/quickstart.zh-CN.md#重提固定动作请求)的回执。 |
 | 多轮对话 | [由客户端带回完整消息](docs/quickstart.zh-CN.md#由客户端带回历史消息)，或用[存储引用](docs/quickstart.zh-CN.md#本机体验两轮续问)向原目标续问。 |
 | 传递函数调用 | 发送 [Chat 历史与结果](docs/quickstart.zh-CN.md#离线核对一轮工具调用)，或核对 Responses 的[公开摘要与函数调用](docs/packages.md#summaries-and-function-calls)。网关不会执行函数。 |
 | 按次计量 | 返回[一组记录](docs/packages.md#single-call-records)或[正文和引用](docs/quickstart.zh-CN.md#本机核对查询回包)。上游必须明确报告调用一次。 |
@@ -19,7 +21,7 @@ Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录
 | 接入账户 | 先用[测试钱包](docs/operations.md#shared-test-wallets)。新站也可在同一 PostgreSQL 库内选择[本地账户服务](docs/account-v1.md)。真实开户与支付另行验收。 |
 | 检查延迟与恢复 | 查看[直连复用](docs/verification.md#direct-connection-write-windows)、[单笔结算受阻时的恢复](docs/verification.md#request-parsing-and-settlement)及[连接数预算](docs/operations.md#start-and-inspect)。 |
 
-更换版本前请查阅[历次发行说明](docs/releases)、[响应校验升级](docs/operations.md#upgrade-response-guards)和[从 017 迁移的步骤](docs/operations.md#upgrade-an-existing-site)。旧程序无法读取新增声明。从 017 升至 018 前请备份，升级后数据库无法原地降回 v0.10.0。
+更换版本前请查阅[历次发行说明](docs/releases)、[响应校验升级](docs/operations.md#upgrade-response-guards)和[数据库升级步骤](docs/operations.md#upgrade-an-existing-site)。旧程序无法读取新增声明。仅回退配置包时，继续使用与升级后数据库兼容的程序。
 
 **验证客户端兼容性时**，可以先试[模型发现](docs/operations.md#client-model-discovery)、[入口别名](docs/operations.md#standalone-route-aliases)和[多轮文本](docs/verification.md#multi-turn-text-inputs)。协议包还能显式声明已完成的函数调用历史或受限的[公开摘要](docs/packages.md#public-summaries-at-completion)。换包前请核对实际输入和输出结构。
 

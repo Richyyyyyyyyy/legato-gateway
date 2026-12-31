@@ -53,18 +53,20 @@ type Intent struct {
 // Ticket stays inside the coordinator. An attempt number alone never grants
 // permission to send. Transition preconditions are checked in PostgreSQL.
 type Ticket struct {
-	parent     *continuation
-	Refusal    string `json:"-"`
-	grant      *grantBinding
-	grantUntil time.Time
-	session    string
-	Request    string
-	Attempt    string
-	Version    int
-	Target     string
-	Deadline   time.Time
-	Model      site.Model
-	Limit      int64
+	// Snapshot the approved dimensions, independently of the reply.
+	imageWidth, imageHeight int64
+	parent                  *continuation
+	Refusal                 string `json:"-"`
+	grant                   *grantBinding
+	grantUntil              time.Time
+	session                 string
+	Request                 string
+	Attempt                 string
+	Version                 int
+	Target                  string
+	Deadline                time.Time
+	Model                   site.Model
+	Limit                   int64
 }
 
 // OutboundSession is an opaque, target-scoped hint. A request without a
@@ -195,6 +197,9 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
+		if spec := s.Runtime.Targets[d.First].Spec.Image; spec != nil {
+			ticket.imageWidth, ticket.imageHeight = spec.Width, spec.Height
+		}
 		ticket.grant = i.bindGrant(d)
 		ticket.parent = selection.parent
 		// Keep each statement's snapshot and order. All writes are provisional
@@ -247,7 +252,13 @@ func (i Intent) reserve(ctx context.Context, tx pgx.Tx, b *pgx.Batch, siteID str
 	}
 	r := account.Reservation{Site: siteID, Grant: g, Request: t.Request, Model: t.Model.ID,
 		Call: t.Model.Retail.Call != nil, Expires: expires}
-	if !r.Call {
+	if t.Model.Retail.Image != nil {
+		v := i.Route.Request.Image
+		if v == nil || t.imageWidth != v.Width || t.imageHeight != v.Height || t.Limit != 1 {
+			return account.ErrContract
+		}
+		r.Width, r.Height = t.imageWidth, t.imageHeight
+	} else if !r.Call {
 		r.Input, r.Output, r.CacheWrite = t.Model.MaxInput, t.Limit, t.Model.Retail.CacheWrite != nil
 	}
 	quote, err := account.Reserve(ctx, tx, r)

@@ -36,7 +36,8 @@ type Protocol struct {
 }
 
 type RequestSpec struct {
-	Action *FixedAction `json:"fixed_action,omitempty"`
+	Image  *ImageProfile `json:"single_image,omitempty"`
+	Action *FixedAction  `json:"fixed_action,omitempty"`
 	OptionConstraints
 	Lookup       *LookupCommand    `json:"lookup,omitempty"`
 	Continuation *Continuation     `json:"continuation,omitempty"`
@@ -134,6 +135,8 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	FinalInvoice    *FinalInvoice    `json:"final_invoice,omitempty"`
+	Image           *ImageProfile    `json:"single_image,omitempty"`
 	OrderedMetadata *OrderedMetadata `json:"ordered_metadata,omitempty"`
 	ActionEvents    *ActionEvents    `json:"action_events,omitempty"`
 	ActionModel     string           `json:"action_model,omitempty"`
@@ -220,6 +223,9 @@ func (p Protocol) validateIngress() error {
 }
 
 func (p Protocol) Validate() error {
+	if p.Request.Image != nil {
+		return p.validateImage()
+	}
 	if p.Request.Action != nil {
 		return p.validateAction()
 	}
@@ -438,12 +444,19 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
+	if c.Image != nil || p.Request.Image != nil {
+		return c.validateImage(p)
+	}
 	if !c.approvesMetadata(p.Stream) {
 		return errors.New("ordered metadata requires matching streaming approval and a meter test")
 	}
 	if p.Request.Action != nil || c.ActionModel != "" || c.ActionEvents != nil {
 		return c.validateAction(p)
 	}
+	return c.validateMapped(p)
+}
+
+func (c Connector) validateMapped(p Protocol) error {
 	if !ValidPath(c.Path) {
 		return errors.New("connector path must be fixed, without a query, fragment or traversal")
 	}
@@ -480,7 +493,7 @@ func (c Connector) validateMetering(p Protocol) error {
 			return errors.New("call requires a meter_test without envelope, decline or usage override")
 		}
 	}
-	return c.checkMeter(p.Usage)
+	return c.validateInvoice(p)
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {
