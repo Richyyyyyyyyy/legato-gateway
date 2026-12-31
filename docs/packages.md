@@ -409,6 +409,17 @@ An inconsistent frame stops the stream before that frame is forwarded. Earlier p
 
 Upgrade all readers first. To test in isolation, use a copy of the [discovery site](../examples/discovery.json) with its Responses pin replaced by `{"file":"packages/ordered/local-responses.legato","sha256":"f0094bfa2b96b0442a1ace095af824cd855afa6b6e7c58aa61715f17c0102c58"}`. Review and explicitly approve the changed site. Keep the earlier approved archive for rollback under a new revision.
 
+### Optional fields in ordered events
+
+The [Responses 1.14.0 example](../examples/packages/event-fields/responses.json) retains the [completed message profile](#return-completed-text-messages) and adds two optional fields to its ordered stream. The [connector](../examples/packages/event-fields/local-responses.json) must repeat the same `stream.order.metadata` object as `ordered_metadata`, approve streaming and supply a matching meter test. Existing packages keep their original field and completion rules.
+
+- `opened` names an optional Unix timestamp in the nested response on creation, progress and completion. The example uses `created_at`. Each occurrence must be the same integer from 1 to 253402300799. It does not set a deadline or establish delivery.
+- `padding` names an optional string on text fragments only. The example uses `obfuscation`. Permit 1 to 128 ASCII letters, digits or characters from `_+/=-`. Preserve the field separately from the text. Neither field may replace another required field. Other metadata remains outside this contract.
+
+A successful stream needs verified cumulative input, cached input, output and total counts in the final envelope. Include the cache count even when zero. The optional `output_tokens_details.reasoning_tokens` is an [included output count](#public-summaries-at-completion). It cannot exceed the reported output and adds no second charge. Missing or conflicting evidence withholds the entire success event. Earlier text can remain visible. A failed last write can leave a confirmed purchase without a customer capture.
+
+Upgrade all readers before installing this pair. In an isolated copy of [the transcript site](../examples/transcript.json), replace the archive with `{"file":"packages/event-fields/local-responses.legato","sha256":"ab016b016a54011599707bc89d8ae103baaf05d18d8fe141ed62d72372b8ba79"}`. Check the [synthetic cases](../internal/gateway/ordered_metadata_test.go) and approve the reviewed site. To roll back, drain requests and reapprove the previous pins in a new revision. Keep old receipts and settle outstanding obligations separately. The new declarations do not authorize new request fields, arbitrary JSON responses or another upstream attempt.
+
 ### Ordered function events
 
 A protocol may add `stream.function_events` to [ordered single-text streams](#ordered-single-text-streams) with [function items](#function-items-in-a-json-response). Keep the original eight text event names and the terminal. Specify two additional distinct names outside that list.

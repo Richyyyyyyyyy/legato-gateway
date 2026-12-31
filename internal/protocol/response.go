@@ -9,6 +9,7 @@ import (
 )
 
 type Exchange struct {
+	metadataApproved        bool
 	actionEvents            bool
 	liveFunctions, previous map[string]bool
 	firstTextOn             string
@@ -29,8 +30,9 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	gate := p.Response.summaryGate()
 	return Exchange{
-		actionEvents:  p.Request.Action != nil && in.Streaming && c.ActionModel == native && c.acceptsActionEvents(p.Request.Action),
-		liveFunctions: in.functions, previous: in.previous,
+		metadataApproved: c.approvesMetadata(p.Stream),
+		actionEvents:     p.Request.Action != nil && in.Streaming && c.ActionModel == native && c.acceptsActionEvents(p.Request.Action),
+		liveFunctions:    in.functions, previous: in.previous,
 		recordLimit: in.Limit, lookupAllowed: c.Lookup && c.acceptsLookup(p.Request),
 		allowSummary: c.PublicSummary && gate != nil && gate.allows(in.body.get(gate.Path)),
 		Protocol:     p, Source: c.Usage, firstTextOn: c.FirstTextOn, Envelope: c.Envelope, closedEnvelope: bool(c.ClosedEnvelope),

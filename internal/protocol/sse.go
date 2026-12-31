@@ -128,6 +128,12 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 		result.requireVerified = true
 	} else if x.Protocol.Stream != nil {
 		s.spec = *x.Protocol.Stream
+		if s.spec.metadata() != nil {
+			if !x.metadataApproved {
+				return Result{}, ErrInvalid
+			}
+			result.requireVerified = true
+		}
 	} else {
 		return Result{}, ErrInvalid
 	}
@@ -322,7 +328,7 @@ func (s *streamState) event(f *frame, o object) (bool, error) {
 			return false, ErrInvalid
 		}
 		if terminal {
-			if !s.complete(nested) {
+			if !s.completeEnvelope(nested) {
 				return false, ErrIncomplete
 			}
 		} else if !s.model(nested, false) || s.terminalStatus(nested) {
