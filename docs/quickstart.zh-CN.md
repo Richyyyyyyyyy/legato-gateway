@@ -6,15 +6,15 @@
 
 ## 下载与离线预演
 
-v0.14.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.15.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.14.0-windows-amd64.zip'
+$file = 'legato-v0.15.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.14.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.15.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
@@ -23,7 +23,7 @@ Set-Location .\legato-trial\legato-v0.14.0-windows-amd64
 
 ## 本机体验两轮续问
 
-准备 v0.14.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.15.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 018 版数据库。标准 v0.10.0 使用 017，无法运行本例。升级到 018 后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -59,7 +59,7 @@ try {
 
 ## 由客户端带回历史消息
 
-使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.14.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.15.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，启动模拟器。
 
@@ -98,7 +98,7 @@ try {
 
 ## 重提固定动作请求
 
-使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.14.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
+使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.15.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
 
 在工具包根目录打开 PowerShell，启动[合成上游](../engineering/fixture/action.go)。
 
@@ -145,7 +145,7 @@ try {
 
 ## 核对流式动作
 
-使用包含 [action-stream.json](../examples/action-stream.json) 且客户端支持 `--stream` 的工具包。v0.14.0 发行包尚无此示例。先停止前面的示例，另建一个独立的 PostgreSQL 17 空测试库。准备 Python 3.10 或更高版本，确认本机 59188 和 8080 端口空闲。
+使用包含 [action-stream.json](../examples/action-stream.json) 且客户端支持 `--stream` 的 v0.15.0 工具包。v0.14.0 程序无法加载此包。先停止前面的示例，另建一个独立的 PostgreSQL 17 空测试库。准备 Python 3.10 或更高版本，确认本机 59188 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，沿用同步示例的参数，重新启动[模拟器](../engineering/fixture/action_events.go)。
 

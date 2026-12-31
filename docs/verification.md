@@ -4,6 +4,30 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Streamed text actions
+
+The [standard-library trial](quickstart.md#check-a-streamed-action) checks a stream against an isolated local peer. After the first chunk, the client verified one durable permit and no terminal evidence. A duplicate returned HTTP 409 with the original request ID. The simulator then sent the final chunk. The receipt recorded three ordinary input tokens, two cached input tokens and two output tokens. The wallet paid 14 test credits and the confirmed purchase was 21 units. A retry after completion also returned the original ID. The peer counted one request.
+
+With `--interrupt` on a fresh database, the simulator disconnected after the first text. No successful final event was delivered. The immediate snapshot showed a 28-credit hold, no capture and a pending purchase of 40. Retrying did not buy a replacement. Both runs used synthetic usage. They do not establish a live provider's accounting practice.
+
+Use [the local PostgreSQL setup](../CONTRIBUTING.md#local-checks). Confirm that no database case was skipped.
+
+```sh
+go test -race -count=1 -v -run 'FixedAction|ActionQuery' ./internal/protocol ./internal/gateway ./internal/journal
+go test -race -count=1 ./engineering/fixture
+```
+
+The [protocol checks](../internal/protocol/action_events_test.go) reject malformed events, missing evidence and counter regressions. The [request tests](../internal/gateway/action_events_test.go) cover exact query selection, concurrent alias retries, an exhausted purchase budget, failed writes and conflicting usage. The cached portion can be carried forward only after this stream reported it explicitly and both declarations approved that behavior. A missing observation cannot establish zero.
+
+## Client retries and event metadata
+
+Two independent loopback trials used the 2.53.0 Python client, a synthetic peer and a disposable PostgreSQL database. Both used temporary local credentials.
+
+- With automatic retries and no idempotency key, one request against v0.14.0 reached the peer twice. The first response was unconfirmed. The second request succeeded while the original purchase remained pending. With [retry advice](operations.md#failure-handling), the same client stopped after the first HTTP 502. With a stable key the old reader also sent only one upstream request, but the client retried twice and received two conflicts. This header is advisory. A client may ignore it or lose the response entirely.
+- With the [1.14.0 package](packages.md#optional-fields-in-ordered-events), both stream iteration and final-response collection accepted a nine-event reply with an optional creation time and padding. The single reasoning token was part of the one output token. The meter retained two ordinary inputs and one cached input. The customer paid three test credits. The purchase was six. A changed timestamp, missing cache count, invalid padding or excessive reasoning count prevented normal completion.
+
+These checks used bounded local inputs. They do not establish general support for other clients, request options or provider fields.
+
 ## Fixed text actions
 
 The [local trial](quickstart.md#retry-a-fixed-action) uses a fixed model path and an ordinary alias. The gateway forwarded one text request, returned the public model name and settled 14 test credits. The purchase was 21 units. Retrying at the other path returned the original request ID. A changed limit conflicted without returning that ID. With `--with-chat` on a fresh database, a separate request used the same public name and idempotency key under Chat. The simulator received two requests in total. The wallet ended at 83 with no open holds.

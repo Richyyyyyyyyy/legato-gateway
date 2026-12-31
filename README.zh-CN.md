@@ -6,7 +6,7 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-**[v0.14.0](docs/releases/v0.14.0.md)** 允许配置包把模型名固定在请求路径里。用[两种路径重提同一笔请求](docs/quickstart.zh-CN.md#重提固定动作请求)，再向同名模型单独发送一笔 Chat 请求，核对模拟器实际收件次数。从 v0.13.0 升级仍用数据库 018。
+**[v0.15.0](docs/releases/v0.15.0.md)** 增加了[流式文本动作](docs/quickstart.zh-CN.md#核对流式动作)。收到首段正文后重提同一请求，可以核对正常结束和中途断流时的原始回执。[同步动作](docs/quickstart.zh-CN.md#重提固定动作请求)仍用独立配置包。[可选的 Responses 配置](docs/packages.md#optional-fields-in-ordered-events)可保留时间戳、文本填充字段和已计入输出的推理数量。数据库保持 018。
 
 ## 选择一个示例
 

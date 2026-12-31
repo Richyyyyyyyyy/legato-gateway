@@ -6,7 +6,7 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**[v0.14.0](docs/releases/v0.14.0.md)** lets a package name a model in a fixed request path. [Try the same request twice](docs/quickstart.md#retry-a-fixed-action) with two paths, then compare it with a Chat call to the same public model name. The simulator reports how often it was contacted. Upgrading from v0.13.0 keeps schema 018.
+**[v0.15.0](docs/releases/v0.15.0.md)** adds [streamed text actions](docs/quickstart.md#check-a-streamed-action). Read the first text, retry while the stream is open and inspect the original receipt after a successful reply or an interruption. [Synchronous actions](docs/quickstart.md#retry-a-fixed-action) keep a separate package. The [Responses profile](docs/packages.md#optional-fields-in-ordered-events) can carry timestamps, text padding and a checked reasoning count. The database stays on schema 018.
 
 ## Choose an example
 
