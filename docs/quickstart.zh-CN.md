@@ -96,6 +96,21 @@ try {
 
 回到模拟器窗口按 Ctrl+C 停止。再次试验请另用空库。
 
+## 验证单张图片的生成与编辑
+
+准备包含[图片示例](../examples/png.json)的 v0.16.0 工具包、Python 3.10 或更高版本和一个**全新的 PostgreSQL 17 空测试库**。程序会初始化 019。先停止其他示例，确认本机 8080 和 59189 端口空闲。在解压目录打开两个 PowerShell 窗口。在第一个窗口将 `LEGATO_DATABASE_URL` 指向临时测试库。用 `.\legato.exe keygen` 生成一枚临时 Key，两个窗口的 `LEGATO_KEY_LOCAL` 使用同一枚。不要使用真实客户的 Key。
+
+在第一个窗口启动网关。
+
+```powershell
+.\legato.exe check -config .\examples\png.json
+.\legato.exe serve -config .\examples\png.json
+```
+
+在另一个窗口执行 `python -I -B .\examples\verify_png.py`。[标准库客户端](../examples/verify_png.py)在本机启动临时模拟器，直接使用连接包里的同一张测试 PNG 作为编辑输入和固定回复，不访问图片服务，也不保存图片文件。
+
+申请两张图片会被拒绝。生成和编辑使用同一个模型名与幂等键，各自形成一笔。通过两条别名重提，均应得到各自原请求号。模拟器共收到两次请求，分别测得一张 1536 × 1024 的图片。用 Ctrl+C 停止网关，在第一个窗口执行 `.\legato.exe balance -key developer`，应看到共消费 28 个测试点，可用 72、冻结 0。将两个请求号分别代入 `.\legato.exe trace -id ID`，每笔各有一次尝试，采购确认 21 个测试单位。
+
 ## 重提固定动作请求
 
 使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.15.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
