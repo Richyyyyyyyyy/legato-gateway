@@ -135,6 +135,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	FinalInvoice    *FinalInvoice    `json:"final_invoice,omitempty"`
 	Image           *ImageProfile    `json:"single_image,omitempty"`
 	OrderedMetadata *OrderedMetadata `json:"ordered_metadata,omitempty"`
 	ActionEvents    *ActionEvents    `json:"action_events,omitempty"`
@@ -492,7 +493,7 @@ func (c Connector) validateMetering(p Protocol) error {
 			return errors.New("call requires a meter_test without envelope, decline or usage override")
 		}
 	}
-	return c.checkMeter(p.Usage)
+	return c.validateInvoice(p)
 }
 
 func (c Connector) checkCapabilities(p Protocol) error {

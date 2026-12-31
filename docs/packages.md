@@ -379,6 +379,16 @@ A mixed response, nonzero index or misplaced invoice interrupts the attempt with
 
 Upgrade readers first. To try it in isolation, copy [the discovery site](../examples/discovery.json) and replace its Chat pin with `{"file":"packages/single/local-chat.legato","sha256":"02998e5c6e8399b259cac68e2f6b3c8e418898351bec7a595f3c125fc011a83d"}`. Check the complete site and explicitly approve it as a new revision. See the [synthetic acceptance tests](../internal/gateway/single_text_test.go).
 
+### Require a verified final invoice
+
+The [Chat 1.9.0 protocol](../examples/packages/final-invoice/chat.json) adds `stream.single_text.final_invoice` to the [grouped history and new calls profile](#grouped-history-with-new-calls). The [connector](../examples/packages/final-invoice/local-chat.json) must declare the same `final_invoice`, approve streaming and supply a meter test with a cache hit and a positive output subset. This opt-in changes only SSE. It retains the Chat 1.8.0 request limits, tool permissions and buffered JSON rules.
+
+- Require one cumulative invoice on the finish frame or immediately after it in the approved empty choice frame. Require the matching response identity and final marker. The invoice must include input, explicit cache reads (including zero), output and the total. Input includes cache reads. The total must equal input plus output.
+- Set `final_invoice.included_output` to an object selector within the invoice. In this example `completion_tokens_details.reasoning_tokens` may be absent. If present, it must be an integer from zero through `completion_tokens`. Count it once inside output. An extra charge, a nonzero cache write or an unknown counter has no approved interpretation. Only approve a peer that includes this subset in its output count.
+- Earlier text may already be visible. Release the finish, any pending tool calls, the invoice and the marker only when the committed evidence verifies the same counts within the approved limits. A missing or conflicting invoice interrupts delivery. Do not resubmit the work. Check the receipt and resolve outstanding purchases separately. A verified purchase may remain payable even if the final write fails.
+
+Upgrade all readers first. In an isolated copy of [the Chat site](../examples/chat-turns.json), use `{"file":"packages/final-invoice/local-chat.legato","sha256":"ce20737b88895ffe242c871be9e8b7a5b5658fe372f55fb9b0fccad1b533648f"}`. Check the complete site and approve a new revision. To roll back, drain requests and reapprove the previous pins in another revision. Old receipts retain their original evidence. The [loopback tests](../internal/gateway/final_invoice_test.go) cover this synthetic contract.
+
 ### Early text after a role frame
 
 The [Chat 1.5.0 protocol](../examples/packages/early/chat.json) and [connector](../examples/packages/early/local-chat.json) can deliver the first text before the end marker arrives. This is a separate opt-in for [single-answer marker streams](#single-answer-marker-streams). Set `stream.single_text.first_text_on` in the protocol and `first_text_on` in the streaming connector to the same approved success value. Only choose an ordinary successful finish. The example selects `stop`.

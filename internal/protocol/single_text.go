@@ -11,17 +11,18 @@ import (
 // SingleText binds a marker stream to one answer and at most one invoice.
 // The array, delta and finish fields come from the existing selectors.
 type SingleText struct {
-	FirstTextOn string   `json:"first_text_on,omitempty"`
-	ID          string   `json:"id"`
-	Created     string   `json:"created"`
-	Kind        string   `json:"kind"`
-	Value       string   `json:"value"`
-	Index       string   `json:"index"`
-	Role        string   `json:"role"`
-	Speaker     string   `json:"speaker"`
-	Text        string   `json:"text"`
-	NullField   string   `json:"null_field"`
-	Metadata    []string `json:"metadata,omitempty"`
+	FinalInvoice *FinalInvoice `json:"final_invoice,omitempty"`
+	FirstTextOn  string        `json:"first_text_on,omitempty"`
+	ID           string        `json:"id"`
+	Created      string        `json:"created"`
+	Kind         string        `json:"kind"`
+	Value        string        `json:"value"`
+	Index        string        `json:"index"`
+	Role         string        `json:"role"`
+	Speaker      string        `json:"speaker"`
+	Text         string        `json:"text"`
+	NullField    string        `json:"null_field"`
+	Metadata     []string      `json:"metadata,omitempty"`
 }
 
 func (t SingleText) valid(p Protocol) bool {
@@ -46,7 +47,7 @@ func (t SingleText) valid(p Protocol) bool {
 			return false
 		}
 	}
-	return true
+	return t.FinalInvoice.valid(p)
 }
 
 type singleTextState struct {

@@ -130,6 +130,12 @@ func (t MeterTest) check(x Exchange) error {
 	if err != nil || t.Expected == nil || !x.validMeterFields(o) {
 		return errors.New("meter_test requires observation and expected units")
 	}
+	if f := x.Protocol.Stream.invoice(); f != nil {
+		var n int64
+		if !quantity(o.get(source.Path+"."+f.IncludedOutput), &n) || n == 0 {
+			return errors.New("final_invoice meter_test must include a positive output subset")
+		}
+	}
 	if source.SeparateCacheWrite && t.Expected.CacheWrite <= 0 {
 		return errors.New("meter_test must include a cache write")
 	}

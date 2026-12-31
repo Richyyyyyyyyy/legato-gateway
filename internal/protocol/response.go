@@ -11,6 +11,7 @@ import (
 type Exchange struct {
 	imageApproved           bool
 	metadataApproved        bool
+	invoiceApproved         bool
 	actionEvents            bool
 	liveFunctions, previous map[string]bool
 	firstTextOn             string
@@ -33,6 +34,7 @@ func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	return Exchange{
 		imageApproved:    c.acceptsImage(p.Request, in),
 		metadataApproved: c.approvesMetadata(p.Stream),
+		invoiceApproved:  c.approvesInvoice(p.Stream),
 		actionEvents:     p.Request.Action != nil && in.Streaming && c.ActionModel == native && c.acceptsActionEvents(p.Request.Action),
 		liveFunctions:    in.functions, previous: in.previous,
 		recordLimit: in.Limit, lookupAllowed: c.Lookup && c.acceptsLookup(p.Request),
