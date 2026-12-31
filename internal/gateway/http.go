@@ -128,6 +128,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ticket, err := h.store.Admit(r.Context(), intent)
+	// A new client POST without the original identity could buy another
+	// result. Advise before writing any status, including an early stream.
+	if intent.Key.Mode == site.Standalone && (err == nil || errors.Is(err, journal.ErrReplay) || errors.Is(err, journal.ErrConflict)) {
+		w.Header().Set("X-Should-Retry", "false")
+	}
 	if errors.Is(err, journal.ErrNoRoute) && ticket.Refusal != "" {
 		w.Header().Set("Legato-Refusal-Id", ticket.Refusal)
 	}
