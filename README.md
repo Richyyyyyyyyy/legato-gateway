@@ -6,12 +6,14 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**[v0.15.0](docs/releases/v0.15.0.md)** adds [streamed text actions](docs/quickstart.md#check-a-streamed-action). Read the first text, retry while the stream is open and inspect the original receipt after a successful reply or an interruption. [Synchronous actions](docs/quickstart.md#retry-a-fixed-action) keep a separate package. The [Responses profile](docs/packages.md#optional-fields-in-ordered-events) can carry timestamps, text padding and a checked reasoning count. The database stays on schema 018.
+**[v0.16.0](docs/releases/v0.16.0.md) requires [migration 019](docs/operations.md#upgrade-an-existing-site) for every installation.** Stop writers and recovery workers and verify a restorable backup before upgrading. A v0.15.0 binary cannot reopen a migrated database. The optional [image example](docs/quickstart.md#verify-two-single-image-operations) measures an actual PNG on loopback. A separate [Chat profile](docs/packages.md#require-a-verified-final-invoice) checks the final invoice before releasing the finish marker.
 
 ## Choose an example
 
 | Goal | Start here |
 | --- | --- |
+| Verify an image | Check [one measured PNG](docs/packages.md#one-measured-png) per operation. Use the built-in wallet or a separately installed [account extension](docs/account-v1.md#single-image-extension). |
+| Inspect a partial reply | Try [streamed text actions](docs/quickstart.md#check-a-streamed-action) and compare the result with a [synchronous action](docs/quickstart.md#retry-a-fixed-action). |
 | Continue a conversation | Carry [complete replies](docs/quickstart.md#carry-your-own-conversation-history) in the next request, or [use a stored reference](docs/quickstart.md#try-a-stored-text-turn) tied to the original target. |
 | Exchange function calls | Send [Chat history and results](docs/quickstart.md#check-a-chat-tool-turn), or check [public summaries and calls](docs/packages.md#summaries-and-function-calls) in Responses. The gateway never executes functions. |
 | Charge per call | Return [records](docs/packages.md#single-call-records) or [an answer with references](docs/quickstart.md#check-a-projected-query-answer). The peer must confirm one call. |
@@ -19,7 +21,7 @@ Legato is a small, self-hosted Go service with PostgreSQL. The included packages
 | Integrate accounts | Start with [test wallets](docs/operations.md#shared-test-wallets). A fresh installation can choose a [local account authority](docs/account-v1.md) in the same PostgreSQL database. Live enrollment and payments require separate acceptance. |
 | Check latency and recovery | Inspect [direct connection reuse](docs/verification.md#direct-connection-write-windows), [settlement during a blocked close](docs/verification.md#request-parsing-and-settlement) and [connection budgets](docs/operations.md#start-and-inspect). |
 
-Review the [release history](docs/releases), [response guard upgrades](docs/operations.md#upgrade-response-guards) and the [migration from schema 017](docs/operations.md#upgrade-an-existing-site) before changing an existing installation. Older readers cannot use newer declarations. Back up before moving to schema 018. The database cannot be downgraded in place to v0.10.0.
+Review the [release history](docs/releases), [response guard upgrades](docs/operations.md#upgrade-response-guards) and the [schema upgrade steps](docs/operations.md#upgrade-an-existing-site) before changing an existing installation. Older readers cannot use newer declarations. Keep the upgraded database and reader together when rolling back package approvals.
 
 **For client compatibility**, try [model discovery](docs/operations.md#client-model-discovery), [standalone aliases](docs/operations.md#standalone-route-aliases) and [multi-turn text](docs/verification.md#multi-turn-text-inputs). A protocol can declare completed function history or a narrow [public summary](docs/packages.md#public-summaries-at-completion) profile. Check the exact input and output shapes before changing a package.
 
