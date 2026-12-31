@@ -90,6 +90,7 @@ func Pending(ctx context.Context, tx pgx.Tx) (int, error) {
 }
 
 type Totals struct {
+	Images     int64 `json:"images,omitzero"`
 	Calls      int64 `json:"calls,omitzero"`
 	Requests   int64 `json:"requests"`
 	Written    int64 `json:"written"`
@@ -123,6 +124,7 @@ func (s RequestScope) Summary(ctx context.Context, tx pgx.Tx) (Summary, error) {
   )
   SELECT t.bucket,count(s.state),count(*) FILTER (WHERE s.delivery='written'),
    count(*) FILTER (WHERE s.state='unknown'), count(*) FILTER (WHERE s.settlement='open'),
+   coalesce(sum((units#>>'{image,count}')::bigint),0)::bigint,
    coalesce(sum((units->>'calls')::bigint),0)::bigint,
    coalesce(sum((units->>'input')::bigint),0)::bigint,
    coalesce(sum((units->>'cached')::bigint),0)::bigint,
@@ -139,7 +141,7 @@ func (s RequestScope) Summary(ctx context.Context, tx pgx.Tx) (Summary, error) {
 		var bucket *time.Time
 		var t Totals
 		var open int64
-		if err := rows.Scan(&bucket, &t.Requests, &t.Written, &t.Unknown, &open, &t.Calls, &t.Input, &t.Cached, &t.CacheWrite, &t.Output); err != nil {
+		if err := rows.Scan(&bucket, &t.Requests, &t.Written, &t.Unknown, &open, &t.Images, &t.Calls, &t.Input, &t.Cached, &t.CacheWrite, &t.Output); err != nil {
 			return Summary{}, err
 		}
 		if bucket == nil {
