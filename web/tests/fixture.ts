@@ -182,16 +182,17 @@ function receipt(r: RequestRow, declineReason: string): Receipt {
     http_status: 200,
     permit_at: r.created_at,
     finished_at: r.created_at,
-    evidence,
+    evidence: r.evidence,
   }
+  const image = r.evidence && 'image' in r.evidence.units
   return {
     ...r,
     mode: 'standalone',
     revision: '17',
     generation: '12',
-    facts,
-    decision,
-    attempts: unknown ? [first] : [first, next],
+    facts: image ? { ...facts, unit: 'image', stream: false } : facts,
+    decision: image ? { ...decision, first: next.target, on_decline: undefined } : decision,
+    attempts: unknown ? [first] : image ? [next] : [first, next],
     retail_max: '7000',
     expires_at: at(-5),
   }

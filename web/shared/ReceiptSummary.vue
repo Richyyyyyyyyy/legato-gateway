@@ -55,6 +55,16 @@ async function copy() {
       <dt>按次用量</dt>
       <dd>{{ count(record.evidence.units.calls) }} 次</dd>
     </div>
+    <template v-else-if="record.evidence?.state === 'verified' && 'image' in record.evidence.units">
+      <div>
+        <dt>图像数量</dt>
+        <dd>{{ count(record.evidence.units.image.count) }} 张</dd>
+      </div>
+      <div>
+        <dt>实测尺寸</dt>
+        <dd>{{ record.evidence.units.image.width }} × {{ record.evidence.units.image.height }} 像素</dd>
+      </div>
+    </template>
     <template v-else-if="record.evidence?.state === 'verified' && 'input' in record.evidence.units">
       <div>
         <dt>普通输入</dt>

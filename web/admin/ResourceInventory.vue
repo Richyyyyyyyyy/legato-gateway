@@ -219,8 +219,13 @@ watch(() => props.data, load, { immediate: true })
                 <b>{{ m.id }}</b>
               </td>
               <td>{{ m.protocol }}</td>
-              <td>{{ count(m.max_input) }}{{ m.unit === 'call' ? ' 字节' : '' }}</td>
-              <td>{{ count(m.max_output) }}{{ m.unit === 'call' ? ' 条' : '' }}</td>
+              <td>
+                {{ count(m.max_input)
+                }}{{ m.unit === 'image' ? ' 字节（UTF-8）' : m.unit === 'call' ? ' 字节' : '' }}
+              </td>
+              <td>
+                {{ count(m.max_output) }}{{ m.unit === 'image' ? ' 张' : m.unit === 'call' ? ' 条' : '' }}
+              </td>
             </tr>
           </tbody>
         </table>
