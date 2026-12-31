@@ -1,0 +1,116 @@
+{
+  "format": "legato/v1",
+  "site": "image-trial",
+  "procurement_limit": 500,
+  "archives": [
+    {
+      "file": "packages/png/local-draw.legato",
+      "sha256": "46d5825d34cb7b0c751b01839707e4409d8ce6a527fe38789bd63cd2635e7efa"
+    },
+    {
+      "file": "packages/png/local-change.legato",
+      "sha256": "8c1eede45d861576c917840edbe580cd38bd836fc320f1abc70b2b1b4d6269c7"
+    }
+  ],
+  "models": [
+    {
+      "id": "draw",
+      "protocol": "image.draw",
+      "public_name": "canvas",
+      "max_input": 64,
+      "max_output": 1,
+      "retail": {
+        "image": 14
+      }
+    },
+    {
+      "id": "change",
+      "protocol": "image.change",
+      "public_name": "canvas",
+      "max_input": 64,
+      "max_output": 1,
+      "retail": {
+        "image": 14
+      }
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-draw",
+      "connector": "local.draw",
+      "model": "draw",
+      "native": "local-render",
+      "endpoint": {
+        "origin": "http://127.0.0.1:59189",
+        "local_ip": "127.0.0.1"
+      },
+      "region": "local",
+      "failure_domain": "same",
+      "priority": 1,
+      "concurrency": 1,
+      "cost": {
+        "image": 21
+      }
+    },
+    {
+      "id": "local-change",
+      "connector": "local.change",
+      "model": "change",
+      "native": "local-render",
+      "endpoint": {
+        "origin": "http://127.0.0.1:59189",
+        "local_ip": "127.0.0.1"
+      },
+      "region": "local",
+      "failure_domain": "same",
+      "priority": 1,
+      "concurrency": 1,
+      "cost": {
+        "image": 21
+      }
+    }
+  ],
+  "policies": [
+    {
+      "id": "default",
+      "rules": [
+        {
+          "id": "one",
+          "when": "always",
+          "order": [
+            "priority"
+          ],
+          "attempts": 1
+        }
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "id": "developer",
+      "secret_env": "LEGATO_KEY_LOCAL",
+      "mode": "standalone",
+      "models": [
+        "draw",
+        "change"
+      ],
+      "regions": [
+        "local"
+      ],
+      "policy": "default",
+      "concurrency": 2,
+      "opening_credits": 100,
+      "max_charge": 16
+    }
+  ],
+  "route_aliases": [
+    {
+      "path": "/images/generations",
+      "protocol": "image.draw"
+    },
+    {
+      "path": "/images/edits",
+      "protocol": "image.change"
+    }
+  ]
+}

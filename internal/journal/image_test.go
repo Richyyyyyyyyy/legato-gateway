@@ -18,6 +18,19 @@ func TestImageEvidenceNeedsMatchingQuote(t *testing.T) {
 		}
 	}
 	ticket.Model.Retail = &meter.Rates{Image: new(int64)}
+	if ticket.WithinQuote(measured) {
+		t.Fatal("absent size approval")
+	}
+	ticket.imageWidth, ticket.imageHeight = 1024, 1536
+	if ticket.WithinQuote(measured) {
+		t.Fatal("transposed approval")
+	}
+	ticket.imageWidth, ticket.imageHeight = 1536, 1024
+	ticket.Limit = 2
+	if ticket.WithinQuote(measured) {
+		t.Fatal("unapproved quantity")
+	}
+	ticket.Limit = 1
 	if !ticket.WithinQuote(measured) {
 		t.Fatal("rejected image")
 	}

@@ -155,6 +155,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"returned/responses", "returned/local-responses"},
 		{"event-fields/responses", "event-fields/local-responses"},
 		{"action/text", "action/local"},
+		{"png/draw", "png/local-draw"}, {"png/change", "png/local-change"},
 		{"action-stream/text", "action-stream/local"},
 		{"annotated/responses", "annotated/local-responses"},
 		{"references/responses", "references/local-responses"},

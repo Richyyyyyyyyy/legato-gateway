@@ -25,6 +25,9 @@ func (c Config) checkAuthority() error {
 		}
 	}
 	for _, m := range c.Models {
+		if m.Retail != nil && m.Retail.Image != nil {
+			return errors.New("image billing needs an image-capable account contract")
+		}
 		if !m.emptyTestRates() {
 			return errors.New("account sites must leave all test retail rates at zero")
 		}

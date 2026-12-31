@@ -24,6 +24,15 @@ func (t *MeterTest) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &invoice, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
+	if raw, ok := invoice.Expected["image"]; ok {
+		var u meter.Units
+		if len(invoice.Expected) != 1 || json.Unmarshal(raw, &u.Image, json.RejectUnknownMembers(true)) != nil || !u.SingleImage() {
+			return errors.New("meter_test.expected requires a single measured image")
+		}
+		t.Observation = invoice.Observation
+		t.Expected = &u
+		return nil
+	}
 	if raw, ok := invoice.Expected["calls"]; ok {
 		if len(invoice.Expected) != 1 || string(raw) != "1" {
 			return errors.New("meter_test.expected requires exactly one call")

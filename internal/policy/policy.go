@@ -182,7 +182,7 @@ func (p Plan) Decide(f Facts) (Decision, error) {
 		d.Stop = "single_delegation"
 		return d, nil
 	}
-	if rule.Attempts == 1 || f.Unit == "call" {
+	if rule.Attempts == 1 || f.Unit != "" {
 		d.Stop = "attempt_limit"
 		return d, nil
 	}

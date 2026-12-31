@@ -9,6 +9,7 @@ import (
 )
 
 type Exchange struct {
+	imageApproved           bool
 	metadataApproved        bool
 	actionEvents            bool
 	liveFunctions, previous map[string]bool
@@ -30,6 +31,7 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	gate := p.Response.summaryGate()
 	return Exchange{
+		imageApproved:    c.acceptsImage(p.Request, in),
 		metadataApproved: c.approvesMetadata(p.Stream),
 		actionEvents:     p.Request.Action != nil && in.Streaming && c.ActionModel == native && c.acceptsActionEvents(p.Request.Action),
 		liveFunctions:    in.functions, previous: in.previous,
@@ -50,6 +52,9 @@ func (x Exchange) payload(o object) (object, error) {
 }
 
 func (x Exchange) Response(raw []byte) (Result, error) {
+	if x.Protocol.Request.Image != nil {
+		return x.imageReply(raw)
+	}
 	if x.Protocol.Request.Action != nil {
 		return x.actionReply(raw)
 	}

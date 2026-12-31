@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	image               *imageInput
 	action              *actionInput
 	parent              [32]byte
 	projected           jsontext.Value
@@ -31,12 +32,18 @@ func (c Connector) AcceptsToolInput(in Input) bool {
 }
 
 func (s RequestSpec) Parse(raw []byte) (Input, error) {
+	if s.Image != nil && len(raw) > MaxBody {
+		return Input{}, ErrInvalid
+	}
 	if s.Action != nil {
 		return s.parseAction(raw)
 	}
 	obj, err := parseObject(raw)
 	if err != nil {
 		return Input{}, err
+	}
+	if s.Image != nil {
+		return s.parseImage(obj)
 	}
 	if s.Lookup != nil {
 		return s.Lookup.parse(s, obj)
@@ -141,6 +148,9 @@ func (s RequestSpec) Build(in Input, model string) ([]byte, error) {
 }
 
 func (c Connector) Build(s RequestSpec, in Input, model string) ([]byte, error) {
+	if c.Image != nil || s.Image != nil || in.image != nil {
+		return c.buildImage(s, in, model)
+	}
 	if s.Action != nil || c.ActionModel != "" || in.action != nil {
 		return c.buildAction(s, in, model)
 	}

@@ -65,6 +65,22 @@ For a same-protocol peer, `"rename":{"max_tokens":"max_completion_tokens"}` chan
 
 A trusted relay may opt into `attempt_header`, a name of the form `X-Relay-Attempt-Id`. The value is the host-generated 32-character lowercase hexadecimal physical attempt ID. It is distinct from a session hint, logical ID and caller identity. Do not bind this field to an ordinary peer that does not need it.
 
+### One measured PNG
+
+The [image trial](../examples/png.json) installs two independent operations with the same public name. The [first](../examples/packages/png/draw.json) accepts a text description. The [second](../examples/packages/png/change.json) also requires one inline PNG. No service is started by loading either archive. Use [these isolated tests](../internal/gateway/image_test.go) to exercise both operations with a local HTTP peer.
+
+```json
+{"model":"canvas","prompt":"test","size":"1536x1024","n":1}
+```
+
+The protocol and connector must both declare the same `single_image` object. Set `content_type` to `single_png`, `default_limit` to 1 and the usage unit and mode to `image` and `measured`. The approved size is exact and each edge is between 1 and 2048 pixels. The size field contains the two decimal dimensions joined by a lowercase `x`. Omit the output count or use the integer 1. The UTF-8 length of the nonblank prompt must fit `max_input` and the 16 KiB protocol limit. Set the site's `max_output` to 1. Each target and model needs its own explicit image price, for example `{"image":14}`. This is a price for one approved output, independent of the HTTP request count.
+
+When `source` is declared, the named field is mandatory. Its value starts with `data:image/png;base64,` followed by standard padded Base64. The entire JSON request must fit 2 MiB. No file path, external URL, additional output, multipart body or stream is accepted. The host rewrites only the model. Both connectors in the sample require a credential-free loopback target.
+
+The bounded JSON reply must include a positive integer creation time in Unix seconds and one result item. The field declared in `usage.path` inside that item holds a Base64 PNG without a data URL prefix. If an optional model or size is present it must match. No additional keys are accepted. The [connector example](../examples/packages/png/local-draw.json) includes a test raster and its expected invoice. The meter requires a complete non-animated file of the approved width and height. A mismatching or incomplete output is withheld. Delivery failure after verification retains the supplier obligation. A customer charge requires written delivery.
+
+The sample uses a test wallet. Neither delegation nor an existing token or call account can authorize this operation. The two operation paths have different receipt scopes. Retrying on an approved alias of the same path must return the original ID. To remove the operations, drain work and [approve the earlier package pins](operations.md#publish-and-roll-back) in a new revision. Retain the original receipts and any pending supplier charges.
+
 ### Fixed text action on loopback
 
 The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.

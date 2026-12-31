@@ -355,6 +355,9 @@ func (m Model) validateRetail(route Ingress) error {
 	if route.Usage.Unit != m.Retail.Unit() {
 		return errors.New("retail rate must match protocol unit")
 	}
+	if m.Retail.Image != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput != 1) {
+		return errors.New("image billing requires bounded text and one output")
+	}
 	if m.Retail.Call != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
 		return errors.New("call billing requires bounded records")
 	}
@@ -486,6 +489,9 @@ func (t Target) directLoopback() bool {
 }
 
 func (t Target) validateReferences(spec protocol.Connector) error {
+	if spec.Image != nil && !t.directLoopback() {
+		return errors.New("images require a direct loopback target")
+	}
 	if spec.Continuation && !spec.HTTPSContinuation && !t.directLoopback() {
 		return errors.New("continuation is limited to a direct credential-free loopback peer")
 	}
