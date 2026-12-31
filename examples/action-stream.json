@@ -1,0 +1,120 @@
+{
+  "format": "legato/v1",
+  "site": "sample-action-stream",
+  "procurement_limit": 500,
+  "archives": [
+    {
+      "file": "packages/local-chat.legato",
+      "sha256": "ac1e89d706616c2ade6486f7c6c6a40290bcc307dc6fa8fd574556fdb865306a"
+    },
+    {
+      "file": "packages/action-stream/local.legato",
+      "sha256": "08d9f84421fa69af09ec37bf2629e8482d3a73e30f1a212e90659691e41c436e"
+    }
+  ],
+  "models": [
+    {
+      "id": "chat",
+      "protocol": "text.chat",
+      "max_input": 8,
+      "max_output": 4,
+      "retail": {
+        "input": 1,
+        "cached": 1,
+        "output": 1
+      },
+      "public_name": "shared"
+    },
+    {
+      "id": "text",
+      "protocol": "text.action-stream",
+      "max_input": 8,
+      "max_output": 4,
+      "retail": {
+        "input": 2,
+        "cached": 1,
+        "output": 3
+      },
+      "public_name": "shared"
+    }
+  ],
+  "targets": [
+    {
+      "id": "local-chat",
+      "connector": "local.chat",
+      "model": "chat",
+      "native": "local-demo",
+      "endpoint": {
+        "origin": "http://127.0.0.1:59188",
+        "local_ip": "127.0.0.1"
+      },
+      "region": "local",
+      "failure_domain": "host",
+      "priority": 1,
+      "concurrency": 1,
+      "cost": {
+        "input": 0,
+        "cached": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "local-text",
+      "connector": "local.action-stream",
+      "model": "text",
+      "native": "native",
+      "endpoint": {
+        "origin": "http://127.0.0.1:59188",
+        "local_ip": "127.0.0.1"
+      },
+      "region": "local",
+      "failure_domain": "host",
+      "priority": 1,
+      "concurrency": 1,
+      "cost": {
+        "input": 3,
+        "cached": 2,
+        "output": 4
+      }
+    }
+  ],
+  "policies": [
+    {
+      "id": "default",
+      "rules": [
+        {
+          "id": "only",
+          "when": "always",
+          "order": [
+            "priority"
+          ],
+          "attempts": 1
+        }
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "id": "developer",
+      "secret_env": "LEGATO_KEY_LOCAL",
+      "mode": "standalone",
+      "models": [
+        "chat",
+        "text"
+      ],
+      "regions": [
+        "local"
+      ],
+      "policy": "default",
+      "concurrency": 2,
+      "opening_credits": 100,
+      "max_charge": 28
+    }
+  ],
+  "route_aliases": [
+    {
+      "path": "/action-stream",
+      "protocol": "text.action-stream"
+    }
+  ]
+}

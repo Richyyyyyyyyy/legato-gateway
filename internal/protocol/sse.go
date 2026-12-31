@@ -104,6 +104,7 @@ func readFrame(r *bufio.Scanner) (frame, error) {
 }
 
 type streamState struct {
+	action      *actionProgress
 	prefix      *summaryStream
 	invocations *invocationStream
 	single      singleTextState
@@ -120,11 +121,16 @@ type streamState struct {
 // Stream emits only irreversible content. The caller must commit the returned
 // result before calling Final, which includes any early success indicator.
 func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error) {
-	if x.Protocol.Stream == nil {
+	s := streamState{Exchange: x, counter: x.source().counter()}
+	var result Result
+	if x.actionEvents && x.Protocol.Request.ActionQuery() != "" {
+		s.action = new(actionProgress)
+		result.requireVerified = true
+	} else if x.Protocol.Stream != nil {
+		s.spec = *x.Protocol.Stream
+	} else {
 		return Result{}, ErrInvalid
 	}
-	s := streamState{Exchange: x, spec: *x.Protocol.Stream, counter: x.source().counter()}
-	var result Result
 	r := bufio.NewScanner(io.LimitReader(src, MaxStream))
 	r.Buffer(make([]byte, 8192), MaxFrame+1)
 	for range MaxFrames {
@@ -180,6 +186,9 @@ func (s *streamState) evidence() meter.Evidence {
 }
 
 func (s *streamState) consume(f *frame) (bool, error) {
+	if s.action != nil {
+		return s.action.consume(s, f)
+	}
 	if s.spec.Marker != "" && string(f.data) == s.spec.Marker {
 		if f.name != "" || !s.finished {
 			return false, ErrIncomplete

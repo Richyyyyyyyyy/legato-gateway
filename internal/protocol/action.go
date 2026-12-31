@@ -13,13 +13,14 @@ import (
 // FixedAction describes one text turn. Request.Model is the approved
 // public name in this profile. Neither side reads a model from the body.
 type FixedAction struct {
-	Settings  string `json:"settings"`
-	Actor     string `json:"actor"`
-	Sender    string `json:"sender"`
-	Responder string `json:"responder"`
-	Parts     string `json:"parts"`
-	Text      string `json:"text"`
-	Answer    string `json:"answer"`
+	Events    *ActionEvents `json:"events,omitempty"`
+	Settings  string        `json:"settings"`
+	Actor     string        `json:"actor"`
+	Sender    string        `json:"sender"`
+	Responder string        `json:"responder"`
+	Parts     string        `json:"parts"`
+	Text      string        `json:"text"`
+	Answer    string        `json:"answer"`
 }
 
 // The entire path is a pinned literal. No substitution occurs at dispatch.
@@ -37,6 +38,9 @@ func actionName(path, model string) string {
 func (p Protocol) validateAction() error {
 	s := p.Request
 	a := s.Action
+	if a.Events != nil && !a.Events.valid() {
+		return errors.New("invalid fixed event query")
+	}
 	if actionName(p.Path, s.Model) == "" || p.Auth != (Header{"Authorization", "Bearer "}) || p.Discovery != nil || p.Stream != nil {
 		return errors.New("fixed text requires a literal model action and bearer authentication")
 	}
@@ -72,8 +76,11 @@ func (c Connector) validateAction(p Protocol) error {
 	if err := c.checkHeaders(); err != nil {
 		return err
 	}
-	allowed := Connector{Path: c.Path, ActionModel: c.ActionModel, MeterTest: c.MeterTest, Auth: c.Auth}
-	if s.Action == nil || name == "" || name != actionName(p.Path, s.Model) || !reflect.DeepEqual(c, allowed) || c.MeterTest == nil {
+	if s.Action == nil || !c.acceptsActionEvents(s.Action) {
+		return errors.New("fixed action event approvals differ")
+	}
+	allowed := Connector{Path: c.Path, ActionModel: c.ActionModel, MeterTest: c.MeterTest, Auth: c.Auth, Streaming: c.Streaming, ActionEvents: c.ActionEvents}
+	if name == "" || name != actionName(p.Path, s.Model) || !reflect.DeepEqual(c, allowed) || c.MeterTest == nil {
 		return errors.New("fixed text requires matching direct transport and a meter test")
 	}
 	obs, err := scanObject(c.MeterTest.Observation, false)
@@ -117,25 +124,41 @@ func (s RequestSpec) parseAction(raw []byte) (Input, error) {
 	if err != nil || len(opts) != 1 || !quantity(opts[s.Limit], &limit) || limit < 1 || limit > meter.MaxCount {
 		return Input{}, ErrInvalid
 	}
-	return Input{Model: s.Model, Limit: limit, action: &actionInput{*a, s.Model, s.Content, s.Limit, limit, bytes.Clone(raw)}}, nil
+	return Input{Model: s.Model, Limit: limit, Streaming: a.Events != nil, action: &actionInput{*a, s.Model, s.Content, s.Limit, limit, bytes.Clone(raw)}}, nil
 }
 
 func (c Connector) buildAction(s RequestSpec, in Input, model string) ([]byte, error) {
 	v := in.action
-	if v == nil || s.Action == nil || c.ActionModel == "" || c.ActionModel != model || len(c.Rename) != 0 ||
-		in.Tools || in.Streaming || in.CallHistory || in.Model != v.model || in.Limit != v.limit ||
-		s.Model != v.model || s.Content != v.content || s.Limit != v.limitKey || *s.Action != v.fields {
+	if s.Action == nil || !c.acceptsActionEvents(s.Action) {
+		return nil, ErrInvalid
+	}
+	if c.ActionModel == "" || c.ActionModel != model || len(c.Rename) != 0 || !in.matchesAction(s) {
 		return nil, ErrInvalid
 	}
 	return bytes.Clone(v.raw), nil
 }
 
-func (u UsageSpec) actionEvidence(o object) (meter.Evidence, bool) {
-	counts, err := scanObject(o[u.Path], false)
+func (in Input) matchesAction(s RequestSpec) bool {
+	v := in.action
+	return v != nil && !in.Tools && !in.CallHistory && in.Streaming == (s.Action.Events != nil) &&
+		in.Model == v.model && in.Limit == v.limit && s.Model == v.model && s.Content == v.content &&
+		s.Limit == v.limitKey && *s.Action == v.fields
+}
+
+func (u UsageSpec) actionCounts(counts object) (meter.Units, bool) {
 	var units meter.Units
-	if err != nil || len(counts) != 4 || !quantity(counts[u.Input], &units.Input) ||
+	if len(counts) != 4 || !quantity(counts[u.Input], &units.Input) ||
 		!quantity(counts[u.Cached], &units.Cached) || !quantity(counts[u.Output], &units.Output) ||
 		!u.validTotal(counts, units) {
+		return meter.Units{}, false
+	}
+	return units, true
+}
+
+func (u UsageSpec) actionEvidence(o object) (meter.Evidence, bool) {
+	counts, err := scanObject(o[u.Path], false)
+	units, ok := u.actionCounts(counts)
+	if err != nil || !ok {
 		return meter.Evidence{}, false
 	}
 	counter := u.counter()
@@ -145,6 +168,9 @@ func (u UsageSpec) actionEvidence(o object) (meter.Evidence, bool) {
 }
 
 func (x Exchange) actionReply(raw []byte) (Result, error) {
+	if x.Protocol.Request.Action.Events != nil {
+		return Result{}, ErrInvalid
+	}
 	o, err := scanObject(raw, false)
 	r, a := x.Protocol.Response, x.Protocol.Request.Action
 	if err != nil || len(o) != 3 || !x.model(o, true) || !validObjects(o[r.Result], 1, func(choice object) bool {

@@ -99,6 +99,9 @@ func (i Intent) identity(siteID string) (scope, meaning string) {
 		scope = fingerprint("standalone", siteID, i.Key.ID, i.Route.Path, identity)
 	}
 	meaning = fingerprint(i.Key.ID, i.Route.Path, i.Input.Model, i.Session, i.Digest)
+	if q := i.Route.Request.ActionQuery(); q != "" {
+		meaning = fingerprint(meaning, "fixed_event_query", q)
+	}
 	if i.Subject != "" {
 		meaning = fingerprint(meaning, i.Subject, i.Deadline.UTC().Format(time.RFC3339))
 	}

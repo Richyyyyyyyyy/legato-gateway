@@ -17,9 +17,9 @@ import (
 )
 
 // This fixture compiles a synthetic origin. It never dials it.
-func remoteAction(t *testing.T) (site.Config, string) {
+func remoteAction(t *testing.T, profile string) (site.Config, string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages", "action", "local.legato"))
+	raw, err := os.ReadFile(filepath.Join(testdb.Examples, "packages", profile, "local.legato"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,13 @@ func remoteAction(t *testing.T) (site.Config, string) {
 }
 
 func TestFixedActionRemoteApproval(t *testing.T) {
-	cfg, dir := remoteAction(t)
+	for _, name := range []string{"action", "action-stream"} {
+		t.Run(name, func(t *testing.T) { checkRemoteAction(t, name) })
+	}
+}
+func checkRemoteAction(t *testing.T, profile string) {
+	t.Helper()
+	cfg, dir := remoteAction(t, profile)
 	rt, err := site.Compile(cfg, dir, testdb.Secret)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +98,7 @@ func TestFixedActionRemoteApproval(t *testing.T) {
 		"retained context": func(_ *site.Config, d *site.Target) { d.StateScope = &site.StateScope{Namespace: "history"} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			changed, root := remoteAction(t)
+			changed, root := remoteAction(t, profile)
 			edit(&changed, &changed.Targets[0])
 			if next, err := site.Compile(changed, root, testdb.Secret); err == nil {
 				next.Close()
