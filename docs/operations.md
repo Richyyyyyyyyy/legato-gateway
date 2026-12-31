@@ -176,6 +176,8 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+**Moving from v0.16.0 to v0.17.0 keeps schema 019.** Update all readers before approving the [explicit zero pair](packages.md#require-explicit-zero-cache-writes). Earlier readers reject the new declarations. For a configuration rollback, drain requests and approve the earlier compatible pair in a new revision. Keep prior receipts. Check outstanding customer holds and supplier obligations separately.
+
 **Migration 019 changes the shared schema even for sites without images.** Before any command that applies migrations, drain requests, stop all writers and recovery workers, prevent automatic restarts and verify a restorable backup. Review outstanding reservations. Upgrade all binaries together. A v0.15.0 writer rejects the new migration history. The migration preserves the old token and call quotes. The [single-image extension](account-v1.md#single-image-extension) requires separate operator approval and account routines.
 
 For a configuration rollback keep the upgraded binary and database. Reapprove the prior configuration as a new revision. Keep the original image settlement routine until every pending image obligation closes. To return to a schema 018 binary, restore a separate verified 018 backup offline and reconcile all later writes and liabilities first. Never delete migration records or downgrade the live schema in place.

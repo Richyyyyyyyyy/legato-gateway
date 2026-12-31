@@ -6,7 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-**[v0.16.0](docs/releases/v0.16.0.md) requires [migration 019](docs/operations.md#upgrade-an-existing-site) for every installation.** Stop writers and recovery workers and verify a restorable backup before upgrading. A v0.15.0 binary cannot reopen a migrated database. The optional [image example](docs/quickstart.md#verify-two-single-image-operations) measures an actual PNG on loopback. A separate [Chat profile](docs/packages.md#require-a-verified-final-invoice) checks the final invoice before releasing the finish marker.
+[v0.17.0](docs/releases/v0.17.0.md) can [report a model's meter offline](docs/quickstart.md#check-a-model-offline). A new optional [Responses pair](docs/packages.md#require-explicit-zero-cache-writes) requires a final invoice that explicitly reports zero cache writes. Enable it only for a peer that can make this guarantee.
+
+**All sites use [schema 019](docs/operations.md#upgrade-an-existing-site).** A v0.16.0 site keeps its database. If upgrading from 018, stop writers and recovery workers and verify a restorable backup first. A v0.15.0 binary cannot reopen 019.
 
 ## Choose an example
 

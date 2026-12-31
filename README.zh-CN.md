@@ -6,7 +6,9 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-**[v0.16.0](docs/releases/v0.16.0.md) 对所有站点都要求[迁移 019](docs/operations.md#upgrade-an-existing-site)。** 升级前须停止写入进程和恢复任务，验证备份可以还原。v0.15.0 程序不能直接打开升级后的数据库。可选的[图片示例](docs/quickstart.zh-CN.md#验证单张图片的生成与编辑)在本机核实每张 PNG 的真实尺寸。[严格的 Chat 流配置](docs/packages.md#require-a-verified-final-invoice)在放行结束标记前核对最终用量。
+[v0.17.0](docs/releases/v0.17.0.md) 支持在本机[核对模型的计量规则](docs/quickstart.zh-CN.md#离线核对模型计量)。新增的 [Responses 可选包](docs/packages.md#require-explicit-zero-cache-writes)要求上游在最终账单中明确报告缓存写入量为零。只有确认上游每次都能履行这个约定后才应启用。
+
+**所有站点使用[数据库 019](docs/operations.md#upgrade-an-existing-site)。** 从 v0.16.0 升级沿用原库。从 018 升级前，先停止写入与恢复进程并验证备份可以还原。v0.15.0 无法打开 019。
 
 ## 选择一个示例
 

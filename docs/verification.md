@@ -4,6 +4,14 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Explicit zero cache writes
+
+The [offline check](operations.md#offline-measurement) reports `unspecified` for the original transcript example and `explicit_zero` for the [new pair](packages.md#require-explicit-zero-cache-writes). The older v0.16.0 executable rejected the new flag and the new pair. With the original transcript, messages, records and PNG configurations and the same synthetic Key, ordinary `check` returned matching summaries in both versions. A second configured target increased the target count to two. The public model name could not select an internal ID.
+
+[Protocol tests](../internal/protocol/zero_write_test.go) exercise exact integers, closed fields and paired approval. [Gateway tests](../internal/gateway/zero_write_test.go) cover text, functions, interrupted writes and original-ID replay. Test with an isolated database as described in [local checks](../CONTRIBUTING.md#local-checks).
+
+In a local simulation with the 2.53.0 Python client, retail rates for ordinary input, cached input and output were 5, 2 and 7 test units. Procurement rates were 3, 1 and 4. Three input tokens including one cached token, one output token and an explicit zero write yielded 19 retail and 11 procurement units. Omitting the required write count or reporting a positive number prevented buffered delivery. A stream could already have delivered text, but its success event was withheld. Resubmissions returned HTTP 409 without a second purchase. The unresolved test cases still had a hold of 68 and a pending purchase of 40 at observation time. This experiment did not measure a live provider's cache behavior.
+
 ## Measured image results
 
 Run [the local example](quickstart.md#verify-two-single-image-operations) with an empty test database. In an isolated Windows run, the generation and edit produced two distinct receipts despite sharing a public name and operation key. Alias retries caused no further purchase. Both outputs decoded as one 1536 × 1024 PNG. The customer spent 28 of 100 test credits. The operator confirmed 42 purchase units.
@@ -14,7 +22,7 @@ The [protocol checks](../internal/protocol/png_test.go) reject corrupt or incomp
 
 ## Final Chat invoice
 
-The [optional Chat 1.9.0 pair](packages.md#require-a-verified-final-invoice) checks cumulative terminal counts before releasing a normal finish. In a local trial using the 2.53.0 Python client, one reported input of three including one cached token, and one output including one reasoning token, yielded three customer credits and six purchase units under the synthetic rate card. The reasoning subset did not produce a second charge. An explicit zero cache count was accepted. A missing count, a contradictory total or an excessive reasoning subset prevented a normal finish. Original packages retain their earlier behavior.
+The [optional Chat 1.9.0 pair](packages.md#require-a-verified-final-invoice) checks cumulative terminal counts before releasing a normal finish. In a local trial using the 2.53.0 Python client, one reported input of three including one cached token, and one output including one reasoning token, yielded three customer credits and six purchase units under the synthetic rate card. Ordinary input, cached input and output cost 1, 0 and 1 retail credits and 2, 1 and 1 purchase units respectively. The reasoning subset did not produce a second charge. An explicit zero cache count was accepted. A missing count, a contradictory total or an excessive reasoning subset prevented a normal finish. Original packages retain their earlier behavior.
 
 Using [an isolated PostgreSQL database](../CONTRIBUTING.md#local-checks), check that the selected integration cases run without skips.
 
