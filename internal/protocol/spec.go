@@ -101,6 +101,7 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
+	RequireZeroWrite   optIn  `json:"require_zero_write,omitzero"`
 	IncludedOutput     string `json:"included_output,omitempty"`
 	Calls              string `json:"calls,omitempty"`
 	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
@@ -135,6 +136,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	ZeroWrite       string           `json:"zero_write,omitempty"`
 	FinalInvoice    *FinalInvoice    `json:"final_invoice,omitempty"`
 	Image           *ImageProfile    `json:"single_image,omitempty"`
 	OrderedMetadata *OrderedMetadata `json:"ordered_metadata,omitempty"`
@@ -223,6 +225,9 @@ func (p Protocol) validateIngress() error {
 }
 
 func (p Protocol) Validate() error {
+	if bool(p.Usage.RequireZeroWrite) && !p.zeroWriteProfile() {
+		return errors.New("require_zero_write needs closed ordered input, read, output, write and total counters")
+	}
 	if p.Request.Image != nil {
 		return p.validateImage()
 	}
@@ -444,6 +449,9 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
+	if !c.approvesZeroWrite(p.Usage) {
+		return errors.New("zero_write requires a matching protocol selector and a direct streaming meter test")
+	}
 	if c.Image != nil || p.Request.Image != nil {
 		return c.validateImage(p)
 	}

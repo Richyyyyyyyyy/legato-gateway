@@ -168,6 +168,12 @@ func (x Exchange) Stream(src io.Reader, emit func([]byte) error) (Result, error)
 // Bind on the stream's private copy. Buffered responses keep the original
 // counter selectors, even on a connector that serves both formats.
 func (s *streamState) bindInvoice(result *Result) bool {
+	if s.Protocol.Usage.RequireZeroWrite {
+		if !s.zeroApproved {
+			return false
+		}
+		result.requireVerified = true
+	}
 	if f := s.spec.invoice(); f != nil {
 		if !s.invoiceApproved {
 			return false

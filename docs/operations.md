@@ -17,6 +17,7 @@ The admission pool has a limit of 12 connections and the completion pool has a l
 | `legato version` and `legato keygen` | No database access. The second command prints a fresh secret. Store it in an operator-managed secret store. |
 | `legato pack`, `legato preview` | Offline, no credential lookup. See the [package guide](packages.md). |
 | `legato check -config FILE` | Compile pinned local archives, bindings and policies. Resolve local credential references. No connection to a database or upstream. |
+| `legato check -config FILE -meter-model ID` | Report the compiled unit, bounds and cache write contract for one internal model. See [offline measurement](#offline-measurement). |
 | `legato head -config FILE` | Print the approved site, revision, resource generation, fingerprint and policy bindings. |
 | `legato trace -id ID` | Read the logical request, candidate exclusions, selected rule, attempts, evidence, delivery and settlement. |
 | `legato replay -id ID -config FILE -policy POLICY` | Apply another compiled policy to the original frozen decision inputs. It reports a prediction and never invokes a model. |
@@ -27,6 +28,25 @@ The admission pool has a limit of 12 connections and the completion pool has a l
 | `GET /_legato/requests/ID` | With the same bearer key, return the caller's receipt. Another key sees HTTP 404. No prompts, answers, costs of procurement or other keys' history are returned. |
 
 The CLI is an operator tool. Grant access through the OS and database, never via a model key. Keep administrative database credentials out of clients and examples. `trace`, `balance` and `export` can run against a read-only restored database.
+
+## Offline measurement
+
+After setting the synthetic Key from the [quickstart](quickstart.md), run `legato check -config examples/transcript.json -meter-model text`. Use one `-config` argument. Select the internal model ID, even when the public name is different. Plain `check` keeps its original six fields. The optional form returns only the following facts about the compiled site.
+
+```json
+{"site":"client-text","model":"text","protocol":"text.responses","max_input":7,"max_output":4,"targets":1,"unit":"tokens","cache_writes":"unspecified"}
+```
+
+The input and output limits keep their [protocol units](packages.md). The target count covers all configured targets for that model, before any Key, regional or policy exclusions. Aliases do not add targets.
+
+| `cache_writes` | Interpretation |
+| --- | --- |
+| `unspecified` | No guarantee of an explicit zero. This includes older guards that accept an absent counter. |
+| `explicit_zero` | The [paired declarations](packages.md#require-explicit-zero-cache-writes) require an explicit zero on the final invoice. |
+| `separate` | Cache writes have their own exclusive counter and price dimension. |
+| `not_applicable` | The unit is `call` or `image`. |
+
+The report reads no live state. Keep the reviewed site and archive digests with the report. Verify the active release, target ownership and the peer's actual counting rules independently before assigning a tariff.
 
 ## Account authority
 
@@ -155,6 +175,8 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 4. If rollback is necessary, isolate affected routes and approve the retained complete set as another revision. Keep original receipts and idempotency keys. Reverting the packages also removes their new guards.
 
 ## Upgrade an existing site
+
+**Moving from v0.16.0 to v0.17.0 keeps schema 019.** Update all readers before approving the [explicit zero pair](packages.md#require-explicit-zero-cache-writes). Earlier readers reject the new declarations. For a configuration rollback, drain requests and approve the earlier compatible pair in a new revision. Keep prior receipts. Check outstanding customer holds and supplier obligations separately.
 
 **Migration 019 changes the shared schema even for sites without images.** Before any command that applies migrations, drain requests, stop all writers and recovery workers, prevent automatic restarts and verify a restorable backup. Review outstanding reservations. Upgrade all binaries together. A v0.15.0 writer rejects the new migration history. The migration preserves the old token and call quotes. The [single-image extension](account-v1.md#single-image-extension) requires separate operator approval and account routines.
 

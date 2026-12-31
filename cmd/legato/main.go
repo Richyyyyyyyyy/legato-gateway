@@ -85,6 +85,7 @@ const usage = `Legato Gateway
   keygen                                      print a new model API key
   pack -protocol FILE -connector FILE -out FILE
   check -config FILE                         compile a local site without network access
+  check -config FILE -meter-model ID         report one installed measurement contract
   apply -config FILE -expect REV             explicitly approve a site, initially 0
   head -config FILE                          inspect current bindings
   bind -config FILE -expect REV -key ID -policy ID
@@ -97,21 +98,37 @@ are resolved from the environment names in the local site file.
 func operate(ctx context.Context, args []string) error {
 	action := args[0]
 	fs := flag.NewFlagSet(action, flag.ContinueOnError)
-	path := fs.String("config", "", "site file")
+	var path, model string
+	if action == "check" {
+		fs.Func("config", "site file", uniqueValue(&path))
+		fs.Func("meter-model", "internal model ID", uniqueValue(&model))
+	} else {
+		fs.StringVar(&path, "config", "", "site file")
+	}
 	expect := fs.Int64("expect", -1, "required base revision")
 	key := fs.String("key", "", "key id")
 	policy := fs.String("policy", "", "approved policy id")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *path == "" {
+	if fs.NArg() != 0 || path == "" {
 		return errors.New("expected -config FILE")
 	}
-	rt, err := site.Load(*path)
+	if model != "" && fs.NFlag() != 2 {
+		return errors.New("expected only -config and -meter-model")
+	}
+	rt, err := site.Load(path)
 	if err != nil {
 		return err
 	}
 	defer rt.Close()
+	if model != "" {
+		report, err := rt.MeterFor(model)
+		if err != nil {
+			return err
+		}
+		return output(report)
+	}
 	if action == "check" {
 		return output(map[string]any{"site": rt.Site, "routes": len(rt.Routes), "targets": len(rt.Targets), "models": len(rt.Models), "keys": len(rt.Keys), "fingerprint": rt.Fingerprint})
 	}

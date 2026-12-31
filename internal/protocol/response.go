@@ -9,6 +9,7 @@ import (
 )
 
 type Exchange struct {
+	zeroApproved            bool
 	imageApproved           bool
 	metadataApproved        bool
 	invoiceApproved         bool
@@ -32,6 +33,7 @@ type Exchange struct {
 func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	gate := p.Response.summaryGate()
 	return Exchange{
+		zeroApproved:     c.approvesZeroWrite(p.Usage),
 		imageApproved:    c.acceptsImage(p.Request, in),
 		metadataApproved: c.approvesMetadata(p.Stream),
 		invoiceApproved:  c.approvesInvoice(p.Stream),
@@ -44,9 +46,12 @@ func (p Protocol) Exchange(c Connector, in Input, native string) Exchange {
 	}
 }
 
-// Only the connector wrapper is subject to this check. Named event
-// envelopes and content blocks have their own fields and validation.
+// Check the paired grant before unwrapping a connector response. Named
+// event envelopes and content blocks have their own validation.
 func (x Exchange) payload(o object) (object, error) {
+	if bool(x.Protocol.Usage.RequireZeroWrite) && !x.zeroApproved {
+		return nil, ErrInvalid
+	}
 	if x.closedEnvelope && (x.Envelope == "" || len(o) != 1) {
 		return nil, ErrInvalid
 	}
@@ -89,7 +94,7 @@ func (x Exchange) Response(raw []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{final: body, Evidence: counter.Evidence()}
+	result := Result{final: body, Evidence: counter.Evidence(), requireVerified: bool(x.Protocol.Usage.RequireZeroWrite)}
 	result.reference = x.Protocol.responseDigest(o)
 	if observed {
 		result.track(x.Protocol.Usage, 0, len(body))

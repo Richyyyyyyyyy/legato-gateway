@@ -6,24 +6,36 @@
 
 ## 下载与离线预演
 
-v0.16.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
+v0.17.0 发布后，从[发布页](https://github.com/Richyyyyyyyyy/legato-gateway/releases/latest)下载适合本机架构的压缩包和 `SHA256SUMS`。以 Windows x64 为例，在下载目录执行以下命令。
 
 ```powershell
-$file = 'legato-v0.16.0-windows-amd64.zip'
+$file = 'legato-v0.17.0-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("./$file") }
 if (-not $line -or $hash -ne ($line -split '\s+')[0]) { throw '校验失败' }
 Expand-Archive -LiteralPath $file -DestinationPath .\legato-trial
-Set-Location .\legato-trial\legato-v0.16.0-windows-amd64
+Set-Location .\legato-trial\legato-v0.17.0-windows-amd64
 .\legato.exe version
 .\legato.exe preview -file .\examples\preview.json
 ```
 
 预演会优先选择 `a`。只有拿到明确未执行的拒绝回执，才允许选择 `b`。复制一份示例，把 `facts.tools` 改成 `true` 再试，结果会变成最多一次。整个过程无需连接数据库或上游。
 
+## 离线核对模型计量
+
+在工具包目录新开一个 PowerShell 窗口。以下命令只使用临时测试 Key，不需要数据库或模拟服务。
+
+```powershell
+$env:LEGATO_KEY_LOCAL = .\legato.exe keygen
+.\legato.exe check -config .\examples\transcript.json -meter-model text
+.\legato.exe check -config .\examples\messages.json -meter-model sample
+```
+
+两份配置都按 token 计量。第一份的 `cache_writes` 为 `unspecified`，无法证明写入量为零。第二份为 `separate`，需要单独的写入价格。请使用站点配置中的内部模型编号。详见[报告字段](operations.md#offline-measurement)和[要求明确零写入的示例](packages.md#require-explicit-zero-cache-writes)。
+
 ## 本机体验两轮续问
 
-准备 v0.16.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 019 版数据库。v0.15.0 程序要求 018，升级后[不可原地降版](operations.md#upgrade-an-existing-site)。
+准备 v0.17.0 工具包、Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。确认 59187 和 8080 端口空闲。示例会初始化 019 版数据库。v0.15.0 程序要求 018，升级后[不可原地降版](operations.md#upgrade-an-existing-site)。
 
 在工具包目录打开 PowerShell，启动[合成上游](../engineering/fixture/continuation.go)。两轮请求期间保持这个进程运行。
 
@@ -59,7 +71,7 @@ try {
 
 ## 由客户端带回历史消息
 
-使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.16.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
+使用包含 [transcript.json](../examples/transcript.json) 且模拟器支持 `-transcript` 的 v0.17.0 工具包。v0.12.0 程序无法加载此包。准备 Python 3.10 或更高版本，另建一个 PostgreSQL 17 空测试库。先停止上一个示例，确认本机 59187 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，启动模拟器。
 
@@ -98,7 +110,7 @@ try {
 
 ## 验证单张图片的生成与编辑
 
-准备包含[图片示例](../examples/png.json)的 v0.16.0 工具包、Python 3.10 或更高版本和一个**全新的 PostgreSQL 17 空测试库**。程序会初始化 019。先停止其他示例，确认本机 8080 和 59189 端口空闲。在解压目录打开两个 PowerShell 窗口。在第一个窗口将 `LEGATO_DATABASE_URL` 指向临时测试库。用 `.\legato.exe keygen` 生成一枚临时 Key，两个窗口的 `LEGATO_KEY_LOCAL` 使用同一枚。不要使用真实客户的 Key。
+准备包含[图片示例](../examples/png.json)的 v0.17.0 工具包、Python 3.10 或更高版本和一个**全新的 PostgreSQL 17 空测试库**。程序会初始化 019。先停止其他示例，确认本机 8080 和 59189 端口空闲。在解压目录打开两个 PowerShell 窗口。在第一个窗口将 `LEGATO_DATABASE_URL` 指向临时测试库。用 `.\legato.exe keygen` 生成一枚临时 Key，两个窗口的 `LEGATO_KEY_LOCAL` 使用同一枚。不要使用真实客户的 Key。
 
 在第一个窗口启动网关。
 
@@ -113,7 +125,7 @@ try {
 
 ## 重提固定动作请求
 
-使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.16.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
+使用包含 [action.json](../examples/action.json) 且模拟器支持 `-action` 的 v0.17.0 工具包。v0.13.0 程序无法加载此包。准备 Python 3.10 或更高版本和一个**独立的 PostgreSQL 17 空测试库**。先停止前面的示例，确认本机 59188 和 8080 端口空闲。全程无需外部账号或模型。
 
 在工具包根目录打开 PowerShell，启动[合成上游](../engineering/fixture/action.go)。
 
@@ -160,7 +172,7 @@ try {
 
 ## 核对流式动作
 
-使用包含 [action-stream.json](../examples/action-stream.json) 且客户端支持 `--stream` 的 v0.16.0 工具包。v0.14.0 程序无法加载此包。先停止前面的示例，另建一个独立的 PostgreSQL 17 空测试库。准备 Python 3.10 或更高版本，确认本机 59188 和 8080 端口空闲。
+使用包含 [action-stream.json](../examples/action-stream.json) 且客户端支持 `--stream` 的 v0.17.0 工具包。v0.14.0 程序无法加载此包。先停止前面的示例，另建一个独立的 PostgreSQL 17 空测试库。准备 Python 3.10 或更高版本，确认本机 59188 和 8080 端口空闲。
 
 在工具包根目录打开 PowerShell，沿用同步示例的参数，重新启动[模拟器](../engineering/fixture/action_events.go)。
 
