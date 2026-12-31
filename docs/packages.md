@@ -730,7 +730,17 @@ For token protocols, `usage.unit` is `tokens`. `path` selects the usage object. 
 
 A confirmed standalone completion may have `missing` or `conflict` evidence. The host records the discrepancy, [suspends all deployments of that connector](operations.md#connector-suspension) for the current generation and leaves the retail hold for expiry. The experimental delegation path withholds successful completion when usage cannot be verified. No additional model request is made for reconciliation.
 
-Standalone clients still receive the completed content and end marker. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
+By default, standalone clients still receive the completed content and end marker. Profiles that explicitly require verified evidence withhold their successful terminal instead. If the committed evidence is unverified, including when counts exceed the approved input or output limit, the host replaces present usage values with `null` at both declared locations in the JSON response or throughout the withheld stream tail. A missing field stays absent. Ordinary cumulative progress frames also carry no usable counts. Delta events and phased opening counters retain their separate meanings. Check the request receipt for delivery and settlement.
+
+### Require explicit zero cache writes
+
+For a peer that reports every cache write and permits none, set `usage.require_zero_write` to `true` and declare the exact `usage.cache_write` selector. The streaming connector must repeat that selector in `zero_write`. Its meter test must present one closed invoice with a positive cached read and an explicit integer zero at the write selector. Review the peer's actual counting scope and rates before approval.
+
+Use the ordered text and function event contract with direct framing and a single cumulative invoice. Require explicit cached reads included in input and a total equal to input plus output. No aliases, usage overrides, separate write prices or stored response references are allowed. This option grants no tool permissions.
+
+Opening and progress events cannot carry an invoice. Only the final invoice can prove the write count. It must carry the literal JSON number `0`. An omitted value, null, another number or an undeclared counter cannot establish this condition. The caller may have received early text. The gateway withholds the buffered response, pending tool frames and successful terminal until committed evidence agrees with the approved quantities. Check the receipt for any unconfirmed purchase.
+
+Keep earlier pins for rollback. A legacy `cache_write` guard alone permits an omitted field. Upgrade all readers, version and repack both declarations, and approve a new revision. To withdraw the requirement, drain requests and reapprove the prior reviewed pins. Preserve original receipts and reconcile open obligations independently. A peer with separately priced writes needs a different contract.
 
 ### Separate cache writes
 

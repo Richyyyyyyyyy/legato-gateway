@@ -130,6 +130,9 @@ func (t MeterTest) check(x Exchange) error {
 	if err != nil || t.Expected == nil || !x.validMeterFields(o) {
 		return errors.New("meter_test requires observation and expected units")
 	}
+	if bool(source.RequireZeroWrite) && (len(o) != 1 || !closedCounts(o[source.Path], source.countPaths(), "")) {
+		return errors.New("require_zero_write needs one closed invoice sample")
+	}
 	if f := x.Protocol.Stream.invoice(); f != nil {
 		var n int64
 		if !quantity(o.get(source.Path+"."+f.IncludedOutput), &n) || n == 0 {
@@ -151,6 +154,10 @@ func (t MeterTest) check(x Exchange) error {
 }
 
 func (s UsageSpec) readCache(o object, u *meter.Units) bool {
+	if s.RequireZeroWrite {
+		// This field is evidence of no writes, never a billable dimension.
+		return string(o.measurement(s.CacheWrite)) == "0" && quantity(o.measurement(s.Cached), &u.Cached)
+	}
 	if s.SeparateCacheWrite {
 		// Reject unknown breakdowns even when the aggregate is zero.
 		for field := range o {
