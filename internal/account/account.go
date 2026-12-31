@@ -196,7 +196,7 @@ func Settle(ctx context.Context, tx pgx.Tx, id string, q Quote, bill bool, u met
 		}
 		sql = `SELECT * FROM legato_account_v1.settle_call($1::text,$2::boolean,$3::bigint)`
 		args = []any{id, bill, u.Calls}
-	} else if u.Calls != 0 {
+	} else if !u.TokensOnly() {
 		return Result{}, ErrContract
 	}
 	var result Result

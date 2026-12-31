@@ -15,7 +15,16 @@ const (
 	MaxEvents = 4096
 )
 
+// Image records the measured dimensions of one upstream result.
+// A request count or requested dimensions cannot supply this evidence.
+type Image struct {
+	Count  int64 `json:"count"`
+	Width  int64 `json:"width"`
+	Height int64 `json:"height"`
+}
+
 type Units struct {
+	Image      Image `json:"image,omitzero"`
 	Calls      int64 `json:"calls,omitzero"`
 	Input      int64 `json:"input"`
 	Cached     int64 `json:"cached"`
@@ -25,6 +34,7 @@ type Units struct {
 
 // Rates are integer test credits per disjoint unit. No currency conversion.
 type Rates struct {
+	Image      *int64 `json:"image,omitzero"`
 	Call       *int64 `json:"call,omitzero"`
 	Input      int64  `json:"input"`
 	Cached     int64  `json:"cached"`
@@ -35,6 +45,14 @@ type Rates struct {
 // Retain the token shape for old receipts and package hashes. MarshalEncode
 // also preserves the control plane's string representation of quantities.
 func (u Units) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if u.Image != (Image{}) {
+		if !u.SingleImage() {
+			return errors.New("invalid image invoice")
+		}
+		return json.MarshalEncode(enc, struct {
+			Image Image `json:"image"`
+		}{u.Image})
+	}
 	if u.Calls == 0 {
 		type tokens Units
 		return json.MarshalEncode(enc, tokens(u))
@@ -49,8 +67,24 @@ func (u Units) MarshalJSONTo(enc *jsontext.Encoder) error {
 
 func (u Units) SingleCall() bool { return u == (Units{Calls: 1}) }
 
+func (u Units) SingleImage() bool {
+	v := u.Image
+	return u == (Units{Image: v}) && v.Count == 1 && min(v.Width, v.Height) > 0 && max(v.Width, v.Height) <= MaxCount
+}
+
+// Unit reports the billing dimension of a validated rate card.
+func (r Rates) Unit() string {
+	if r.Image != nil {
+		return "image"
+	}
+	if r.Call != nil {
+		return "call"
+	}
+	return "tokens"
+}
+
 func (r Rates) MarshalJSON() ([]byte, error) {
-	if r.Call == nil {
+	if r.Call == nil && r.Image == nil {
 		type tokens Rates
 		return json.Marshal(tokens(r))
 	}
@@ -58,8 +92,9 @@ func (r Rates) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(struct {
-		Call int64 `json:"call"`
-	}{*r.Call})
+		Call  *int64 `json:"call,omitzero"`
+		Image *int64 `json:"image,omitzero"`
+	}{r.Call, r.Image})
 }
 
 // Explicit zero is a free unit. An absent or null rate is not a quote.
@@ -68,13 +103,19 @@ func (r *Rates) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &obj); err != nil {
 		return err
 	}
-	if v, ok := obj["call"]; ok {
-		var rate int64
-		if len(obj) != 1 || v.Kind() != '0' || json.Unmarshal(v, &rate) != nil {
-			return errors.New("call requires a single explicit integer rate")
+	for _, unit := range []string{"call", "image"} {
+		if v, ok := obj[unit]; ok {
+			var rate int64
+			if len(obj) != 1 || v.Kind() != '0' || json.Unmarshal(v, &rate) != nil {
+				return fmt.Errorf("%s requires a single explicit integer rate", unit)
+			}
+			if unit == "image" {
+				*r = Rates{Image: &rate}
+			} else {
+				*r = Rates{Call: &rate}
+			}
+			return r.Validate()
 		}
-		*r = Rates{Call: &rate}
-		return r.Validate()
 	}
 	var fields struct {
 		Input      *int64 `json:"input"`
@@ -92,9 +133,23 @@ func (r *Rates) UnmarshalJSON(data []byte) error {
 	return r.Validate()
 }
 
+func (r Rates) validateFixed() error {
+	if r.Call != nil && r.Image != nil || r.Input != 0 || r.Cached != 0 || r.Output != 0 || r.CacheWrite != nil {
+		return errors.New("mixed billing units")
+	}
+	rate := r.Call
+	if rate == nil {
+		rate = r.Image
+	}
+	if rate == nil || *rate < 0 || *rate > MaxRate {
+		return errors.New("invalid fixed rate")
+	}
+	return nil
+}
+
 func (r Rates) Validate() error {
-	if r.Call != nil && (*r.Call < 0 || *r.Call > MaxRate || r.Input != 0 || r.Cached != 0 || r.Output != 0 || r.CacheWrite != nil) {
-		return errors.New("invalid or mixed call rates")
+	if r.Image != nil || r.Call != nil {
+		return r.validateFixed()
 	}
 	if min(r.Input, r.Cached, r.Output) < 0 || max(r.Input, r.Cached, r.Output) > MaxRate ||
 		r.CacheWrite != nil && (*r.CacheWrite < 0 || *r.CacheWrite > MaxRate) {
@@ -106,13 +161,13 @@ func (r Rates) Validate() error {
 // Cost only accepts validated counters. The limits keep products and sums
 // below MaxInt64, including the upper bound used for admission.
 func (r Rates) Cost(u Units) (int64, error) {
-	if !u.valid() || r.Validate() != nil {
-		return 0, errors.New("invalid quantity or rate")
+	if !r.Accepts(u) || r.Validate() != nil {
+		return 0, errors.New("invalid or mismatched quantity or rate")
 	}
-	if r.Call != nil || u.Calls != 0 {
-		if r.Call == nil || !u.SingleCall() {
-			return 0, errors.New("mismatched usage unit")
-		}
+	if r.Image != nil {
+		return *r.Image, nil
+	}
+	if r.Call != nil {
 		return *r.Call, nil
 	}
 	amount := r.Input*u.Input + r.Cached*u.Cached + r.Output*u.Output
@@ -126,6 +181,12 @@ func (r Rates) Cost(u Units) (int64, error) {
 }
 
 func (r Rates) Bound(input, output int64) (int64, error) {
+	if r.Image != nil {
+		if output != 1 || r.Validate() != nil {
+			return 0, errors.New("invalid image ceiling")
+		}
+		return *r.Image, nil
+	}
 	if r.Call != nil {
 		return r.Cost(Units{Calls: 1})
 	}
@@ -138,7 +199,24 @@ func (r Rates) Bound(input, output int64) (int64, error) {
 	return r.Cost(u)
 }
 
+// Accepts checks a counter against the selected unit. It does not verify
+// delivery, a spending limit or the authenticity of the observation.
+func (r Rates) Accepts(u Units) bool {
+	if r.Image != nil {
+		return r.Call == nil && u.SingleImage()
+	}
+	if r.Call != nil {
+		return u.SingleCall()
+	}
+	return u.TokensOnly() && u.valid()
+}
+
+func (u Units) TokensOnly() bool { return u.Calls == 0 && u.Image == (Image{}) }
+
 func (u Units) valid() bool {
+	if u.Image != (Image{}) {
+		return u.SingleImage()
+	}
 	if u.Calls != 0 {
 		return u.SingleCall()
 	}
@@ -172,6 +250,9 @@ func New(included, delta bool) *Counter {
 func (c *Counter) Reject() { c.state = Conflict }
 
 func (c *Counter) compatible(raw Units) bool {
+	if raw.Image != (Image{}) || c.total.Image != (Image{}) {
+		return !c.included && !c.delta && (c.state != Verified || raw == c.total)
+	}
 	return (raw.Calls == 0 || !c.included && !c.delta) && (c.state != Verified || raw.Calls == c.total.Calls)
 }
 

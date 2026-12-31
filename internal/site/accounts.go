@@ -34,7 +34,7 @@ func (c Config) checkAuthority() error {
 
 func (m Model) emptyTestRates() bool {
 	p := m.Retail
-	return p != nil && p.Input == 0 && p.Cached == 0 && p.Output == 0 && (p.CacheWrite == nil || *p.CacheWrite == 0) && (p.Call == nil || *p.Call == 0)
+	return p != nil && p.Input == 0 && p.Cached == 0 && p.Output == 0 && (p.CacheWrite == nil || *p.CacheWrite == 0) && (p.Call == nil || *p.Call == 0) && (p.Image == nil || *p.Image == 0)
 }
 
 func (r *Runtime) registerSecret(id, raw string) error {

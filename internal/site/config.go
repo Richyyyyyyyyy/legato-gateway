@@ -352,8 +352,8 @@ func (m Model) validateRetail(route Ingress) error {
 	if m.Retail == nil || m.Retail.Validate() != nil || min(m.MaxInput, m.MaxOutput) < 1 || max(m.MaxInput, m.MaxOutput) > meter.MaxCount {
 		return fmt.Errorf("model %s: invalid rates or limits", m.ID)
 	}
-	if (route.Usage.Unit == "call") != (m.Retail.Call != nil) {
-		return errors.New("retail call rate must match protocol unit")
+	if route.Usage.Unit != m.Retail.Unit() {
+		return errors.New("retail rate must match protocol unit")
 	}
 	if m.Retail.Call != nil && (m.MaxInput > protocol.MaxQueryBytes || m.MaxOutput > protocol.MaxRecords || route.Request.DefaultLimit > m.MaxOutput) {
 		return errors.New("call billing requires bounded records")
@@ -469,8 +469,8 @@ func (t Target) validateResources(spec protocol.Connector, usage protocol.UsageS
 	if t.Concurrency < 1 || t.Concurrency > 1024 || t.Priority < 0 || t.Priority > 1000000 || t.Cost == nil || t.Cost.Validate() != nil {
 		return errors.New("invalid capacity, priority or procurement rates")
 	}
-	if (usage.Unit == "call") != (t.Cost.Call != nil) {
-		return errors.New("procurement call rate must match protocol unit")
+	if usage.Unit != t.Cost.Unit() {
+		return errors.New("procurement rate must match protocol unit")
 	}
 	if usage.SeparateCacheWrite != (t.Cost.CacheWrite != nil) {
 		return errors.New("procurement cache_write rate must match protocol units")
