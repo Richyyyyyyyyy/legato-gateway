@@ -115,6 +115,38 @@ To include a separate Chat call, append `--with-chat` to the Python command **on
 
 Even with the same public name and idempotency key, Chat returns `ok` under its own request ID. It costs 3 more credits and zero purchase units. Expect two receipts, 83 available and 21 total purchase units. The simulator accepts only these scripted prompts and limits. Use `fg` and Ctrl+C to stop the gateway, then Ctrl+C in the simulator terminal. Restart both with another empty database for each new trial.
 
+## Check a streamed action
+
+Use a toolkit containing [action-stream.json](../examples/action-stream.json) and a client with `--stream`. The v0.14.0 toolkit predates this trial. Stop previous examples and use a fresh empty PostgreSQL 17 test database, Python 3.10 or later and free loopback ports 59188 and 8080.
+
+At the toolkit root, start a fresh [simulator](../engineering/fixture/action_events.go) with the same flag as the synchronous example.
+
+```sh
+./tools/legato-simulator -action
+```
+
+In a second interactive Bash terminal in the same directory, set `LEGATO_DATABASE_URL` to the test database. Run this [standard-library client](../examples/action.py) with the matching gateway. The client uses the operator CLI to inspect each stage.
+
+```sh
+export LEGATO_KEY_LOCAL="$(./legato keygen)"
+./legato check -config examples/action-stream.json
+./legato serve -config examples/action-stream.json &
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8080/readyz
+python3 -I -B examples/action.py --stream
+curl -fsS http://127.0.0.1:59188/receipts
+./legato balance -key developer
+```
+
+The body is the same as in the [synchronous example](#retry-a-fixed-action). The new site selects the stream at `POST /action-stream?alt=sse`. Omitting the query, repeating it or adding a field returns 400 before admission. The [format](packages.md#fixed-text-action-streams) is fixed by both packages.
+
+1. The simulator sends `pi` and waits up to 15 seconds. The client checks the send permit, the absence of a final bill and an in-flight retry at `POST /v1beta/models/shared:streamGenerateContent?alt=sse`. It expects 409 with the original request ID.
+2. The client signals the simulator directly on loopback without the gateway key. The final event contains `ne`, `STOP` and all four counts. The answer is `pine`. Of the 5 input tokens, 2 are cached. The 2 output tokens bring the total to 7. The receipt therefore records 3 ordinary input, 2 cached and 2 output. Delivery costs 14 test credits and the purchase is 21 units.
+3. Another retry returns the original ID. Expect one simulator request received and accepted, 86 available and zero held. Simulator controls do not count as model calls.
+
+For an interruption, restart both processes with another empty test database and append `--interrupt` to `--stream`. The simulator stops after `pi`. Expect `stream_interrupted`, an unknown outcome and one physical request despite both retries. Initially 28 credits are held, nothing is captured and the purchase of up to 40 units remains unresolved. The connector is suspended. Never submit a new idempotency key to recover the missing text.
+
+Use `fg` and Ctrl+C to stop the gateway. Stop the simulator with Ctrl+C. The original [synchronous and Chat trial](#retry-a-fixed-action) still uses `action.json` and its original flags.
+
 ## Try the web clients
 
 With a local test PostgreSQL database, run the [Studio tutorial](studio.md). It uses two independent origins, temporary access and a synthetic peer. This exercise is separate from the manual gateway setup below.

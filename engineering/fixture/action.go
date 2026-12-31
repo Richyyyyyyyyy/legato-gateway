@@ -9,11 +9,12 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 )
 
-// ActionPeer accepts just the two scripted requests in examples/action.py.
-// Receipt counts cover both operations. It retains no text or credentials.
+// ActionPeer accepts just the scripted requests in examples/action.py.
+// Receipt counts exclude simulator controls. It retains no text or credentials.
 type ActionPeer struct {
 	mu                 sync.Mutex
 	received, accepted int
+	pending            chan bool
 }
 
 func (p *ActionPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +27,14 @@ func (p *ActionPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"received":%d,"accepted":%d}`, n, ok)
 		return
 	}
+	if p.controlStream(w, r) {
+		return
+	}
 	reply := actionResponse(r)
+	if reply != "" && r.URL.RequestURI() == streamActionPath {
+		p.streamAction(w, r)
+		return
+	}
 	p.mu.Lock()
 	p.received++
 	if reply != "" {
@@ -54,6 +62,10 @@ func actionResponse(r *http.Request) string {
 		return ""
 	}
 	switch r.URL.RequestURI() {
+	case streamActionPath:
+		if r.Header.Get("Accept") == "text/event-stream" && validAction(raw) {
+			return firstActionEvent
+		}
 	case "/v1beta/models/native:generateContent":
 		if validAction(raw) {
 			return `{"modelVersion":"native","candidates":[{"content":{"role":"model","parts":[{"text":"pine"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"cachedContentTokenCount":2,"candidatesTokenCount":2,"totalTokenCount":7}}`
