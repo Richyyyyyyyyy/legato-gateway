@@ -191,7 +191,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 		return nil, err
 	}
 	r := &Runtime{
-		Managed:          c.AccountContract == account.Version,
+		Managed:          c.AccountContract != "",
 		connectorTargets: make(map[string][]string),
 		modelTargets:     make(map[string][]string),
 

@@ -252,7 +252,13 @@ func (i Intent) reserve(ctx context.Context, tx pgx.Tx, b *pgx.Batch, siteID str
 	}
 	r := account.Reservation{Site: siteID, Grant: g, Request: t.Request, Model: t.Model.ID,
 		Call: t.Model.Retail.Call != nil, Expires: expires}
-	if !r.Call {
+	if t.Model.Retail.Image != nil {
+		v := i.Route.Request.Image
+		if v == nil || t.imageWidth != v.Width || t.imageHeight != v.Height || t.Limit != 1 {
+			return account.ErrContract
+		}
+		r.Width, r.Height = t.imageWidth, t.imageHeight
+	} else if !r.Call {
 		r.Input, r.Output, r.CacheWrite = t.Model.MaxInput, t.Limit, t.Model.Retail.CacheWrite != nil
 	}
 	quote, err := account.Reserve(ctx, tx, r)

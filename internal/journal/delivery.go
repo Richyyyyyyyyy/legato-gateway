@@ -35,6 +35,9 @@ func (t Ticket) WithinQuote(u meter.Units) bool {
 }
 
 func (s Store) price(ctx context.Context, tx pgx.Tx, t Ticket, a active, e *meter.Evidence) (*int64, error) {
+	if err := a.checkImage(t, s.Runtime.Targets[t.Target]); err != nil {
+		return nil, err
+	}
 	if e.State == meter.Verified && !t.WithinQuote(e.Units) {
 		e.State = meter.Conflict
 	}

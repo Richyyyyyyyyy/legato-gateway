@@ -16,7 +16,8 @@ func (c Config) checkAuthority() error {
 	if c.AccountContract == "" {
 		return nil
 	}
-	if c.AccountContract != account.Version || len(c.Wallets) > 0 || len(c.Keys) == 0 {
+	images := c.AccountContract == account.ImageVersion
+	if !images && c.AccountContract != account.Version || len(c.Wallets) > 0 || len(c.Keys) == 0 {
 		return errors.New("invalid account contract or test wallets")
 	}
 	for _, k := range c.Keys {
@@ -24,13 +25,19 @@ func (c Config) checkAuthority() error {
 			return errors.New("account templates must be standalone with no static secret or credits")
 		}
 	}
+	return c.checkAccountModels(images)
+}
+
+func (c Config) checkAccountModels(images bool) error {
+	hasImage := false
 	for _, m := range c.Models {
-		if m.Retail != nil && m.Retail.Image != nil {
-			return errors.New("image billing needs an image-capable account contract")
-		}
+		hasImage = hasImage || m.Retail != nil && m.Retail.Image != nil
 		if !m.emptyTestRates() {
 			return errors.New("account sites must leave all test retail rates at zero")
 		}
+	}
+	if hasImage != images {
+		return errors.New("image billing requires a matching image account contract")
 	}
 	return nil
 }
@@ -53,12 +60,12 @@ func (r *Runtime) registerSecret(id, raw string) error {
 }
 
 func (r *Runtime) verifyAccount(ctx context.Context, tx pgx.Tx) error {
+	var calls, images bool
 	for _, model := range r.Models {
-		if model.Retail.Call != nil {
-			return account.Verify(ctx, tx, true)
-		}
+		calls = calls || model.Retail.Call != nil
+		images = images || model.Retail.Image != nil
 	}
-	return account.Verify(ctx, tx, false)
+	return account.Verify(ctx, tx, calls, images)
 }
 
 func (r *Runtime) bindAccount(ctx context.Context, tx pgx.Tx) error {

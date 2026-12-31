@@ -21,6 +21,7 @@ const Version = "postgres-v1"
 // Older reconcilers validate Authority but ignore an additional unit field.
 // A distinct quote version makes those readers stop before token settlement.
 const CallVersion = Version + "-call"
+const ImageVersion = Version + "-image"
 const Scale = 8
 const MaxAmount int64 = 9_000_000_000_000_000
 
@@ -49,6 +50,7 @@ type Reservation struct {
 	Model         string
 	Request       string
 	Input, Output int64
+	Width, Height int64
 	Call          bool
 	CacheWrite    bool
 	Expires       time.Time
@@ -64,6 +66,8 @@ type Quote struct {
 	Epoch     int64  `json:"epoch,string"`
 	Revision  int64  `json:"revision,string"`
 	Ceiling   int64  `json:"ceiling,string"`
+	Width     int64  `json:"width,string,omitzero"`
+	Height    int64  `json:"height,string,omitzero"`
 }
 
 type Result struct {
@@ -72,8 +76,25 @@ type Result struct {
 }
 
 func (q Quote) valid() bool {
-	known := q.Authority == Version && q.Unit == "" || q.Authority == CallVersion && q.Unit == "call"
-	return known && q.Scale == Scale && unit.MatchString(q.Currency) && q.Epoch >= 0 && q.Revision > 0 && q.Ceiling >= 0 && q.Ceiling <= MaxAmount
+	return q.validUnit() && q.Scale == Scale && unit.MatchString(q.Currency) && q.Epoch >= 0 && q.Revision > 0 && q.Ceiling >= 0 && q.Ceiling <= MaxAmount
+}
+
+func (q Quote) validUnit() bool {
+	if q.Authority == ImageVersion {
+		return q.Unit == "image" && imageSize(q.Width, q.Height)
+	}
+	if q.Width != 0 || q.Height != 0 {
+		return false
+	}
+	return q.Authority == Version && q.Unit == "" || q.Authority == CallVersion && q.Unit == "call"
+}
+
+func imageSize(w, h int64) bool { return min(w, h) > 0 && max(w, h) <= 2048 }
+
+// MatchesImage compares the reservation with the pinned connector dimensions
+// before a send, or with the measured dimensions before a capture.
+func (q Quote) MatchesImage(w, h int64) bool {
+	return q.Authority == ImageVersion && q.valid() && q.Width == w && q.Height == h
 }
 
 func (g Grant) Valid() bool {
@@ -136,6 +157,13 @@ func (r Reservation) valid() bool {
 	if !r.Grant.Valid() || !slices.Contains(r.Grant.Models, r.Model) || !contract.ID(r.Site) || !contract.ID(r.Request) || !contract.ID(r.Model) || r.Expires.IsZero() {
 		return false
 	}
+	return r.validUnits()
+}
+
+func (r Reservation) validUnits() bool {
+	if r.Width != 0 || r.Height != 0 {
+		return imageSize(r.Width, r.Height) && !r.Call && !r.CacheWrite && r.Input == 0 && r.Output == 0
+	}
 	if r.Call {
 		return r.Input == 0 && r.Output == 0 && !r.CacheWrite
 	}
@@ -155,6 +183,11 @@ func Reserve(ctx context.Context, tx pgx.Tx, r Reservation) (Quote, error) {
 		out.Authority, out.Unit = CallVersion, "call"
 		sql = `SELECT * FROM legato_account_v1.reserve_call(
  $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::timestamptz)`
+	} else if r.Width != 0 {
+		out.Authority, out.Unit, out.Width, out.Height = ImageVersion, "image", r.Width, r.Height
+		sql = `SELECT * FROM legato_account_v1.reserve_image(
+ $1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::bigint,$8::bigint,$9::timestamptz)`
+		args = append(args, r.Width, r.Height)
 	} else {
 		args = append(args, r.Input, r.Output, r.CacheWrite)
 	}
@@ -196,6 +229,13 @@ func Settle(ctx context.Context, tx pgx.Tx, id string, q Quote, bill bool, u met
 		}
 		sql = `SELECT * FROM legato_account_v1.settle_call($1::text,$2::boolean,$3::bigint)`
 		args = []any{id, bill, u.Calls}
+	} else if q.Unit == "image" {
+		v := u.Image
+		if bill && (!u.SingleImage() || !q.MatchesImage(v.Width, v.Height)) {
+			return Result{}, ErrContract
+		}
+		sql = `SELECT * FROM legato_account_v1.settle_image($1::text,$2::boolean,$3::bigint,$4::bigint,$5::bigint)`
+		args = []any{id, bill, v.Count, v.Width, v.Height}
 	} else if !u.TokensOnly() {
 		return Result{}, ErrContract
 	}
@@ -214,5 +254,5 @@ func (r Result) valid(q Quote, bill bool) bool {
 	if !r.Captured {
 		return r.Amount == 0
 	}
-	return bill && r.Amount >= 0 && r.Amount <= q.Ceiling && (q.Unit != "call" || r.Amount == q.Ceiling)
+	return bill && r.Amount >= 0 && r.Amount <= q.Ceiling && (q.Unit == "" || r.Amount == q.Ceiling)
 }

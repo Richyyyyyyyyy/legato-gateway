@@ -38,7 +38,7 @@ $$;`
 func TestLocalAccountContract(t *testing.T) {
 	db, _ := testdb.New(t)
 	ctx := t.Context()
-	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx, false) }
+	verify := func(tx pgx.Tx) error { return account.Verify(ctx, tx, false, false) }
 	if err := database.Tx(ctx, db.Admission, verify); !errors.Is(err, account.ErrContract) {
 		t.Fatal(err)
 	}

@@ -4,14 +4,14 @@
 
 This interface is for a separately reviewed local account authority in the **same PostgreSQL database** as the gateway. This page defines the adapter contract. Only an explicitly configured site can activate it. Do not install any code from a protocol archive. The sample is synthetic, with no customer data or external payment service.
 
-The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions plus two optional [single-call routines](#single-call-extension). A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
+The database administrator installs and pins the implementation, dependencies and role permissions before deployment. Use a schema that serving roles cannot change. The host calls four fixed, schema-qualified functions with optional [single-call](#single-call-extension) and [single-image](#single-image-extension) routines. A model route, policy, connector or client cannot specify a function, SQL statement or destination. SQL routines are trusted database code. A signature check is not a sandbox or proof of business correctness.
 
 The SQL signatures, return formats and the SELECT interface of `account_catalog_v1` below are public extension interfaces for the [plugin exception](../PLUGIN-EXCEPTION.md). The Go adapter and the tables backing the view are internal implementation details.
 
 ## Enable on an isolated site
 
 1. Choose a fresh database, apply all approved account migrations and give the serving role the necessary routine and underlying permissions. The server checks schema usage and fixed routine signatures on publication and readiness. That check does not prove the role can execute every internal operation.
-2. Set `"account_contract": "postgres-v1"` on the local site. Use standalone entries in `keys` as grant templates. Omit static `secret_env`, `wallet`, `opening_credits` and `max_charge`. Omit `wallets`. Set the test retail rates on each model to zero, including a separate zero write rate when required. Do not zero out the procurement prices. The authority is the only retail price source for this site.
+2. Use `"account_contract": "postgres-v1"` for token and call sites. For a site with image models follow the [single-image extension](#single-image-extension). Use standalone entries in `keys` as grant templates. Omit static `secret_env`, `wallet`, `opening_credits` and `max_charge`. Omit `wallets`. Set the test retail rates on each model to zero, including a separate zero write rate when required. Do not zero out the procurement prices. The authority is the only retail price source for this site.
 3. Issue independent high-entropy caller secrets with the `lgk_` prefix, at least 32 and at most 256 URL-safe characters in all. Never reuse a model or control secret. The operator owns the credential store and binds an opaque principal to one immutable payer. Intersect the approved template with current account grants. Invalid and empty intersections cannot call a model.
 4. Compare the new scope in an isolated trial. The first publication permanently selects the database's account contract. An existing database of static or delegated credentials cannot become a managed one. Migration 015 records its original authority. Never point an older writer at the migrated database or copy a test balance into an account.
 
@@ -66,3 +66,21 @@ Reserve exactly one approved call. The reservation must share the payer, credent
 Migration 016 checks the two quote shapes against durable request facts. Token quotes retain `authority="postgres-v1"` and omit `unit`. A call quote carries `authority="postgres-v1-call"` and `unit="call"`. This additional quote version lets an older reconciler reject the receipt even if it ignores new JSON members. The installed site authority remains `postgres-v1`. A changed catalog cannot reinterpret an earlier request. Until the last managed call closes, keep `settle_call` and the original hold and rate records available, even after removing all call routes. A missing or malformed settlement result leaves recovery pending. No fallback function or new send is allowed.
 
 Follow the [upgrade procedure](operations.md#upgrade-an-existing-site) before installing this contract. The [mixed-site tests](../internal/gateway/account_calls_test.go) use a [synthetic extension](../internal/gateway/testdata/account_calls.sql). They illustrate dispatch and recovery and do not implement commercial accounting.
+
+## Single-image extension
+
+[Migration 019](../internal/database/migrations/019_image_quotes.sql) preserves the original `postgres-v1` database authority. It does not install account routines or enable any route. On an isolated managed site, set `"account_contract": "postgres-v1-image"` only when explicitly approving one or more fixed single-image models. Use `{"image":0}` for their test retail rates. Review procurement prices separately. Existing token and call models keep their original contracts. Keep the four base routines and any required call routines installed.
+
+This profile uses the same authenticated standalone Key and template intersection. The account implementation must check the credential, current stamp, exact internal model and approved dimensions under its normal grant, price, funds and quota locks. It must refuse unapproved models and subscription or delegated billing. Only the existing direct loopback image connector is eligible. Image targets retain suspension tracking but have no discovery label in `account_catalog_v1`. An operator must separately approve the exact model grant.
+
+| Routine in `legato_account_v1` | Parameters in order | Result columns in order |
+| --- | --- | --- |
+| `reserve_image` | site, credential ID, template ID, stamp, model ID and request ID as text, width bigint, height bigint, expiry timestamptz | ceiling atoms bigint, currency text, epoch bigint, revision bigint |
+| `settle_image` | request ID text, eligible boolean, count bigint, width bigint, height bigint | captured boolean, posted atoms bigint |
+
+1. Reserve exactly one output with each edge from 1 through 2048 pixels. Pin the dimensions and single price to the request ID. The quote has `authority` equal to `postgres-v1-image`, `unit` equal to `image` and decimal string fields `width` and `height`. An image cannot use a token or call quote.
+2. Reuse `permit(request)`. Recheck the original grant, approved size and expiry before permitting the send. A requested size is not evidence of delivery or measured output.
+3. For a verified, written image pass `true, 1` and its matching measured dimensions. Require the original ceiling on capture. For release pass `false, 0, 0, 0` and post zero. All settlement routines must refuse other units and conflicting replays. No result may start another purchase.
+4. To withdraw image access, drain these routes and approve the prior site and pins on the upgraded schema. Keep the original reservations, rates and `settle_image` until every managed image receipt closes. Startup and publication still require that routine while an image remains open. [Synthetic tests](../internal/gateway/account_images_test.go) use [local test routines](../internal/gateway/testdata/account_images.sql) and exercise recovery after a configuration rollback.
+
+Follow the [schema upgrade procedure](operations.md#upgrade-an-existing-site) before enabling this extension. Earlier schema readers cannot resume on the upgraded database.
