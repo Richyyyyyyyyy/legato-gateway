@@ -47,7 +47,10 @@ func (p Protocol) validateImage() error {
 }
 
 func (c Connector) validateImage(p Protocol) error {
-	expected := Connector{Image: p.Request.Image, Path: c.Path, MeterTest: c.MeterTest}
+	if err := c.checkHeaders(); err != nil {
+		return err
+	}
+	expected := Connector{Image: p.Request.Image, Path: c.Path, MeterTest: c.MeterTest, Auth: c.Auth}
 	if p.Request.Image == nil || !ValidPath(c.Path) || !reflect.DeepEqual(expected, c) || c.MeterTest == nil || c.MeterTest.Expected == nil {
 		return errors.New("image profile, direct output and meter test required")
 	}

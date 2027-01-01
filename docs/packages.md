@@ -81,6 +81,16 @@ The bounded JSON reply must include a positive integer creation time in Unix sec
 
 The sample uses a test wallet. A managed site must explicitly opt into the [single-image account extension](account-v1.md#single-image-extension). Ordinary token or call quotes and delegation cannot authorize an image. The two operation paths have different receipt scopes. Retrying on an approved alias of the same path must return the original ID. To remove the operations, drain work and [approve the earlier package pins](operations.md#publish-and-roll-back) in a new revision. Retain the original receipts and any pending supplier charges.
 
+### Direct HTTPS for one PNG
+
+Keep the original loopback pair for local tests. For a peer with exactly the approved operation, publish a distinct connector and version, for example `direct.draw` at `1.1.0`. Keep the original protocol, matching `single_image` declaration, fixed outbound path and verified meter sample. Add only the connector credential slot, for example `"auth":{"name":"Authorization","prefix":"Bearer "}`. Repack and independently approve the new archive digest and local target. An unauthenticated connector stays on loopback. No connector can select a host, secret, proxy, redirect, second attempt or additional request field.
+
+Require the [image account extension](account-v1.md#single-image-extension), an approved model grant and a positive image procurement price. Bind a direct HTTPS origin, [approved public IPs](operations.md#egress-and-cost), an upstream credential reference and a capacity pool. Set a finite approval deadline and a non-test procurement budget covering at least one image. Do not set a proxy, local address or stored-context scope. Confirm the provider contract and charging rules independently before sending any real input.
+
+Supply one stable `Idempotency-Key` per logical request. Retrying the same intent through its approved path alias returns the original receipt ID without purchasing another output, even after a target change. A changed body conflicts. Never submit a fresh key to resolve an uncertain delivery. To withdraw access, drain work and [reapprove the prior pins](operations.md#publish-and-roll-back). Keep the original quote, receipts, open purchases and settlement routines.
+
+[Offline approval and journal checks](../internal/gateway/direct_image_test.go) and a [synthetic TLS test](../internal/egress/direct_image_test.go) exercise the contract. These checks do not establish compatibility with an external service.
+
 ### Fixed text action on loopback
 
 The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.

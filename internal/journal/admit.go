@@ -171,6 +171,19 @@ func (s Store) approvedIntent(i Intent) (Intent, bool) {
 	return i, i.validAuthority()
 }
 
+// A direct image purchase needs an operation ID stable across aliases.
+// Keep the exact approved dimensions independent of the peer response.
+func (t *Ticket) bindImage(spec protocol.Connector, operation string) error {
+	if spec.Image == nil {
+		return nil
+	}
+	if spec.Auth != nil && !contract.ID(operation) {
+		return site.ErrDenied
+	}
+	t.imageWidth, t.imageHeight = spec.Image.Width, spec.Image.Height
+	return nil
+}
+
 func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 	var ticket Ticket
 	i, ok := s.approvedIntent(i)
@@ -197,8 +210,8 @@ func (s Store) Admit(ctx context.Context, i Intent) (Ticket, error) {
 			return err
 		}
 		ticket = Ticket{session: session.hash, Request: newID(), Attempt: newID(), Version: 1, Target: d.First, Model: m, Limit: i.Input.Limit}
-		if spec := s.Runtime.Targets[d.First].Spec.Image; spec != nil {
-			ticket.imageWidth, ticket.imageHeight = spec.Width, spec.Height
+		if err = ticket.bindImage(s.Runtime.Targets[d.First].Spec, i.Idempotency); err != nil {
+			return err
 		}
 		ticket.grant = i.bindGrant(d)
 		ticket.parent = selection.parent
