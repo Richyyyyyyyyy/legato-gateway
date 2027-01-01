@@ -159,13 +159,7 @@ func (s UsageSpec) readCache(o object, u *meter.Units) bool {
 		return string(o.measurement(s.CacheWrite)) == "0" && quantity(o.measurement(s.Cached), &u.Cached)
 	}
 	if s.SeparateCacheWrite {
-		// Reject unknown breakdowns even when the aggregate is zero.
-		for field := range o {
-			if field == "" || field != s.Input && field != s.Cached && field != s.Output && field != s.CacheWrite && field != s.Total {
-				return false
-			}
-		}
-		return quantity(o[s.Cached], &u.Cached) && quantity(o[s.CacheWrite], &u.CacheWrite)
+		return s.separateCounts(o, u)
 	}
 	return s.readLegacyCache(o, u)
 }

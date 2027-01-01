@@ -46,6 +46,10 @@ The input and output limits keep their [protocol units](packages.md). The target
 | `separate` | Cache writes have their own exclusive counter and price dimension. |
 | `not_applicable` | The unit is `call` or `image`. |
 
+For a managed image model that explicitly sets `image_label`, the report also contains an `image` object. It gives `public_name`, `label`, numeric `width` and `height`, boolean `source_required` and `scope_sha256`. Other models keep their original report shape. See [current image listings](account-v1.md#current-image-listings).
+
+The scope digest uses the deterministic JSON encoding of the decoded site configuration after applying defaults. It includes archive pins and deployment declarations, including environment variable names. It excludes resolved secret values and their digests. Rotating a credential value can change the release fingerprint without changing this declaration digest. Keep both checks separate. The digest is not a signature, a hash of the original file bytes or proof of the actual supplier identity.
+
 The report reads no live state. Keep the reviewed site and archive digests with the report. Verify the active release, target ownership and the peer's actual counting rules independently before assigning a tariff.
 
 ## Account authority
@@ -176,6 +180,10 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+**Migration 020 is a schema upgrade for every site.** Review the migration owner's global and schema-specific default privileges, role memberships and any broad read roles before upgrading. Default SELECT privileges can apply to new tables and views, including internal catalog objects. Check [the effective grants](account-v1.md#current-image-listings) after migrating and before approving any image listings.
+
+Stop all writers and recovery workers, drain traffic, prevent automatic restarts and test restoration of an independent backup. Upgrade every reader. The v0.19.0 `apply`, `bind` and `serve` commands reject the upgraded migration history. An older diagnostic such as `head` or `trace` can still succeed with compatible data. Never use that success as evidence that a writer or recovery worker may start. No prior approval is automatically given a new image listing. A configuration rollback retains the upgraded reader and database, plus settlement support for all pending work. Reverting to schema 019 needs isolated restoration and reconciliation of every later obligation.
+
 **Moving from v0.18.0 to v0.19.0 keeps schema 019.** Upgrade all readers before approving the [form pair](packages.md#one-png-as-a-form) or the [automatic mode pair](packages.md#one-optional-function-mode). Ensure clients supply a stable operation key before enabling the edit form. For rollback, stop sending forms and the optional mode, drain requests and approve the earlier pairs in a new revision. Keep all pending receipts. If an old client cannot repeat a request using its original identity, inspect the original receipt before taking further action.
 
 **Moving from v0.17.0 to v0.18.0 keeps schema 019.** Upgrade readers first. Older readers reject connectors with [image credentials](packages.md#direct-https-for-one-png) and the new [tool result declarations](packages.md#text-arrays-in-tool-results). Both require explicit approval. For rollback, stop sending arrays, drain requests, and approve the earlier package pins in a new revision. Retain the upgraded reader and image settlement support until all earlier obligations are closed.
@@ -222,7 +230,7 @@ For v0.9.0, retain the previous archives and site configuration. The [annotated 
 
 **Upgrading from v0.3.3.** Migration 011 adds an optional public name to the request history. Earlier rows keep the original ID. Migration 012 records past Keys as having no shared wallet, preserving their previous reservations and balances. Migration 013 tracks shared upstream capacity on new permits. Existing sends keep their original unpooled status. Before migration, back up the database and stop all older writers. In the upgrade rehearsal, v0.3.3 refused to start `serve -approved-only`, `bind` and `apply` against the upgraded database. Startup checks cannot stop a running writer. Some earlier versions can skip these checks. Do not point it at the upgraded database or remove migration records. Test restoration separately and account for all later writes before considering a return to the old database.
 
-The procedure below covers schema changes from v0.2.1 through migration 019. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
+The procedure below covers schema changes from v0.2.1 through migration 020. Versions v0.3.1 through v0.3.3 use the same schema as v0.3.0. For v0.3.2 and later also review [connector suspension](#connector-suspension) before resuming service. For installations predating v0.2.1, first review the [tool protocol changes](packages.md#tool-output-authorization) and retain the current revision using the matching CLI.
 
 1. Stop new admissions at the original ingress. Keep status, cancellation and receipt delivery available while in-flight work drains. Reconcile outstanding items or record their owners for follow-up. Stop all previous gateway, control and recovery writers. Disable automatic restart of old binaries.
 2. Keep a verified offline backup of the database, reviewed files and revision watermark. Rehearse the upgrade on a separate restore. Retain the original package versions and credentials under their existing access controls. A resource approval starts a new grant generation.

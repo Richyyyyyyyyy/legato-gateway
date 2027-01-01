@@ -6,9 +6,9 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-[v0.19.0](docs/releases/v0.19.0.md) 新增两个可选包。客户端可以[用表单提交一张 PNG 供编辑](docs/quickstart.zh-CN.md#试用可选的单文件编辑)，也可以在本轮提供工具定义时明确选择[自动调用模式](docs/packages.md#one-optional-function-mode)。图片编辑向上游发送的仍是内联 JSON。使用新版编辑包时，两种输入方式都须提供稳定的操作键。
+**[v0.20.0](docs/releases/v0.20.0.md) 的所有站点均须[升级至 020](docs/operations.md#upgrade-an-existing-site)。** 先停止写入和恢复进程，验证备份能还原，检查迁移角色的默认权限。旧版本写入程序拒绝新版迁移记录。能读取诊断信息不代表原程序还能提供服务。
 
-**所有站点使用[数据库 019](docs/operations.md#upgrade-an-existing-site)。** v0.16.0 到 v0.18.0 的站点可以沿用原库，批准新包前先更新读取程序。从 018 升级前须停写、停止恢复任务并验证备份可以还原。
+受管站点可以按模型单独批准[账户图片目录](docs/account-v1.md#current-image-listings)。旧图片配置不会自动进入新目录。可选的 [Messages 计量包](docs/packages.md#check-one-write-component)在正常完成前核对唯一允许计费的缓存写入分项。
 
 ## 选择一个示例
 

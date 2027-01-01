@@ -67,6 +67,23 @@ Migration 016 checks the two quote shapes against durable request facts. Token q
 
 Follow the [upgrade procedure](operations.md#upgrade-an-existing-site) before installing this contract. The [mixed-site tests](../internal/gateway/account_calls_test.go) use a [synthetic extension](../internal/gateway/testdata/account_calls.sql). They illustrate dispatch and recovery and do not implement commercial accounting.
 
+## Current image listings
+
+[Migration 020](../internal/database/migrations/020_image_catalog.sql) adds a separate read-only view, `legato.account_image_catalog_v1`. Earlier image approvals remain unlisted. The existing `account_catalog_v1` keeps its columns and continues to return token and call rows only. Neither view creates a model grant or runs a request.
+
+For a `postgres-v1-image` site, set an explicit `public_name` and `image_label` on each model to be listed and a finite `valid_until` on the site. Both names are nonempty operator-selected identifiers. The pair of public name and case-insensitive label must be unambiguous. A generate and an edit model may use the same public name with different labels. The source requirement and dimensions come from the approved image declaration. Labels do not select the operation. The new option does not publish a public HTTP discovery route.
+
+Before a full site approval, grant the designated account reader schema usage and SELECT on the specific account view it needs. Check effective privileges, including inherited roles and privileges applied automatically to new objects. A grant on `account_catalog_v1` alone does not grant access to the image view. Keep `catalog_images`, `eligible_catalog_models` and the other underlying relations private. Resolve broad grants before enabling access. Only targets within the template's model, region and target restrictions can contribute a listing. The same release and connector suspension checks apply to both views.
+
+| Columns | Meaning |
+| --- | --- |
+| `site`, `revision`, `generation`, `valid_until` | Current approved site, policy revision, full resource generation and deadline |
+| `template`, `model`, `public_name`, `protocol`, `label` | Template and internal model identifiers, public model name, protocol and operator-selected label |
+| `width`, `height`, `source_required` | Integer output dimensions in pixels, and whether the operation requires an input PNG |
+| `scope_sha256` | Digest of the defaulted site declaration, matching the optional [offline report](operations.md#offline-measurement) |
+
+Bind any account approval to the exact listing and its matching independent installation record. A policy edit can change the revision without changing the generation. A new full publication changes the generation even when the declared inputs are identical. Recheck the customer, credential, effective price, scope and current listing at reservation and before sending. Refuse new work if the evidence is absent, stale or ambiguous. A missing listing never cancels a charge already authorized and sent. Settle existing obligations using their original evidence.
+
 ## Single-image extension
 
 [Migration 019](../internal/database/migrations/019_image_quotes.sql) preserves the original `postgres-v1` database authority. It does not install account routines or enable any route. On an isolated managed site, set `"account_contract": "postgres-v1-image"` only when explicitly approving one or more fixed single-image models. Use `{"image":0}` for their test retail rates. Review procurement prices separately. Existing token and call models keep their original contracts. Keep the four base routines and any required call routines installed.

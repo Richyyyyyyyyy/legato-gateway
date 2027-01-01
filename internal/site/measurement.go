@@ -5,14 +5,15 @@ import "errors"
 // Measurement describes a compiled model, before policy or account filtering.
 // It contains no bindings, traffic, credentials or release state.
 type Measurement struct {
-	Site        string `json:"site"`
-	Model       string `json:"model"`
-	Protocol    string `json:"protocol"`
-	MaxInput    int64  `json:"max_input"`
-	MaxOutput   int64  `json:"max_output"`
-	Targets     int    `json:"targets"`
-	Unit        string `json:"unit"`
-	CacheWrites string `json:"cache_writes"`
+	Image       *ImageListing `json:"image,omitzero"`
+	Site        string        `json:"site"`
+	Model       string        `json:"model"`
+	Protocol    string        `json:"protocol"`
+	MaxInput    int64         `json:"max_input"`
+	MaxOutput   int64         `json:"max_output"`
+	Targets     int           `json:"targets"`
+	Unit        string        `json:"unit"`
+	CacheWrites string        `json:"cache_writes"`
 }
 
 // MeterFor takes an internal ID, never a public name. Compilation requires
@@ -39,6 +40,6 @@ func (r *Runtime) MeterFor(id string) (Measurement, error) {
 	}
 	return Measurement{
 		Site: r.Site, Model: m.ID, Protocol: m.Protocol, Targets: len(r.modelTargets[id]),
-		MaxInput: m.MaxInput, MaxOutput: m.MaxOutput, Unit: u.Unit, CacheWrites: mode,
+		MaxInput: m.MaxInput, MaxOutput: m.MaxOutput, Unit: u.Unit, CacheWrites: mode, Image: r.imageListing(id),
 	}, nil
 }

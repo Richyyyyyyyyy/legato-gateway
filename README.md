@@ -6,9 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-[v0.19.0](docs/releases/v0.19.0.md) adds two optional profiles. [Submit one PNG as an edit form](docs/quickstart.md#try-the-optional-edit-form) or let a client specify [automatic function selection](docs/packages.md#one-optional-function-mode) alongside a current tool list. The edit connector sends inline JSON to the peer. An edit needs a stable operation key with either input format.
+**[v0.20.0](docs/releases/v0.20.0.md) requires [migration 020](docs/operations.md#upgrade-an-existing-site) on every site.** Stop writers and recovery workers, verify a restorable backup and review the migration role's default privileges. Older writers reject the new history. A successful diagnostic query does not prove an older binary can serve.
 
-**All sites use [schema 019](docs/operations.md#upgrade-an-existing-site).** Sites on v0.16.0 through v0.18.0 can keep the database. Upgrade readers before approving new packages. From 018, stop writers and recovery workers and verify a restorable backup first.
+A managed operator can opt individual models into a [separate account image listing](docs/account-v1.md#current-image-listings). Existing images remain unlisted until explicitly approved. A new optional [Messages pair](docs/packages.md#check-one-write-component) verifies the only billable cache write component before successful completion.
 
 ## Choose an example
 

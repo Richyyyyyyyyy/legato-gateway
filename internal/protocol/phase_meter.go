@@ -72,6 +72,9 @@ func (u UsageSpec) projectOpening(root, original object) error {
 	fields := []string{u.Input, u.Cached, u.Output}
 	if u.SeparateCacheWrite {
 		fields = append(fields, u.CacheWrite)
+		if d := u.WriteDetail; d != nil {
+			fields = append(fields, d.Field)
+		}
 	}
 	for _, field := range fields {
 		if field == "" {
@@ -103,6 +106,10 @@ func (s *streamState) closeInvoice(o object) error {
 	}
 	initial := s.phase.initial
 	if source == u && initial.State == meter.Verified {
+		// Only a verified opening can supply a missing input breakdown.
+		if err = source.finishDetail(bill); err != nil {
+			return err
+		}
 		if err = source.completeInput(bill, initial.Units); err != nil {
 			return err
 		}
@@ -144,6 +151,9 @@ func (s *streamState) sealInvoice(o, bill object) error {
 	if err := u.project(o, u.Path, final.Units); err != nil {
 		return err
 	}
+	// The closing projection contains the four public totals. The
+	// complete approved breakdown was already sent with the opening.
+	u.WriteDetail = nil
 	check := u.counter()
 	u.observe(o, check)
 	if check.Evidence() != final {
