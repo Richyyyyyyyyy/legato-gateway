@@ -4,6 +4,20 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Cache write components
+
+The [optional Messages pair](packages.md#check-one-write-component) approves one write component and verifies a zero for the other. [Protocol tests](../internal/protocol/write_detail_test.go) exercise buffered and phased evidence. [Gateway tests](../internal/gateway/write_detail_test.go) check permission, settlement, interrupted delivery and replay.
+
+A local Node 22.14.0 and SDK 0.91.1 trial used 64 synthetic cases with two separately built profiles. Three writes, two ordinary input tokens, one cached read and one output token cost 44 retail and 25 procurement units in the five-minute profile. Its retail rates were 5, 2, 7 and 11 for ordinary input, reads, writes and output respectively. Procurement rates were 3, 1, 4 and 6. A separate one-hour fixture changed only the write rates to 14 and 8. Its corresponding totals were 65 and 37. Only the five-minute pair is included here.
+
+Eight cases met the respective counting rules, including explicit zeros. The other 56 did not receive a successful terminal or a customer debit. Some had already delivered early text. A missing confirmation leaves procurement unresolved. These examples cannot establish how an external supplier accounts for cache writes.
+
+## Image listing approval
+
+The [catalog tests](../internal/gateway/image_listing_test.go) compare the offline report and the managed view across explicit labels, a restricted target set, suspensions, expiry, failed publication and approval removal. A change to a credential value affected the runtime fingerprint but did not change the declaration digest. Changing the declared target did change that digest.
+
+An isolated PostgreSQL 17.10 trial upgraded a populated v0.19.0 database twice, keeping the prior migration digests, original token and call view and its direct reader grant. Three token, call and image receipts remained readable. Repeating them did not dispatch another attempt. The v0.19.0 service, apply and bind commands rejected the new schema, while compatible head and trace diagnostics still worked. A separate role with broad default SELECT privileges inherited access to new relations. Review [permissions and rollback](operations.md#upgrade-an-existing-site) before applying the upgrade. The view is not an account authorization or a remote provider test.
+
 ## Edit forms and automatic selection
 
 The [edit profile](packages.md#one-png-as-a-form) accepts a single named PNG in a bounded form. [Parser tests](../internal/protocol/image_form_test.go) cover header spelling, duplicate parts, file types and size limits. [Gateway tests](../internal/gateway/image_form_test.go) include alias retries and conflicting inputs. Both JSON and form edits on this profile require a stable operation key.

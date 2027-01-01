@@ -7,6 +7,8 @@ The [verification record](verification.md) separates automated checks, controlle
 | Milestone | Current evidence |
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
+| Cache write evidence | [Single-component checks](verification.md#cache-write-components) verify totals and a declared zero component in local JSON and event streams. Mixed-duration pricing remains outside this profile. |
+| Account image listing | [Publication and migration](verification.md#image-listing-approval) cover an opt-in read interface and scope comparison. Retail approval remains an independent account decision. |
 | Closed input options | [Form and tool selection tests](verification.md#edit-forms-and-automatic-selection) check one PNG, operation identity and a fixed mode with approved tool definitions. External encodings and additional client options require separate acceptance. |
 | Text parts in function results | [Local round trips](verification.md#paired-tool-results) preserve each part and enforce prior call ownership. No function execution, file input or general client compatibility is implied. |
 | Explicit zero cache writes | [Offline checks and invoice tests](verification.md#explicit-zero-cache-writes) distinguish omission from a measured zero. A real peer's reporting scope still needs independent verification. |
