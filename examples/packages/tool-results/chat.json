@@ -1,0 +1,95 @@
+{
+  "name": "text.chat",
+  "version": "1.10.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/chat/completions",
+    "auth": {"name": "Authorization", "prefix": "Bearer "},
+    "discovery": {
+      "path": "/v1/models", "items": "data", "id": "id", "tag": "object",
+      "list": "list", "item": "model", "labels": "protocols", "label": "chat-completions"
+    },
+    "request": {
+      "model": "model",
+      "content": "messages",
+      "content_type": "array",
+      "items": {
+        "actor": "role", "text": "content", "roles": ["system", "developer", "user", "assistant"],
+        "grouped_history": {
+          "speaker": "assistant", "calls": "tool_calls", "id": "id",
+          "tag": {"field": "type", "value": "function"},
+          "method": "function", "name": "name", "arguments": "arguments",
+          "result": "tool", "result_id": "tool_call_id",
+          "functions": {"lookup": ["term"], "list": []}
+        },
+        "parts": {
+          "kind": "type", "text": "text",
+          "result": "text",
+          "by_role": {"system": "text", "developer": "text", "user": "text", "assistant": "text"}
+        }
+      },
+      "tools": "tools",
+      "function_catalog": {
+        "tag": {"field": "type", "value": "function"},
+        "name": "name", "description": "description", "strict": "strict",
+        "schema": "parameters", "members": "properties", "required": "required", "extra": "additionalProperties",
+        "object": "object", "text": "string",
+        "functions": {"lookup": ["term"], "list": []}
+      },
+      "limit": "max_tokens",
+      "limit_alias": "max_completion_tokens",
+      "default_limit": 256,
+      "stream": "stream",
+      "stream_flag": {"field": "stream_options", "key": "include_usage"},
+      "options": {"temperature": "number", "top_p": "probability"}
+    },
+    "response": {
+      "model": "model",
+      "result": "choices.0.message",
+      "finish": "choices.0.finish_reason",
+      "success": ["stop", "length", "tool_calls"],
+      "tools": {
+        "object": "chat.completion", "items": "choices.0.message.tool_calls", "finish": "tool_calls",
+        "id": "id", "arguments": "function.arguments"
+      },
+      "guards": [
+        {"path": "error", "absent": true},
+        {"path": "choices.*.error", "absent": true},
+        {"path": "choices.*.delta.error", "absent": true},
+        {"path": "choices.*.message.error", "absent": true},
+        {"path": "function_call", "absent": true},
+        {"path": "tool_calls", "absent": true},
+        {"path": "choices.*.function_call", "absent": true},
+        {"path": "choices.*.tool_calls", "absent": true},
+        {"path": "choices.*.delta.function_call", "absent": true},
+        {"path": "choices.*.message.function_call", "absent": true}
+      ]
+    },
+    "stream": {
+      "marker": "[DONE]",
+      "chunk": "choices.0.delta",
+      "tools": {
+        "items": "choices.0.delta.tool_calls", "index": "index", "id": "id", "fragment": "function.arguments"
+      },
+      "single_text": {
+        "final_invoice": {"included_output": "completion_tokens_details.reasoning_tokens"},
+        "first_text_on": "stop",
+        "id": "id", "created": "created", "kind": "object", "value": "chat.completion.chunk",
+        "index": "index", "role": "role", "speaker": "assistant", "text": "content",
+        "null_field": "logprobs", "metadata": ["system_fingerprint", "service_tier"]
+      }
+    },
+    "usage": {
+      "unit": "tokens",
+      "mode": "cumulative",
+      "path": "usage",
+      "input": "prompt_tokens",
+      "cached": "prompt_tokens_details.cached_tokens",
+      "cache_included": true,
+      "cache_write": "prompt_tokens_details.cache_write_tokens",
+      "output": "completion_tokens",
+      "total": "total_tokens"
+    }
+  }
+}

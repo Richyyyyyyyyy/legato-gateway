@@ -296,6 +296,14 @@ Enable `call_history` on the connector. Policy and preview use `tools: true` for
 
 Upgrade all archive readers first. In a copy of the [discovery site](../examples/discovery.json), replace the Chat archive entry with `{"file":"packages/grouped/local-chat.legato","sha256":"6c34c1cd6395fb4162db0578be328dbbfe18f8474cfbc4e21b8db56c7a16e25a"}`. This example replaces live Chat tool support with history and text replies. Check the peer and explicitly approve the revision in isolation. To roll back, approve the previous pins in a new revision. Earlier receipts retain their original evidence.
 
+### Text arrays in tool results
+
+The [grouped](../examples/packages/tool-results/chat.json) and [item-based](../examples/packages/tool-results/responses.json) examples opt in to one existing text part kind with `request.items.parts.result`. The [grouped connector](../examples/packages/tool-results/local-chat.json) and [item-based connector](../examples/packages/tool-results/local-responses.json) explicitly grant the same value in `result_part`. A target without that grant can still carry its approved string results. Both examples retain the original call history grant and closed function catalog.
+
+Replace only the result string in a matched tool turn. Each part must contain the declared type and nonblank text, with no other fields. Keep the array nonempty. For the grouped example use `[{"type":"text","text":"oak"}]` in the tool message content. For an item-based function output use `[{"type":"input_text","text":"oak"}]` in its output field. The gateway preserves array order and boundaries. Result parts share the 1,024-part limit with ordinary message parts, and their decoded UTF-8 bytes share the 512 KiB history budget with arguments and string results.
+
+Returning a result grants no live function call, file, URL, stored state or earlier server context. Review the destination before forwarding caller-supplied results. Upgrade readers before approving the new pins. The item-based example retains the [explicit zero cache write requirement](#require-explicit-zero-cache-writes). To withdraw array input, stop sending it, drain work and reapprove the prior pins under a new revision. Preserve existing receipts. See the [loopback tests](../internal/gateway/result_parts_test.go).
+
 ### Grouped history with new calls
 
 The [Chat 1.7.0 protocol](../examples/packages/turns/chat.json) and [connector](../examples/packages/turns/local-chat.json) let the caller offer new functions on the same turn as [grouped history](#grouped-function-history). Add the following top-level field to that example request. Both prior results are still required. Only `lookup` is available for this turn.

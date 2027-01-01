@@ -1,0 +1,26 @@
+{
+  "name": "local.chat",
+  "version": "1.10.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/chat/completions",
+    "streaming": true,
+    "result_part": "text",
+    "final_invoice": {"included_output": "completion_tokens_details.reasoning_tokens"},
+    "meter_test": {
+      "observation": {
+        "usage": {
+          "prompt_tokens": 3, "prompt_tokens_details": {"cached_tokens": 1},
+          "completion_tokens": 2, "completion_tokens_details": {"reasoning_tokens": 1},
+          "total_tokens": 5
+        }
+      },
+      "expected": {"input": 2, "cached": 1, "output": 2}
+    },
+    "rename": {"max_tokens": "max_completion_tokens"},
+    "first_text_on": "stop",
+    "call_history": true,
+    "tools": true
+  }
+}
