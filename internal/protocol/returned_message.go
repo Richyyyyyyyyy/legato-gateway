@@ -143,17 +143,29 @@ func (m ReturnedMessage) removeCopy(item object, field string) error {
 	return nil
 }
 
-func (s RequestSpec) sameReturnedMessage(in, wire Input) bool {
-	if in.returnedMessages == 0 && wire.returnedMessages == 0 {
+// Outbound fields use the connector's spelling. The approved inbound
+// view keeps the original names. checkMapping guarantees unique destinations.
+func (c Connector) sameHistory(content string, in, wire Input) bool {
+	if in.returnedMessages == 0 && wire.returnedMessages == 0 && in.resultPart == "" && wire.resultPart == "" {
 		return true
 	}
+	got := wire.body[content]
 	want := in.projected
 	if want == nil {
-		want = in.body[s.Content]
+		for from, to := range c.Rename {
+			if to == content {
+				content = from
+				break
+			}
+		}
+		want = in.body[content]
 	}
-	if bytes.Equal(want, wire.body[s.Content]) {
+	if len(want) == 0 || len(got) == 0 {
+		return false
+	}
+	if bytes.Equal(want, got) {
 		return true
 	}
-	a, b := want.Clone(), wire.body[s.Content].Clone()
+	a, b := want.Clone(), got.Clone()
 	return a.Format(jsontext.ReorderRawObjects(true)) == nil && b.Format(jsontext.ReorderRawObjects(true)) == nil && bytes.Equal(a, b)
 }

@@ -8,21 +8,24 @@ import (
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/protocol"
 )
 
-func (r *Runtime) checkActionTarget(c protocol.Connector, t Target, m Model, secret string) error {
-	if c.ActionModel == "" {
+func (r *Runtime) checkDirectTarget(c protocol.Connector, t Target, m Model, secret string) error {
+	if c.ActionModel == "" && c.Image == nil {
 		return nil
 	}
-	if t.Native != c.ActionModel {
+	if c.ActionModel != "" && t.Native != c.ActionModel {
 		return errors.New("fixed action model differs from the target")
 	}
 	if c.Auth == nil {
 		if !t.directLoopback() {
-			return errors.New("unauthenticated actions require direct loopback")
+			return errors.New("unauthenticated fixed operations require direct loopback")
 		}
 		return nil
 	}
+	if c.Image != nil && (!r.Managed || t.Cost.Image == nil || *t.Cost.Image <= 0) {
+		return errors.New("direct images require an image account and a positive purchase price")
+	}
 	if !r.approvesDirectPurchase(t, m, secret) {
-		return errors.New("authenticated actions require a funded direct HTTPS target")
+		return errors.New("authenticated fixed operations require a funded direct HTTPS target")
 	}
 	return nil
 }

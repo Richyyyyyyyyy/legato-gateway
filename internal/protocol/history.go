@@ -1,10 +1,10 @@
 package protocol
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/Richyyyyyyyyy/legato-gateway/internal/contract"
 )
@@ -98,6 +98,9 @@ func (p Protocol) compatibleRoundTrip() bool {
 // A group may contain parallel calls and results in any matching order.
 // Once results start, all must arrive before the next call or message.
 type historyState struct {
+	parts                *TextParts
+	remaining            int
+	resultPart           string
 	prefixed, hasSummary bool
 	project              bool
 	reserved             map[string]bool
@@ -117,15 +120,14 @@ func (s *historyState) accept(h *CallHistory, kind string, item object) bool {
 	case h.Call:
 		return s.acceptCall(h, item, id)
 	case h.Result:
-		return len(item) == 3 && s.resolve(id, stringValue(item[h.Output]))
+		return len(item) == 3 && s.resolve(id, item[h.Output])
 	default:
 		return false
 	}
 }
 
-func (s *historyState) resolve(id, output string) bool {
-	s.size += len(output)
-	if !s.seen[id] || s.size > MaxFrame || strings.TrimSpace(output) == "" {
+func (s *historyState) resolve(id string, output jsontext.Value) bool {
+	if !s.seen[id] || !s.acceptResult(output) {
 		return false
 	}
 	s.seen[id] = false

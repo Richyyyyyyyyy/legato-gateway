@@ -30,6 +30,7 @@ type ItemTag struct {
 
 // TextParts grants a single part kind per role. Omitted roles stay string-only.
 type TextParts struct {
+	Result string            `json:"result,omitempty"`
 	Kind   string            `json:"kind"`
 	Text   string            `json:"text"`
 	ByRole map[string]string `json:"by_role"`
@@ -46,7 +47,7 @@ func (s RequestSpec) validateContent() error {
 		if s.Items == nil {
 			return errors.New("array content requires items")
 		}
-		if !s.compatibleHistory() {
+		if !s.compatibleHistory() || !s.validResultPart() {
 			return errors.New("history with tools requires matching call fields and a closed function catalog")
 		}
 		return s.Items.validate()
@@ -114,15 +115,14 @@ func (s RequestSpec) validContent(v jsontext.Value, in *Input) bool {
 }
 
 func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
-	remaining := 1024 // Shared by every part array in this request.
-	var history historyState
+	history := historyState{parts: i.Parts, remaining: 1024} // One budget for all text part arrays.
 	ok := validObjects(v, 1024, func(item object) bool {
 		if g := i.Grouped; g != nil {
 			if item[g.Calls] != nil {
 				return g.acceptGroup(i, item, &history)
 			}
 			if stringValue(item[i.Actor]) == g.Result {
-				return len(item) == 3 && history.resolve(stringValue(item[g.ResultID]), stringValue(item[i.Text]))
+				return len(item) == 3 && history.resolve(stringValue(item[g.ResultID]), item[i.Text])
 			}
 		}
 		if i.History != nil && i.Tag != nil && item[i.Tag.Field] != nil {
@@ -130,10 +130,11 @@ func (i *TextItems) validTranscript(v jsontext.Value, in *Input) bool {
 				return history.acceptRecord(i, kind, item)
 			}
 		}
-		return history.complete() && i.acceptMessage(item, &history, in, &remaining)
+		return history.complete() && i.acceptMessage(item, &history, in, &history.remaining)
 	})
 	in.CallHistory = len(history.seen) != 0
 	in.summaryHistory = history.hasSummary
+	in.resultPart = history.resultPart
 	in.previous = history.reserved
 	if i.Grouped != nil {
 		// Completed calls have false pending flags. Preserve their IDs.

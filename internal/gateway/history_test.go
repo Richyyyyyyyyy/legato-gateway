@@ -57,6 +57,9 @@ func historyArchive(t *testing.T, profile, archive string, peer http.HandlerFunc
 		connector.Name = target.Connector
 		connector.Spec.CallHistory = connector.Spec.CallHistory && i == 1
 		connector.Spec.Tools = connector.Spec.Tools && i == 1
+		if !connector.Spec.CallHistory {
+			connector.Spec.ResultPart = ""
+		}
 		packed, err := bundle.Pack(a.Protocol, connector)
 		if err != nil {
 			t.Fatal(err)

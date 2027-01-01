@@ -1,0 +1,58 @@
+{
+  "name": "local.responses",
+  "version": "1.16.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/responses",
+    "streaming": true,
+    "result_part": "input_text",
+    "zero_write": "input_tokens_details.cache_write_tokens",
+    "call_history": true,
+    "enum_objects": {
+      "reasoning": {
+        "effort": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "summary": [
+          "auto",
+          "concise",
+          "detailed"
+        ]
+      }
+    },
+    "fixed_flags": {
+      "store": false
+    },
+    "tools": true,
+    "returned_message": true,
+    "max_returned_messages": 16,
+    "ordered_metadata": {
+      "opened": "created_at",
+      "padding": "obfuscation"
+    },
+    "meter_test": {
+      "observation": {
+        "usage": {
+          "input_tokens": 3,
+          "input_tokens_details": {
+            "cached_tokens": 1,
+            "cache_write_tokens": 0
+          },
+          "output_tokens": 2,
+          "output_tokens_details": {
+            "reasoning_tokens": 1
+          },
+          "total_tokens": 5
+        }
+      },
+      "expected": {
+        "input": 2,
+        "cached": 1,
+        "output": 2
+      }
+    }
+  }
+}

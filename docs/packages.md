@@ -81,6 +81,16 @@ The bounded JSON reply must include a positive integer creation time in Unix sec
 
 The sample uses a test wallet. A managed site must explicitly opt into the [single-image account extension](account-v1.md#single-image-extension). Ordinary token or call quotes and delegation cannot authorize an image. The two operation paths have different receipt scopes. Retrying on an approved alias of the same path must return the original ID. To remove the operations, drain work and [approve the earlier package pins](operations.md#publish-and-roll-back) in a new revision. Retain the original receipts and any pending supplier charges.
 
+### Direct HTTPS for one PNG
+
+Keep the original loopback pair for local tests. For a peer with exactly the approved operation, publish a distinct connector and version, for example `direct.draw` at `1.1.0`. Keep the original protocol, matching `single_image` declaration, fixed outbound path and verified meter sample. Add only the connector credential slot, for example `"auth":{"name":"Authorization","prefix":"Bearer "}`. Repack and independently approve the new archive digest and local target. An unauthenticated connector stays on loopback. No connector can select a host, secret, proxy, redirect, second attempt or additional request field.
+
+Require the [image account extension](account-v1.md#single-image-extension), an approved model grant and a positive image procurement price. Bind a direct HTTPS origin, [approved public IPs](operations.md#egress-and-cost), an upstream credential reference and a capacity pool. Set a finite approval deadline and a non-test procurement budget covering at least one image. Do not set a proxy, local address or stored-context scope. Confirm the provider contract and charging rules independently before sending any real input.
+
+Supply one stable `Idempotency-Key` per logical request. Retrying the same intent through its approved path alias returns the original receipt ID without purchasing another output, even after a target change. A changed body conflicts. Never submit a fresh key to resolve an uncertain delivery. To withdraw access, drain work and [reapprove the prior pins](operations.md#publish-and-roll-back). Keep the original quote, receipts, open purchases and settlement routines.
+
+[Offline approval and journal checks](../internal/gateway/direct_image_test.go) and a [synthetic TLS test](../internal/egress/direct_image_test.go) exercise the contract. These checks do not establish compatibility with an external service.
+
 ### Fixed text action on loopback
 
 The [sample site](../examples/action.json) uses the public name `shared` for Chat and a separate synchronous text operation. Only standalone callers granted the corresponding internal model may use that operation. Authenticate with the existing gateway bearer key. A query string or a provider credential cannot authorize the request.
@@ -285,6 +295,14 @@ Declare `request.items.grouped_history` on untagged messages without `items.call
 Enable `call_history` on the connector. Policy and preview use `tools: true` for this history. Ordinary text still works without the grant. These messages supply client context only. The example keeps the [early text stream](#early-text-after-a-role-frame) and rejects new call definitions and tool output. The gateway never executes a function. See the [JSON and streaming tests](../internal/gateway/grouped_history_test.go).
 
 Upgrade all archive readers first. In a copy of the [discovery site](../examples/discovery.json), replace the Chat archive entry with `{"file":"packages/grouped/local-chat.legato","sha256":"6c34c1cd6395fb4162db0578be328dbbfe18f8474cfbc4e21b8db56c7a16e25a"}`. This example replaces live Chat tool support with history and text replies. Check the peer and explicitly approve the revision in isolation. To roll back, approve the previous pins in a new revision. Earlier receipts retain their original evidence.
+
+### Text arrays in tool results
+
+The [grouped](../examples/packages/tool-results/chat.json) and [item-based](../examples/packages/tool-results/responses.json) examples opt in to one existing text part kind with `request.items.parts.result`. The [grouped connector](../examples/packages/tool-results/local-chat.json) and [item-based connector](../examples/packages/tool-results/local-responses.json) explicitly grant the same value in `result_part`. A target without that grant can still carry its approved string results. Both examples retain the original call history grant and closed function catalog.
+
+Replace only the result string in a matched tool turn. Each part must contain the declared type and nonblank text, with no other fields. Keep the array nonempty. For the grouped example use `[{"type":"text","text":"oak"}]` in the tool message content. For an item-based function output use `[{"type":"input_text","text":"oak"}]` in its output field. The gateway preserves array order and boundaries. Result parts share the 1,024-part limit with ordinary message parts, and their decoded UTF-8 bytes share the 512 KiB history budget with arguments and string results.
+
+Returning a result grants no live function call, file, URL, stored state or earlier server context. Review the destination before forwarding caller-supplied results. Upgrade readers before approving the new pins. The item-based example retains the [explicit zero cache write requirement](#require-explicit-zero-cache-writes). To withdraw array input, stop sending it, drain work and reapprove the prior pins under a new revision. Preserve existing receipts. See the [loopback tests](../internal/gateway/result_parts_test.go).
 
 ### Grouped history with new calls
 

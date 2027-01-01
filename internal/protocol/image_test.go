@@ -51,7 +51,7 @@ func TestImagePair(t *testing.T) {
 		func(p *Protocol, c *Connector) { c.Image.Source = "other" },
 		func(p *Protocol, c *Connector) { c.MeterTest.Expected.Image.Height = 4 },
 		func(p *Protocol, c *Connector) { c.MeterTest.Observation = []byte(`{"encoded":"missing"}`) },
-		func(p *Protocol, c *Connector) { c.Auth = &Header{"Authorization", "Bearer "} },
+		func(p *Protocol, c *Connector) { c.Auth = &Header{"Cookie", ""} },
 		func(p *Protocol, c *Connector) { c.Streaming = true },
 		func(p *Protocol, c *Connector) { c.MeterTest = nil },
 	} {

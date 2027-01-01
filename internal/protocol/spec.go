@@ -136,6 +136,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	ResultPart      string           `json:"result_part,omitempty"`
 	ZeroWrite       string           `json:"zero_write,omitempty"`
 	FinalInvoice    *FinalInvoice    `json:"final_invoice,omitempty"`
 	Image           *ImageProfile    `json:"single_image,omitempty"`
@@ -527,6 +528,9 @@ func (c Connector) checkCapabilities(p Protocol) error {
 }
 
 func (c Connector) checkToolGrants(p Protocol) error {
+	if c.ResultPart != "" && (!c.CallHistory || c.ResultPart != p.Request.resultPart()) {
+		return errors.New("result_part requires the matching text kind and call history grant")
+	}
 	if !c.paired(p.Request) {
 		return errors.New("a joint function profile requires paired tools and call_history permissions")
 	}
