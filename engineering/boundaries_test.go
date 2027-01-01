@@ -160,6 +160,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"tool-results/chat", "tool-results/local-chat"},
 		{"action/text", "action/local"},
 		{"png/draw", "png/local-draw"}, {"png/change", "png/local-change"},
+		{"png-form/change", "png-form/local-change"},
 		{"action-stream/text", "action-stream/local"},
 		{"annotated/responses", "annotated/local-responses"},
 		{"references/responses", "references/local-responses"},

@@ -116,6 +116,12 @@ In the other terminal run `python3 -I -B examples/verify_png.py`. The [standard-
 
 A request for two images must fail. One generation and one edit share the public name and the operation key but return distinct receipts. Each alias retry returns its own original ID. Expect two upstream requests and two confirmed outputs of 1536 × 1024 pixels. Stop the local gateway with Ctrl+C. In the first terminal, `./legato balance -key developer` should show 28 test credits spent, 72 available and none held. Use `./legato trace -id ID` with each printed receipt to check one attempt and 21 purchase units.
 
+### Try the optional edit form
+
+Use a toolkit containing [the form site](../examples/png-form.json), another empty test database and fresh test Key. Follow the [two-terminal procedure](#verify-two-single-image-operations) with `examples/png-form.json` for both gateway commands. In the other terminal use an isolated Python environment with `openai==2.53.0` and `httpx==0.28.1` installed and run `python3 -I -B examples/verify_png.py --sdk-form`. The client sends a generation request as JSON, an edit as one named PNG, then repeats the edit with a different filename and boundary. Both paths also check their original receipts through the aliases. Expect exactly two requests at the fixed local peer. No external image service is needed.
+
+The [form contract](packages.md#one-png-as-a-form) requires a prompt, model and size. Supply a stable `Idempotency-Key` yourself. The SDK does not supply this header automatically. Use a single image tuple with an explicit PNG MIME type. The default inline-only example still runs without the SDK.
+
 ## Retry a fixed action
 
 Use the v0.18.0 toolkit containing [action.json](../examples/action.json) and a simulator with `-action`. The v0.13.0 reader cannot load this package. Use Python 3.10 or later, a new **empty PostgreSQL 17 test database** and free loopback ports 59188 and 8080. Stop any previous trial. No external account or model is needed.
