@@ -176,6 +176,8 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 
 ## Upgrade an existing site
 
+**Moving from v0.18.0 to v0.19.0 keeps schema 019.** Upgrade all readers before approving the [form pair](packages.md#one-png-as-a-form) or the [automatic mode pair](packages.md#one-optional-function-mode). Ensure clients supply a stable operation key before enabling the edit form. For rollback, stop sending forms and the optional mode, drain requests and approve the earlier pairs in a new revision. Keep all pending receipts. If an old client cannot repeat a request using its original identity, inspect the original receipt before taking further action.
+
 **Moving from v0.17.0 to v0.18.0 keeps schema 019.** Upgrade readers first. Older readers reject connectors with [image credentials](packages.md#direct-https-for-one-png) and the new [tool result declarations](packages.md#text-arrays-in-tool-results). Both require explicit approval. For rollback, stop sending arrays, drain requests, and approve the earlier package pins in a new revision. Retain the upgraded reader and image settlement support until all earlier obligations are closed.
 
 **Moving from v0.16.0 to v0.17.0 keeps schema 019.** Update all readers before approving the [explicit zero pair](packages.md#require-explicit-zero-cache-writes). Earlier readers reject the new declarations. For a configuration rollback, drain requests and approve the earlier compatible pair in a new revision. Keep prior receipts. Check outstanding customer holds and supplier obligations separately.

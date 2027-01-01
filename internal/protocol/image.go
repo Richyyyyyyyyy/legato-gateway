@@ -12,13 +12,15 @@ import (
 )
 
 // ImageProfile binds a single PNG size. Source, when present, requires
-// one inline input. A request can never select a URL or a second object.
+// one PNG input. Only a paired multipart declaration accepts a form.
+// A request can never select a URL or a second object.
 type ImageProfile struct {
-	Width   int64  `json:"width"`
-	Height  int64  `json:"height"`
-	Size    string `json:"size"`
-	Created string `json:"created"`
-	Source  string `json:"source,omitempty"`
+	Multipart optIn  `json:"multipart,omitzero"`
+	Width     int64  `json:"width"`
+	Height    int64  `json:"height"`
+	Size      string `json:"size"`
+	Created   string `json:"created"`
+	Source    string `json:"source,omitempty"`
 }
 
 func (v ImageProfile) dimensions() string {
@@ -30,12 +32,7 @@ func (p Protocol) validateImage() error {
 	if !ValidPath(p.Path) || !p.Auth.valid() || p.Stream != nil || p.Discovery != nil {
 		return errors.New("single images require a fixed synchronous operation")
 	}
-	req := RequestSpec{Model: s.Model, Content: s.Content, ContentType: "single_png", Limit: s.Limit, DefaultLimit: 1, Image: v}
-	keys := []string{s.Model, s.Content, s.Limit, v.Size}
-	if v.Source != "" {
-		keys = append(keys, v.Source)
-	}
-	if !reflect.DeepEqual(req, s) || !lookupFields(keys...) || min(v.Width, v.Height) < 1 || max(v.Width, v.Height) > maxImageEdge {
+	if !s.validImageRequest() {
 		return errors.New("invalid single-image request")
 	}
 	reply := ResponseSpec{Model: r.Model, Result: r.Result, Success: r.Success}
@@ -44,6 +41,19 @@ func (p Protocol) validateImage() error {
 		return errors.New("single images require one measured output")
 	}
 	return nil
+}
+
+func (s RequestSpec) validImageRequest() bool {
+	v := s.Image
+	req := RequestSpec{Model: s.Model, Content: s.Content, ContentType: "single_png", Limit: s.Limit, DefaultLimit: 1, Image: v}
+	keys := []string{s.Model, s.Content, s.Limit, v.Size}
+
+	if v.Source != "" {
+		keys = append(keys, v.Source)
+	} else if v.Multipart {
+		return false
+	}
+	return reflect.DeepEqual(req, s) && lookupFields(keys...) && min(v.Width, v.Height) >= 1 && max(v.Width, v.Height) <= maxImageEdge
 }
 
 func (c Connector) validateImage(p Protocol) error {

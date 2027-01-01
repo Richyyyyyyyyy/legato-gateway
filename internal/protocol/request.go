@@ -106,6 +106,11 @@ func (s RequestSpec) readField(k string, v jsontext.Value, in *Input) bool {
 }
 
 func (s RequestSpec) permittedOption(k string, v jsontext.Value, in *Input) bool {
+	// Presence is order independent. readField validates all current
+	// definitions separately, including the closed function signatures.
+	if m := s.FunctionMode; m != nil && k == m.Field {
+		return in.body[s.Tools] != nil && stringValue(v) == m.Value
+	}
 	if s.Continuation != nil && k == s.Continuation.Previous {
 		return in.HasParent()
 	}

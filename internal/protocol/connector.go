@@ -118,6 +118,9 @@ func (c Connector) wireSpec(s RequestSpec, o object) RequestSpec {
 	if f := s.StreamFlag; f != nil {
 		s.StreamFlag = &Flag{Field: field(f.Field), Key: f.Key}
 	}
+	if m := s.FunctionMode; m != nil {
+		s.FunctionMode = &ItemTag{Field: field(m.Field), Value: m.Value}
+	}
 	s.Options = remapOptions(s.Options, field)
 	s.EnumObjects = remapOptions(s.EnumObjects, field)
 	s.FixedFlags = remapOptions(s.FixedFlags, field)

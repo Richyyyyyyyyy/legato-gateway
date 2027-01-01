@@ -1,5 +1,7 @@
 """Check two local image operations with a fixed fixture. Python 3.10+."""
 
+import argparse
+import base64
 import http.client
 import http.server
 import json
@@ -62,9 +64,44 @@ def exchange(path, status, operation=None, body=None):
         conn.close()
 
 
-def verify(path, operation):
+def sdk_exchange(path, operation):
+    # Only the opt-in exercise needs the SDK. Reuse the same fixed peer.
+    import httpx
+    import openai
+
+    with openai.OpenAI(
+        base_url="http://127.0.0.1:8080/v1",
+        api_key=os.environ["LEGATO_KEY_LOCAL"],
+        http_client=httpx.Client(trust_env=False, follow_redirects=False),
+        timeout=10,
+    ) as client:
+        images = client.images.with_raw_response
+        headers = {"Idempotency-Key": operation}
+        if path == DRAW:
+            result = images.generate(**TEXT, extra_headers=headers)
+        else:
+            def edit(filename):
+                image = (filename, base64.b64decode(PNG, validate=True), "image/png")
+                return images.edit(image=image, **TEXT, extra_headers=headers)
+
+            result = edit("input.png")
+            try:
+                edit("renamed.png")
+            except openai.ConflictError as conflict:
+                original = conflict.response.headers.get("X-Legato-Request-Id")
+                if original != result.headers.get("X-Legato-Request-Id"):
+                    raise RuntimeError("Changed operation identity") from None
+            else:
+                raise RuntimeError("Repeated form bought another output")
+        return result.headers.get("X-Legato-Request-Id"), result.parse().model_dump(exclude_none=True)
+
+
+def verify(path, operation, sdk):
     body = INPUTS[path]
-    receipt, reply = exchange(path, 200, operation, body)
+    if sdk:
+        receipt, reply = sdk_exchange(path, operation)
+    else:
+        receipt, reply = exchange(path, 200, operation, body)
     if not receipt or not re.fullmatch("[0-9a-f]{32}", receipt) or reply["data"] != [{"b64_json": PNG}]:
         raise RuntimeError("Unexpected sample result")
     original, _ = exchange(path.removeprefix("/v1"), 409, operation, body)
@@ -84,6 +121,9 @@ def verify(path, operation):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk-form", action="store_true", help="use the paired edit form package")
+    args = parser.parse_args()
     # The two operations have separate receipt scopes despite the shared name.
     operation = secrets.token_hex(12)
     with http.server.HTTPServer(("127.0.0.1", 59189), Peer) as peer:
@@ -92,7 +132,7 @@ def main():
         worker.start()
         try:
             exchange(DRAW, 400, operation, {**TEXT, "n": 2})
-            ids = {verify(path, operation) for path in (DRAW, EDIT)}
+            ids = {verify(path, operation, args.sdk_form) for path in (DRAW, EDIT)}
             if len(ids) != 2 or peer.received != [DRAW, EDIT]:
                 raise RuntimeError("A purchase was repeated or merged")
             print("Two distinct receipts. Two alias retries. Only two upstream requests.")
