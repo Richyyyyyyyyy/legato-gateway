@@ -46,6 +46,10 @@ The input and output limits keep their [protocol units](packages.md). The target
 | `separate` | Cache writes have their own exclusive counter and price dimension. |
 | `not_applicable` | The unit is `call` or `image`. |
 
+For a managed image model that explicitly sets `image_label`, the report also contains an `image` object. It gives `public_name`, `label`, numeric `width` and `height`, boolean `source_required` and `scope_sha256`. Other models keep their original report shape. See [current image listings](account-v1.md#current-image-listings).
+
+The scope digest uses the deterministic JSON encoding of the decoded site configuration after applying defaults. It includes archive pins and deployment declarations, including environment variable names. It excludes resolved secret values and their digests. Rotating a credential value can change the release fingerprint without changing this declaration digest. Keep both checks separate. The digest is not a signature, a hash of the original file bytes or proof of the actual supplier identity.
+
 The report reads no live state. Keep the reviewed site and archive digests with the report. Verify the active release, target ownership and the peer's actual counting rules independently before assigning a tariff.
 
 ## Account authority
@@ -175,6 +179,10 @@ The [response guard updates](packages.md#conflicting-completion-evidence) change
 4. If rollback is necessary, isolate affected routes and approve the retained complete set as another revision. Keep original receipts and idempotency keys. Reverting the packages also removes their new guards.
 
 ## Upgrade an existing site
+
+**Migration 020 is a schema upgrade for every site.** Review the migration owner's global and schema-specific default privileges, role memberships and any broad read roles before upgrading. Default SELECT privileges can apply to new tables and views, including internal catalog objects. Check [the effective grants](account-v1.md#current-image-listings) after migrating and before approving any image listings.
+
+Stop all writers and recovery workers, drain traffic, prevent automatic restarts and test restoration of an independent backup. Upgrade every reader. The v0.19.0 `apply`, `bind` and `serve` commands reject the upgraded migration history. An older diagnostic such as `head` or `trace` can still succeed with compatible data. Never use that success as evidence that a writer or recovery worker may start. No prior approval is automatically given a new image listing. A configuration rollback retains the upgraded reader and database, plus settlement support for all pending work. Reverting to schema 019 needs isolated restoration and reconciliation of every later obligation.
 
 **Moving from v0.18.0 to v0.19.0 keeps schema 019.** Upgrade all readers before approving the [form pair](packages.md#one-png-as-a-form) or the [automatic mode pair](packages.md#one-optional-function-mode). Ensure clients supply a stable operation key before enabling the edit form. For rollback, stop sending forms and the optional mode, drain requests and approve the earlier pairs in a new revision. Keep all pending receipts. If an old client cannot repeat a request using its original identity, inspect the original receipt before taking further action.
 

@@ -20,12 +20,7 @@ func (r *Runtime) publishCatalog(ctx context.Context, tx pgx.Tx, generation int6
  VALUES($1,$2,$3,$4)`, generation, r.Site, r.Fingerprint, r.ApprovalExpiry()); err != nil {
 		return err
 	}
-	labels := make(map[string]string)
-	for _, d := range r.discovery {
-		for protocol, label := range d.labels {
-			labels[protocol] = label
-		}
-	}
+	labels := r.discoveryLabels()
 	// Include every target for connector-wide suspension, even if the
 	// deployment never appears in a template or has no public label.
 	rows := make([][]any, 0, len(r.Targets))
@@ -38,11 +33,15 @@ func (r *Runtime) publishCatalog(ctx context.Context, tx pgx.Tx, generation int6
 		[]string{"generation", "target", "connector", "model", "public_name", "protocol", "label", "unit", "cache_write"}, pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}
+	if err := r.publishImageListings(ctx, tx, generation); err != nil {
+		return err
+	}
 	return r.publishTemplates(ctx, tx, generation, labels)
 }
 
 // At most one array of approved targets per template, regardless of how
 // many models share a connector. Do not expand a Key-by-model product.
+// A listed image belongs only to the image view, never to discovery.
 func (r *Runtime) publishTemplates(ctx context.Context, tx pgx.Tx, generation int64, labels map[string]string) error {
 	rows := make([][]any, 0, len(r.Keys))
 	for _, k := range r.Keys {
@@ -64,10 +63,34 @@ func (r *Runtime) catalogTargets(k Key, labels map[string]string) []string {
 	scope := k.targetScope()
 	var eligible []string
 	for id, t := range r.Targets {
-		if allowed[t.Model] && labels[r.Models[t.Model].Protocol] != "" && scope.exclusion(t.Target) == "" {
+		_, image := r.imageListings[t.Model]
+		if allowed[t.Model] && (image || labels[r.Models[t.Model].Protocol] != "") && scope.exclusion(t.Target) == "" {
 			eligible = append(eligible, id)
 		}
 	}
 	slices.Sort(eligible)
 	return eligible
+}
+
+func (r *Runtime) discoveryLabels() map[string]string {
+	labels := make(map[string]string)
+	for _, d := range r.discovery {
+		for protocol, label := range d.labels {
+			labels[protocol] = label
+		}
+	}
+	return labels
+}
+
+func (r *Runtime) publishImageListings(ctx context.Context, tx pgx.Tx, generation int64) error {
+	if len(r.imageListings) == 0 {
+		return nil
+	}
+	rows := make([][]any, 0, len(r.imageListings))
+	for model, v := range r.imageListings {
+		rows = append(rows, []any{generation, model, v.Label, v.Width, v.Height, v.SourceRequired, v.Scope})
+	}
+	_, err := tx.CopyFrom(ctx, pgx.Identifier{"catalog_images"},
+		[]string{"generation", "model", "label", "width", "height", "source_required", "scope_sha256"}, pgx.CopyFromRows(rows))
+	return err
 }

@@ -50,6 +50,7 @@ type Config struct {
 }
 
 type Model struct {
+	ImageLabel OptionalID   `json:"image_label,omitzero"`
 	PublicName OptionalID   `json:"public_name,omitzero"`
 	ID         string       `json:"id"`
 	Protocol   string       `json:"protocol"`
@@ -110,6 +111,7 @@ type Deployment struct {
 }
 
 type Runtime struct {
+	imageListings    map[string]ImageListing
 	discovery        map[string]*Discovery
 	Managed          bool
 	connectorTargets map[string][]string
@@ -205,10 +207,7 @@ func Compile(c Config, dir string, lookup func(string) string) (*Runtime, error)
 	if err != nil {
 		return nil, err
 	}
-	if err = r.catalog(c.Models, c.Policies); err != nil {
-		return nil, err
-	}
-	if err = r.configureIngress(c.RouteAliases); err != nil {
+	if err = r.catalog(c); err != nil {
 		return nil, err
 	}
 	if err = r.configureCapacity(c); err != nil {
@@ -367,8 +366,8 @@ func (m Model) validateRetail(route Ingress) error {
 	return nil
 }
 
-func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
-	for _, m := range models {
+func (r *Runtime) catalog(c Config) error {
+	for _, m := range c.Models {
 		route, found := r.routeForProtocol(m.Protocol)
 		if !contract.ID(m.ID) || r.Models[m.ID].ID != "" || !found {
 			return fmt.Errorf("invalid model or missing protocol for %s", m.ID)
@@ -384,7 +383,7 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 	if err := r.indexNames(); err != nil {
 		return err
 	}
-	for _, d := range documents {
+	for _, d := range c.Policies {
 		if _, ok := r.Policies[d.ID]; ok {
 			return fmt.Errorf("duplicate policy %s", d.ID)
 		}
@@ -394,7 +393,10 @@ func (r *Runtime) catalog(models []Model, documents []policy.Document) error {
 		}
 		r.Policies[d.ID] = p
 	}
-	return nil
+	if err := r.configureIngress(c.RouteAliases); err != nil {
+		return err
+	}
+	return r.configureImageListings(c)
 }
 
 func (r *Runtime) routeForProtocol(name string) (Ingress, bool) {
