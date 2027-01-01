@@ -101,26 +101,27 @@ type ToolSpec struct {
 }
 
 type UsageSpec struct {
-	RequireZeroWrite   optIn  `json:"require_zero_write,omitzero"`
-	IncludedOutput     string `json:"included_output,omitempty"`
-	Calls              string `json:"calls,omitempty"`
-	SeparateCacheWrite bool   `json:"separate_cache_write,omitzero"`
-	SummaryInput       string `json:"summary_input,omitempty"`
-	CacheWriteAlt      string `json:"cache_write_alt,omitempty"`
-	TotalOptional      bool   `json:"total_optional,omitzero"`
-	CachedAlias        string `json:"cached_alias,omitempty"`
-	CacheWrite         string `json:"cache_write,omitempty"`
-	TotalExcludesCache bool   `json:"total_excludes_cache,omitzero"`
-	Path               string `json:"path"`
-	Alternate          string `json:"alternate,omitempty"`
-	Unit               string `json:"unit"`
-	Mode               string `json:"mode"`
-	EventID            string `json:"event_id,omitempty"`
-	Input              string `json:"input,omitempty"`
-	Cached             string `json:"cached,omitempty"`
-	CacheIncluded      bool   `json:"cache_included"`
-	Output             string `json:"output,omitempty"`
-	Total              string `json:"total,omitempty"`
+	WriteDetail        *WriteDetail `json:"write_detail,omitempty"`
+	RequireZeroWrite   optIn        `json:"require_zero_write,omitzero"`
+	IncludedOutput     string       `json:"included_output,omitempty"`
+	Calls              string       `json:"calls,omitempty"`
+	SeparateCacheWrite bool         `json:"separate_cache_write,omitzero"`
+	SummaryInput       string       `json:"summary_input,omitempty"`
+	CacheWriteAlt      string       `json:"cache_write_alt,omitempty"`
+	TotalOptional      bool         `json:"total_optional,omitzero"`
+	CachedAlias        string       `json:"cached_alias,omitempty"`
+	CacheWrite         string       `json:"cache_write,omitempty"`
+	TotalExcludesCache bool         `json:"total_excludes_cache,omitzero"`
+	Path               string       `json:"path"`
+	Alternate          string       `json:"alternate,omitempty"`
+	Unit               string       `json:"unit"`
+	Mode               string       `json:"mode"`
+	EventID            string       `json:"event_id,omitempty"`
+	Input              string       `json:"input,omitempty"`
+	Cached             string       `json:"cached,omitempty"`
+	CacheIncluded      bool         `json:"cache_included"`
+	Output             string       `json:"output,omitempty"`
+	Total              string       `json:"total,omitempty"`
 }
 
 // Omission preserves the existing contract. A present flag must
@@ -136,6 +137,7 @@ func (f *optIn) UnmarshalJSON(raw []byte) error {
 }
 
 type Connector struct {
+	WriteDetail     *WriteDetail     `json:"write_detail,omitempty"`
 	ResultPart      string           `json:"result_part,omitempty"`
 	ZeroWrite       string           `json:"zero_write,omitempty"`
 	FinalInvoice    *FinalInvoice    `json:"final_invoice,omitempty"`
@@ -226,6 +228,9 @@ func (p Protocol) validateIngress() error {
 }
 
 func (p Protocol) Validate() error {
+	if !p.validWriteDetail() {
+		return errors.New("write_detail requires a closed pair on separate phased text usage")
+	}
 	if bool(p.Usage.RequireZeroWrite) && !p.zeroWriteProfile() {
 		return errors.New("require_zero_write needs closed ordered input, read, output, write and total counters")
 	}
@@ -450,6 +455,9 @@ func (r Refusal) valid() bool {
 }
 
 func (c Connector) Validate(p Protocol) error {
+	if !c.approvesWriteDetail(p.Usage) {
+		return errors.New("write_detail requires identical direct streaming approval and a positive meter test")
+	}
 	if !c.approvesZeroWrite(p.Usage) {
 		return errors.New("zero_write requires a matching protocol selector and a direct streaming meter test")
 	}

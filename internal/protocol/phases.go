@@ -166,6 +166,9 @@ func (s *streamState) startPhase(o object) error {
 	if err = s.openInvoice(root); err != nil {
 		return err
 	}
+	if s.Protocol.Usage.WriteDetail != nil && s.phase.initial.State != meter.Verified {
+		return ErrInvalid
+	}
 	return o.set(s.spec.Envelope, root)
 }
 
