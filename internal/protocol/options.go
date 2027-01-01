@@ -14,12 +14,16 @@ import (
 // OptionConstraints is shared by protocol and connector declarations.
 // Approval covers the complete input vocabulary, even when a request omits it.
 type OptionConstraints struct {
-	EnumObjects map[string]map[string][]string `json:"enum_objects,omitempty"`
-	FixedFlags  map[string]*bool               `json:"fixed_flags,omitempty"`
+	FunctionMode *ItemTag                       `json:"function_mode,omitempty"`
+	EnumObjects  map[string]map[string][]string `json:"enum_objects,omitempty"`
+	FixedFlags   map[string]*bool               `json:"fixed_flags,omitempty"`
 }
 
 func (s RequestSpec) optionNames() []string {
 	keys := slices.Collect(maps.Keys(s.Options))
+	if m := s.FunctionMode; m != nil {
+		keys = append(keys, m.Field)
+	}
 	if s.Continuation != nil {
 		keys = append(keys, s.Continuation.Previous)
 	}
@@ -28,7 +32,14 @@ func (s RequestSpec) optionNames() []string {
 }
 
 func (s RequestSpec) validateOptions() error {
-	if len(s.Options)+len(s.EnumObjects)+len(s.FixedFlags) > 16 {
+	count := len(s.Options) + len(s.EnumObjects) + len(s.FixedFlags)
+	if m := s.FunctionMode; m != nil {
+		if s.Catalog == nil || !contract.ID(m.Value) {
+			return errors.New("function_mode needs a closed function catalog and a fixed value")
+		}
+		count++
+	}
+	if count > 16 {
 		return errors.New("too many optional fields")
 	}
 	for name, kind := range s.Options {
@@ -64,6 +75,9 @@ func validEnumFields(fields map[string][]string) bool {
 }
 
 func (c OptionConstraints) approves(r OptionConstraints) bool {
+	if a, b := c.FunctionMode, r.FunctionMode; a != b && (a == nil || b == nil || *a != *b) {
+		return false
+	}
 	return maps.EqualFunc(c.FixedFlags, r.FixedFlags, func(a, b *bool) bool { return a != nil && b != nil && *a == *b }) &&
 		maps.EqualFunc(c.EnumObjects, r.EnumObjects, func(a, b map[string][]string) bool {
 			return maps.EqualFunc(a, b, slices.Equal[[]string])
@@ -104,6 +118,9 @@ func remapOptions[T any](src map[string]T, field func(string) string) map[string
 // Parsing again rejects unsupported values. Also reject omission, insertion
 // or substitution with a different allowed value after the connector mapping.
 func (c Connector) sameOptions(in, wire object) bool {
+	if m := c.FunctionMode; m != nil && stringValue(in[m.Field]) != stringValue(wire[c.wireName(m.Field)]) {
+		return false
+	}
 	for name := range c.FixedFlags {
 		if !bytes.Equal(in[name], wire[c.wireName(name)]) {
 			return false

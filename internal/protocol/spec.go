@@ -521,8 +521,8 @@ func (c Connector) checkCapabilities(p Protocol) error {
 	if c.PublicSummary != (p.Response.summaryGate() != nil) || c.PublicSummary && (c.Usage != nil || c.Envelope != "") {
 		return errors.New("public summary requires exact connector approval without envelope or meter overrides")
 	}
-	if !c.approves(p.Request.OptionConstraints) {
-		return errors.New("connector must approve the same enum_objects and fixed_flags as the protocol")
+	if !c.approves(p.Request.OptionConstraints) || c.FunctionMode != nil && !c.Tools {
+		return errors.New("connector must approve matching option constraints and any required function grant")
 	}
 	return c.checkToolGrants(p)
 }
