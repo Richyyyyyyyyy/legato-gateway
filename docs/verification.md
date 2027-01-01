@@ -4,6 +4,14 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Edit forms and automatic selection
+
+The [edit profile](packages.md#one-png-as-a-form) accepts a single named PNG in a bounded form. [Parser tests](../internal/protocol/image_form_test.go) cover header spelling, duplicate parts, file types and size limits. [Gateway tests](../internal/gateway/image_form_test.go) include alias retries and conflicting inputs. Both JSON and form edits on this profile require a stable operation key.
+
+A local trial used the Python 2.53.0 client, HTTPX 0.28.1, a loopback peer and PostgreSQL. Across four configuration revisions, one edit first arrived as JSON and another as a form. Repeating the same approved input through the other encoding recovered the corresponding receipt. The two original edits spent 28 test credits and confirmed 42 procurement units in total, with no additional purchase. Omission of the count and an explicit count of one are different representations. Preserve the original fields and key on retry. No remote multipart transport was tested.
+
+For [automatic selection](packages.md#one-optional-function-mode), the earlier pair admitted four of 22 synthetic inputs. The new pair admitted those four and five additional requests with a current tool list. The additional cases covered JSON, streams and completed history with new definitions. Each admitted request produced one attempt, charged 19 test credits and confirmed 11 purchase units. Returning to the earlier pin preserved all nine receipts and refused the new option. [Protocol tests](../internal/protocol/function_mode_test.go) also check renamed fields and empty or missing definitions. These inputs measure specific compatibility cases only.
+
 ## Paired tool results
 
 The [protocol tests](../internal/protocol/result_parts_test.go) cover matching calls, a renamed content field, result order and shared text budgets. [Gateway tests](../internal/gateway/result_parts_test.go) exercise both protocols with JSON and streaming replies. The client supplies the result of an earlier function call. Legato does not execute the function.

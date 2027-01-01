@@ -72,8 +72,10 @@ func TestFixedFunctionModeOutcomes(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
-	if _, err := p.Request.Parse(modeBody(mode, "")); err == nil {
-		t.Fatal("prior invocation supplied authority")
+	for _, extra := range []string{mode, mode + `,"functions":[]`} {
+		if _, err := p.Request.Parse(modeBody(extra, "")); err == nil {
+			t.Fatal("prior invocation supplied authority without a current definition")
+		}
 	}
 	for _, result := range []string{findResult, printResult} {
 		if _, err := p.Exchange(c, in, "native").Response(functionResponse(strings.NewReplacer("one", "third", "first", "last").Replace(result))); err != nil {

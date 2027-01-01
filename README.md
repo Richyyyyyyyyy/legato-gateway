@@ -6,9 +6,9 @@
 
 Legato is a small, self-hosted Go service with PostgreSQL. The included packages support restricted text profiles for Chat Completions, Responses and Messages, including JSON and SSE. Protocols and connectors are installed as offline data. A bare host has no model routes or built-in provider catalog.
 
-[v0.18.0](docs/releases/v0.18.0.md) supports [ordered arrays of text in tool results](docs/packages.md#text-arrays-in-tool-results). Rebuild the [example archives](docs/quickstart.md#pack-a-tool-result-profile) offline. A separately authorized [single PNG connector](docs/packages.md#direct-https-for-one-png) can use direct HTTPS with a managed image account. The bundled image examples remain on loopback.
+[v0.19.0](docs/releases/v0.19.0.md) adds two optional profiles. [Submit one PNG as an edit form](docs/quickstart.md#try-the-optional-edit-form) or let a client specify [automatic function selection](docs/packages.md#one-optional-function-mode) alongside a current tool list. The edit connector sends inline JSON to the peer. An edit needs a stable operation key with either input format.
 
-**All sites use [schema 019](docs/operations.md#upgrade-an-existing-site).** From v0.16.0 or v0.17.0 keep the database and update readers before approving new declarations. From 018, stop writers and recovery workers and verify a restorable backup first. Older readers requiring 018 cannot open 019.
+**All sites use [schema 019](docs/operations.md#upgrade-an-existing-site).** Sites on v0.16.0 through v0.18.0 can keep the database. Upgrade readers before approving new packages. From 018, stop writers and recovery workers and verify a restorable backup first.
 
 ## Choose an example
 

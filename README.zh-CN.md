@@ -6,9 +6,9 @@
 
 Legato 是一个可自托管的 Go 网关，使用 PostgreSQL 保存执行记录。随包提供 Chat Completions、Responses 和 Messages 的受限文本配置包，支持普通 JSON 和 SSE 流式响应。协议和连接通过离线包加载，空白宿主没有默认模型或供应商路由。
 
-[v0.18.0](docs/releases/v0.18.0.md) 新增可选的[工具结果纯文本分块](docs/packages.md#text-arrays-in-tool-results)，可在本机[重建示例包](docs/quickstart.zh-CN.md#重建工具结果包)。使用受管按张账户时，可以另行批准[单张 PNG 的 HTTPS 直连](docs/packages.md#direct-https-for-one-png)。随附图片示例仍只访问本机回环。
+[v0.19.0](docs/releases/v0.19.0.md) 新增两个可选包。客户端可以[用表单提交一张 PNG 供编辑](docs/quickstart.zh-CN.md#试用可选的单文件编辑)，也可以在本轮提供工具定义时明确选择[自动调用模式](docs/packages.md#one-optional-function-mode)。图片编辑向上游发送的仍是内联 JSON。使用新版编辑包时，两种输入方式都须提供稳定的操作键。
 
-**所有站点使用[数据库 019](docs/operations.md#upgrade-an-existing-site)。** 从 v0.16.0 或 v0.17.0 升级沿用原库，批准新声明前先更新读取程序。从 018 升级前须停写、停止恢复任务并验证备份可以还原。要求 018 的旧程序无法打开 019。
+**所有站点使用[数据库 019](docs/operations.md#upgrade-an-existing-site)。** v0.16.0 到 v0.18.0 的站点可以沿用原库，批准新包前先更新读取程序。从 018 升级前须停写、停止恢复任务并验证备份可以还原。
 
 ## 选择一个示例
 
