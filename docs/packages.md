@@ -210,6 +210,14 @@ To try the sample, copy [the discovery site](../examples/discovery.json) and rep
 
 This example approves input only. The original text output guards and named event list remain in force. A peer returning a reasoning item or summary event outside that contract interrupts the attempt. Test peer behavior before approval. To roll back, restore the previous set of pins in a new revision. Existing receipts keep their original facts and usage.
 
+### One optional function mode
+
+The [Responses 1.17 example](../examples/packages/automatic/responses.json) and its [connector](../examples/packages/automatic/local-responses.json) both declare `function_mode` as `{"field":"tool_choice","value":"auto"}`. The field may be omitted. If present, the request must include valid current definitions from the closed function catalog. A previous call and its result cannot substitute for them. The field counts against the existing option limit. The gateway preserves its value and checks its presence again after any approved field rename.
+
+Use only a value that preserves the existing choice between a text reply and a call to an explicitly supplied function. This example rejects `none`, `required`, named choices, additional policy fields and empty tool lists. It cannot enforce a forced call, a ban on calls or a single-call restriction. A mode grants no additional function or response shape. The [explicit zero cache write requirement](#require-explicit-zero-cache-writes) still applies to both outcomes.
+
+Use the [paired archive](../examples/packages/automatic/local-responses.legato) only after upgrading all readers, verifying the peer and approving the new pin. Keep the earlier archive for rollback and stop sending the new field before reverting. These synthetic checks do not verify an external service.
+
 ### Closed function definitions
 
 A protocol that already declares `request.tools` can narrow accepted definitions with `request.function_catalog`. Without this field the existing object-list rule is unchanged. This option checks input only. It grants no execution, retry, history or output capability.
