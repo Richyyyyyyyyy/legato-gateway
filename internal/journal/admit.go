@@ -171,13 +171,13 @@ func (s Store) approvedIntent(i Intent) (Intent, bool) {
 	return i, i.validAuthority()
 }
 
-// A direct image purchase needs an operation ID stable across aliases.
+// Direct and form-enabled image purchases need a stable operation ID.
 // Keep the exact approved dimensions independent of the peer response.
 func (t *Ticket) bindImage(spec protocol.Connector, operation string) error {
 	if spec.Image == nil {
 		return nil
 	}
-	if spec.Auth != nil && !contract.ID(operation) {
+	if (spec.Auth != nil || bool(spec.Image.Multipart)) && !contract.ID(operation) {
 		return site.ErrDenied
 	}
 	t.imageWidth, t.imageHeight = spec.Image.Width, spec.Image.Height

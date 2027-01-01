@@ -192,9 +192,7 @@ func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, err
 	if r.ContentLength > protocol.MaxBody {
 		return i, contract.ErrLimit
 	}
-	if !media(r.Header, "application/json") {
-		return i, protocol.ErrInvalid
-	}
+
 	for _, name := range []string{"Idempotency-Key", "Legato-Session", "Legato-Delegation-Id"} {
 		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !contract.ID(values[0]) {
 			return i, protocol.ErrInvalid
@@ -205,14 +203,11 @@ func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, err
 	if err := parseAuthority(r.Header, &i); err != nil {
 		return i, err
 	}
-	raw, err := contract.Read(r.Body, protocol.MaxBody)
+	in, raw, err := readInput(r, route.Request)
 	if err != nil {
 		return i, err
 	}
-	i.Input, err = route.Request.Parse(raw)
-	if err != nil {
-		return i, err
-	}
+	i.Input = in
 	// Ignore key order and presentation differences without rounding numbers.
 	canonical := jsontext.Value(raw)
 	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
@@ -220,6 +215,24 @@ func parse(r *http.Request, k site.Key, route site.Ingress) (journal.Intent, err
 	}
 	i.Digest = contract.Digest(canonical)
 	return i, nil
+}
+
+// Keep the ordinary JSON digest unchanged. For a paired image form the
+// protocol supplies an equivalent inline object, never the MIME envelope.
+func readInput(r *http.Request, s protocol.RequestSpec) (protocol.Input, []byte, error) {
+	form := !media(r.Header, "application/json")
+	if form && (s.Image == nil || !bool(s.Image.Multipart) || len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Content-Encoding")) != 0) {
+		return protocol.Input{}, nil, protocol.ErrInvalid
+	}
+	raw, err := contract.Read(r.Body, protocol.MaxBody)
+	if err != nil {
+		return protocol.Input{}, nil, err
+	}
+	if form {
+		return s.ImageForm(raw, r.Header.Get("Content-Type"))
+	}
+	in, err := s.Parse(raw)
+	return in, raw, err
 }
 
 func media(h http.Header, want string) bool {
