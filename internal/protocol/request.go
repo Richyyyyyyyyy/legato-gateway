@@ -8,6 +8,7 @@ import (
 )
 
 type Input struct {
+	resultPart          string
 	image               *imageInput
 	action              *actionInput
 	parent              [32]byte
@@ -27,7 +28,8 @@ type Input struct {
 // AcceptsToolInput checks transport permissions independently. Only
 // a live definition can authorize tool output in Exchange.
 func (c Connector) AcceptsToolInput(in Input) bool {
-	return (!in.Tools || c.Tools) && (!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary) &&
+	return (in.resultPart == "" || in.resultPart == c.ResultPart) && (!in.Tools || c.Tools) &&
+		(!in.CallHistory || c.CallHistory) && (!in.summaryHistory || c.PublicSummary) &&
 		(in.returnedMessages == 0 || bool(c.ReturnedMessage) && in.returnedMessages <= c.ReturnedLimit.bound())
 }
 
@@ -203,7 +205,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 	if check.parent != in.parent || !s.sameBounds(in.body, check.body) || check.projected != nil || !c.sameOptions(in.body, check.body) {
 		return ErrInvalid
 	}
-	if !s.sameReturnedMessage(in, check) {
+	if !c.sameHistory(s.Content, in, check) {
 		return ErrInvalid
 	}
 	if flag := s.StreamFlag; in.Streaming && flag != nil && check.body[flag.Field] == nil {
@@ -214,7 +216,7 @@ func (c Connector) check(s RequestSpec, out []byte, in Input, model string) erro
 
 func (in Input) sameCapabilities(other Input) bool {
 	return in.Limit == other.Limit && in.Streaming == other.Streaming && in.Tools == other.Tools &&
-		in.CallHistory == other.CallHistory && in.summaryHistory == other.summaryHistory && in.returnedMessages == other.returnedMessages
+		in.resultPart == other.resultPart && in.CallHistory == other.CallHistory && in.summaryHistory == other.summaryHistory && in.returnedMessages == other.returnedMessages
 }
 
 func (c Connector) Declined(status int, body []byte) bool {
