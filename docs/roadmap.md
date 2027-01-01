@@ -7,6 +7,7 @@ The [verification record](verification.md) separates automated checks, controlle
 | Milestone | Current evidence |
 | --- | --- |
 | Request path | Implemented for the shipped text profiles. Synthetic peers, two instances, a real local model and process interruption have been tested. |
+| Text parts in function results | [Local round trips](verification.md#paired-tool-results) preserve each part and enforce prior call ownership. No function execution, file input or general client compatibility is implied. |
 | Explicit zero cache writes | [Offline checks and invoice tests](verification.md#explicit-zero-cache-writes) distinguish omission from a measured zero. A real peer's reporting scope still needs independent verification. |
 | Measured images | [Synthetic PNG checks](verification.md#measured-image-results) exercise request, output, purchase, receipt and account recovery for one approved size. [Direct HTTPS](packages.md#direct-https-for-one-png) has synthetic tests only. Live provider compatibility, multipart input, other formats and asynchronous jobs require separate acceptance. |
 | Final Chat invoice | [Strict stream checks](verification.md#final-chat-invoice) cover omitted or inconsistent counts, incomplete delivery and included output detail. Check the actual peer's stream before opting in. |

@@ -4,6 +4,18 @@
 
 These checks use synthetic requests, balances and operator identities. The evidence below covers different versions. It does not certify a production migration.
 
+## Paired tool results
+
+The [protocol tests](../internal/protocol/result_parts_test.go) cover matching calls, a renamed content field, result order and shared text budgets. [Gateway tests](../internal/gateway/result_parts_test.go) exercise both protocols with JSON and streaming replies. The client supplies the result of an earlier function call. Legato does not execute the function.
+
+In a local PostgreSQL trial with the Python client 2.53.0, the client carried its first result into a new request. String and text-array results reached the synthetic peer unchanged. The [Chat 1.10.0](../examples/packages/tool-results/chat.json) and [Responses 1.16.0](../examples/packages/tool-results/responses.json) examples each admitted two additional cases compared with their earlier counterparts, one buffered and one streamed. Across the full set of examples, 9 of 14 Chat requests and 11 of 16 Responses requests were admitted. The other ten received HTTP 400 before admission. These are selected input shapes, not a traffic sample.
+
+Each of the 20 admitted requests had a single attempt, written delivery and one capture of 19 test credits. Procurement totaled 220 units. The original v0.17.0 reader rejected the new declarations. Test the peer's real message and invoice shapes separately.
+
+## Authorized image transport
+
+[Site checks](packages.md#direct-https-for-one-png) and [gateway tests](../internal/gateway/direct_image_test.go) keep the original local connector separate from a funded, explicitly bound direct target. In a synthetic TLS exercise, only the test dialer and trusted root changed. A verified 1536 × 1024 PNG produced a customer charge of 53 and confirmed procurement of 21 test units. Swapped dimensions, a redirect to another origin, an unrecognized response field and a different certificate name each prevented delivery. Alias resubmission bought no second output. No public endpoint, external credential, actual DNS selection or live supplier tariff was tested.
+
 ## Explicit zero cache writes
 
 The [offline check](operations.md#offline-measurement) reports `unspecified` for the original transcript example and `explicit_zero` for the [new pair](packages.md#require-explicit-zero-cache-writes). The older v0.16.0 executable rejected the new flag and the new pair. With the original transcript, messages, records and PNG configurations and the same synthetic Key, ordinary `check` returned matching summaries in both versions. A second configured target increased the target count to two. The public model name could not select an internal ID.
