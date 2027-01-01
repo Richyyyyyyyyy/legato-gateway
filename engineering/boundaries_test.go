@@ -172,6 +172,7 @@ func TestPublishedPackagesAreReproducible(t *testing.T) {
 		{"context-query/query", "context-query/local-query"},
 		{"answer/query", "answer/local-query"},
 		{"records", "local-records"}, {"messages", "local-messages"}, {"history/responses", "history/local-responses"},
+		{"write-detail/messages", "write-detail/local-messages"},
 		{"multiturn/chat", "multiturn/local-chat"}, {"multiturn/responses", "multiturn/local-responses"},
 	} {
 		var p bundle.Protocol

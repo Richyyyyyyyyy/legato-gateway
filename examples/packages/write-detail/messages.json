@@ -1,0 +1,130 @@
+{
+  "name": "text.messages",
+  "version": "1.1.0",
+  "author": "example",
+  "license": "AGPL-3.0-only",
+  "spec": {
+    "path": "/v1/messages",
+    "auth": {
+      "name": "X-Api-Key",
+      "prefix": ""
+    },
+    "request": {
+      "model": "model",
+      "content": "messages",
+      "content_type": "array",
+      "items": {
+        "actor": "role",
+        "text": "content",
+        "roles": [
+          "user",
+          "assistant"
+        ],
+        "parts": {
+          "kind": "type",
+          "text": "text",
+          "by_role": {
+            "user": "text",
+            "assistant": "text"
+          }
+        }
+      },
+      "limit": "max_tokens",
+      "default_limit": 4,
+      "stream": "stream",
+      "options": {
+        "system": "text",
+        "temperature": "probability",
+        "top_p": "probability"
+      }
+    },
+    "response": {
+      "model": "model",
+      "result": "content",
+      "finish": "stop_reason",
+      "success": [
+        "end_turn",
+        "max_tokens",
+        "stop_sequence"
+      ],
+      "guards": [
+        {
+          "path": "error",
+          "absent": true
+        },
+        {
+          "path": "message.error",
+          "absent": true
+        },
+        {
+          "path": "tool_use",
+          "absent": true
+        },
+        {
+          "path": "message.tool_use",
+          "absent": true
+        },
+        {
+          "path": "tool_calls",
+          "absent": true
+        },
+        {
+          "path": "message.tool_calls",
+          "absent": true
+        }
+      ]
+    },
+    "stream": {
+      "event_field": "type",
+      "envelope": "message",
+      "events": [
+        "message_start",
+        "content_block_start",
+        "content_block_delta",
+        "content_block_stop",
+        "ping",
+        "message_delta"
+      ],
+      "terminal": "message_stop",
+      "phases": {
+        "start": "message_start",
+        "delta": "message_delta",
+        "finish": "delta.stop_reason"
+      },
+      "blocks": {
+        "open": "content_block_start",
+        "part": "content_block_delta",
+        "close": "content_block_stop",
+        "index": "index",
+        "text": "delta.text",
+        "open_guard": {
+          "path": "content_block.type",
+          "values": [
+            "text"
+          ]
+        },
+        "part_guard": {
+          "path": "delta.type",
+          "values": [
+            "text_delta"
+          ]
+        }
+      }
+    },
+    "usage": {
+      "unit": "tokens",
+      "mode": "cumulative",
+      "path": "usage",
+      "input": "input_tokens",
+      "cached": "cache_read_input_tokens",
+      "output": "output_tokens",
+      "separate_cache_write": true,
+      "cache_write": "cache_creation_input_tokens",
+      "write_detail": {
+        "field": "cache_creation",
+        "charged": "ephemeral_5m_input_tokens",
+        "zero": "ephemeral_1h_input_tokens"
+      }
+    }
+  }
+}

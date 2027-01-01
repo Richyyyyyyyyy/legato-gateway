@@ -799,6 +799,16 @@ The example site accepts this synthetic request at `POST /v1/messages` with its 
 
 The [loopback test](../internal/gateway/cache_write_test.go) includes JSON and SSE replies. Only plain text blocks are accepted. The profile excludes tools, reasoning blocks, media, cache configuration and unrecognized billing details.
 
+### Check one write component
+
+The [optional message protocol](../examples/packages/write-detail/messages.json) and [connector](../examples/packages/write-detail/local-messages.json) require the same `write_detail` selectors alongside `separate_cache_write`. In the sample, `usage.cache_creation` contains exactly two integer fields. `ephemeral_5m_input_tokens` must equal the independently reported `cache_creation_input_tokens`, and `ephemeral_1h_input_tokens` must be present and zero. Both components and the total may be zero. Never add the component to the total. A missing, null, partial or contradictory report cannot authorize completion.
+
+A buffered response and the opening of a phased stream must carry the complete breakdown. A closing update must report cumulative output. It may omit unchanged inputs after a verified opening. A repeated total must agree. A repeated breakdown needs both components and its own total. The stream returns the breakdown on opening and the final four counters on completion. Missing evidence, changed counters or an overrun withhold completion. Text already sent may still be visible. Preserve the receipt and investigate any open supplier obligation before attempting another purchase.
+
+To rehearse locally, copy the [message site](../examples/messages.json) and replace its archive entry with `{"file":"packages/write-detail/local-messages.legato","sha256":"2615e572d69b7b7db7ba9f92c6166c232b97e679658de7c35357ba87458208fe"}`. Use a fresh test database and a loopback peer with the exact declared vocabulary. Verify both retail and procurement rates for that one component before approval. Old readers reject the new pins. Keep earlier receipts and review outstanding charges before reapproving the old package.
+
+This profile does not request caching or accept cache directives. It excludes additional usage metadata, multiple priced components and inferred defaults. It requires prior confirmation that the upstream supports this reporting convention. The existing single write price cannot express a second effective rate.
+
 ### Verify a peer's counting convention
 
 Before projecting an override, the host checks every independently present ingress input, output, cache read, alias and cache write against the connector evidence. This includes both usage locations and the final counters of a phased stream. Equal totals cannot reconcile unequal components. Shared input and total selectors are read once under the declared source convention. A conflict removes the public invoice and prevents automatic settlement.
